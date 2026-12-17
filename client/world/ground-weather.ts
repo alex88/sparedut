@@ -38,7 +38,7 @@ export const runoff: Record<MapId, readonly Pool[]> = {
     [-22, -11, 2.5, 4],
     [26, 1, 1.6, 4.6],
     [-16, 1.1, 3.3, 1.8],
-    ...GLEMONE.wedges.map((w) => [w.x0 + 1.1, w.z1 + 2, 1.7, 3.1, -0.36] as const),
+    ...GLEMONE.wedges.filter(w => w.mat === "porfido").map((w) => [w.x0 + 1.1, w.z1 + 2, 1.7, 3.1, -0.36] as const),
     [4, 20.7, 1.6, 4, 0.22]
   ],
   venzone: [

@@ -11,6 +11,7 @@ import { Baker, bakedMaterial, canvasTexture, clamp, damp, flashTex, ramp, rng }
 import { blink, followThrough } from "./models/tailoring.ts"
 import { partsOf, travellerFabric } from "./models/people.ts"
 import { locomotion, SHANK, SOLE, THIGH } from "./models/gait.ts"
+import { faceAim, stance as createStance } from "./models/stance.ts"
 import { collapse } from "./models/ragdoll.ts"
 import { drawWeapon, recoil } from "./models/handling.ts"
 import { hangingBell } from "./models/bell.ts"
@@ -209,14 +210,15 @@ export function createAvatar(team: Team, name: string): Avatar {
   let loading: WeaponId | null = null
   let progress = 0
   const toPart = new THREE.Vector3()
+  const supportGrip = new THREE.Vector3(-.064, -.043, -.029)
   let flashT = 9
   let deadT = -1
   let fall: ReturnType<typeof collapse> | null = null
   let lastLive: AvatarPose | null = null
   let fading = false
   let pitch = 0
-  let yaw = 0
-  let ready = 0
+  const motion = createStance()
+  let elbow = .54
 
   function setWeapon(id: WeaponId) {
     if (curWeapon !== id) {
@@ -276,7 +278,7 @@ export function createAvatar(team: Team, name: string): Avatar {
     tmpW.subVectors(to, a.position)
     const length = Math.max(0.001, tmpW.length())
     tmpW.divideScalar(length)
-    pole.set(s * 0.54, -1, 0.27)
+    pole.set(s * elbow, -1, 0.27)
     pole.addScaledVector(tmpW, -pole.dot(tmpW)).normalize()
     const along = Math.min(length, (length * length + 0.31 ** 2 - 0.285 ** 2) / (2 * length))
     const offset = Math.sqrt(Math.max(0, 0.31 ** 2 - along ** 2))
@@ -332,11 +334,8 @@ export function createAvatar(team: Team, name: string): Avatar {
         draw.reset()
         setFade(1)
       }
-      const reset = !lastLive
-      if (reset) {
-        yaw = pose.yaw
-        pitch = pose.pitch
-      }
+      const reset = !lastLive || Math.hypot(pose.x - lastLive.x, pose.y - lastLive.y, pose.z - lastLive.z) > 4
+      if (reset) pitch = pose.pitch
       lastLive = pose
       t += dt
       if (reset || curWeapon === "mitraie" || pose.weapon === "mitraie") {
@@ -354,30 +353,31 @@ export function createAvatar(team: Team, name: string): Avatar {
       const handling = ramp(p, 0, .185) - ramp(p, .81, 1)
       object.position.set(pose.x, pose.y, pose.z)
 
-      // body turns towards the view, the shortest way round
-      let dy = pose.yaw - yaw
-      dy = Math.atan2(Math.sin(dy), Math.cos(dy))
-      yaw += dy * (1 - Math.exp(-14 * dt))
+      const held = curWeapon ?? pose.weapon
+      const stance = motion.step(dt, pose, held, reset, flashT < .13)
+      const yaw = stance.yaw
       object.rotation.y = yaw
+      elbow = stance.elbow
       pitch = damp(pitch, clamp(pose.pitch, -1.3, 1.3), 18, dt)
 
-      const { crouch, lean, twist, roll, swing, drive } = gait(dt, pose, yaw, reset)
-      ready = damp(ready, pose.firing || Math.hypot(pose.vx, pose.vz) < 5 ? 1 : 0, 6, dt)
-      spine.rotation.set(-lean + pitch * 0.2, twist, roll)
+      const { crouch, lean, twist, roll, swing, drive } = gait(dt, pose, yaw, reset, stance)
+      spine.rotation.set(-lean - stance.bend + pitch * .2, stance.shoulder + twist, roll + stance.bank, "YXZ")
       const breath = Math.sin(t * 1.58 + seed * 2)
       torso.scale.set(1 + .006 * breath, 1 + .003 * breath, 1 + .014 * breath)
       fabricMotion(dt, pose, yaw, swing, drive, t, reset)
       head.morphTargetInfluences![0] = blink(t, seed)
-      neck.rotation.set(pitch * 0.55 - spine.rotation.x * 0.5 + .01 * breath, -twist + .41 * clamp(dy, -.45, .45), -roll * 0.8)
+      faceAim(neck, spine, stance.sight, pitch * .71 + spine.rotation.x * .21 + .01 * breath - .11 * stance.jolt, spine.rotation.z * .24)
 
       // weapon and arms follow the pitch; recoil on the flash
       kick.step(dt)
       flashT += dt
-      const low = (1 - ready) * 0.45
-      aim.rotation.x = pitch - spine.rotation.x - low + kick.pitch - lower * .82 + handling * .16
-      aim.rotation.y = -twist + .31 * handling - .28 * lower
-      aim.rotation.z = -roll * .8 + kick.roll - .45 * handling + .36 * lower
-      aim.position.z = kick.back + .054 * handling
+      faceAim(aim, spine, stance.sight + .31 * handling - .28 * lower,
+        pitch - stance.drop + kick.pitch - lower * .82 + handling * .16,
+        spine.rotation.z * .15 + kick.roll - .45 * handling + .36 * lower)
+      // Tuck a long stock into the shoulder to keep the support elbow
+      // bent, including when aiming across the body during a strafe.
+      const stock = leftGrip ? clamp(-leftGrip.z - .18, 0, .11) : 0
+      aim.position.set(-.018 * stance.ready, AIM_Y + stance.height, kick.back + .054 * handling + .035 * drive + stock * .69)
       muzzleFlash.visible = flashT < 0.06
       if (muzzleFlash.visible) muzzleFlash.material.rotation = t * 41
 
@@ -391,6 +391,11 @@ export function createAvatar(team: Team, name: string): Avatar {
       reach(arms[0], tmpV)
       if (leftGrip) {
         tmpV.copy(leftGrip).applyEuler(weapon.rotation).add(weapon.position).applyMatrix4(aim.matrix)
+      } else if (held === "mandi" && stance.ready > .01) {
+        // Support hand cups the firing hand when the sidearm comes up.
+        tmpV.set(-.27, .08, -swing * .23)
+        toPart.copy(weapon.position).add(supportGrip).applyMatrix4(aim.matrix)
+        tmpV.lerp(toPart, stance.ready)
       } else {
         tmpV.set(-0.27, crouch * 0.05 + drive * 0.144 + Math.abs(swing) * 0.054, -swing * (0.238 + 0.152 * drive) - 0.086 * drive + 0.02)
       }
@@ -449,6 +454,9 @@ export function createAvatar(team: Team, name: string): Avatar {
       if (fall || WEAPONS[id].reloadTicks <= 0) return
       loading = id
       progress = 0
+    },
+    hit(damage, side, head) {
+      if (!fall && lastLive) motion.hit(damage, side, head)
     },
     flash() {
       if (!curWeapon || fall || !weapon.visible) return

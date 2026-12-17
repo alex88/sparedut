@@ -109,6 +109,8 @@ export interface Avatar {
   readonly fallenAt?: THREE.Vector3 | null
   readonly object: THREE.Object3D
   update(dt: number, pose: AvatarPose): void
+  /** Visual reaction to an observed nonlethal hit, in the facing frame. */
+  hit(damage: number, side: number, head: boolean): void
   /** Muzzle flash (the core calls it on other players' shots). */
   flash(): void
   /** Other players start their reload on the corresponding match event. */

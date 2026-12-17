@@ -27,7 +27,9 @@ test("regional surface scans have a matching full-resolution normal map", async 
 })
 
 test("Glemone paves each square metre once and meets all six ramps at their collision heights", () => {
-  const { bounds, blocks, wedges } = GLEMONE
+  const { bounds, blocks } = GLEMONE
+  const wedges = GLEMONE.wedges.filter(w => isGround(GLEMONE.id, w.mat))
+  expect(wedges).toHaveLength(6)
   const terraces = blocks.filter(b => b.look === "terreno" && b.mat === "porfido")
   const width = bounds.maxX - bounds.minX
   const cover = new Uint8Array(width * (bounds.maxZ - bounds.minZ))
