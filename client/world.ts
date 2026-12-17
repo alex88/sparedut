@@ -7,19 +7,25 @@
  * Static geometry merged by material, instanced repeats, canvas textures.
  */
 import * as THREE from "three"
-import { buildingBlocks, type Block, type Building, type MapDef, type Mat } from "../shared/map.ts"
+import { buildingBlocks, type Block, type MapDef, type Mat } from "../shared/map.ts"
 import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/glemone.ts"
 import type { WorldFrame, WorldScene, Quality } from "./contracts.ts"
 import { makeSky, makeTown, nearGround, SKIES } from "./world/backdrop.ts"
 import { atmosphere } from "./world/atmosphere.ts"
 import { createDynamic } from "./world/dynamic.ts"
-import { buildGlemone, chest, cistern, foothills, plazaWall, townElevation } from "./world/maps/glemone.ts"
+import { buildGlemone, chest, cistern, foothills, houses, plazaWall, townElevation } from "./world/maps/glemone.ts"
+import { brokenStone, sandbags } from "./world/weathered.ts"
+import { finishes } from "./world/surfaces.ts"
 import { SCENERY } from "./world/maps/index.ts"
 import type { K, SceneryKit, SceneryLive } from "./world/scenery.ts"
 import { archPanel, archRing, Batch, boxAt, cylBetween, face, faceMatrix, Inst, orient, quad, rng, spandrel, sphere, tri, vault, type V } from "./world/geo.ts"
 import { atlasDisc, atlasQuad, makeAtlas, makeSignSheet, makeTextures, setAnisotropy, type Region, type SignSpec } from "./world/tex.ts"
 
 const SCALES: Record<K, number> = {
+  canne: 2.8,
+  mattoni: 3.25,
+  ruderi: 3.2,
+  lamiera: 2.25,
   pietra: 3,
   pietraChiara: 3,
   intonaco: 4,
@@ -49,10 +55,6 @@ const PLASTER: Partial<Record<Mat, string>> = {
   intonacoBianco: "#efe8d8",
   intonacoGiallo: "#ecc864"
 }
-const PALETTE = ["#e0ac66", "#e3a090", "#efe8d8", "#ecc864", "#d98f6a", "#e8d2b0", "#c9b48a", "#f0dcb8"]
-const SHUTTERS = ["#4d6b3a", "#3f5e45", "#6b4a2e", "#7d8f74", "#5e3326", "#56704f"].map(C)
-
-/** A map's ground: `terreno` blocks and ramps. */
 function groundOf(map: MapDef) {
   const terrain = map.blocks.filter((b) => b.look === "terreno")
   return (x: number, z: number): number => {
@@ -65,18 +67,6 @@ function groundOf(map: MapDef) {
   }
 }
 
-type Rect = { minX: number; maxX: number; minZ: number; maxZ: number }
-/** Is a point just outside a façade free (neither inside another building nor outside the world)? */
-function openOf(map: MapDef) {
-  const solids: Rect[] = map.buildings.map((b) => ({ minX: b.min[0], maxX: b.max[0], minZ: b.min[2], maxZ: b.max[2] }))
-  if (map.id === "glemone") solids.push(DUOMO, COMUNE, CAMPANILE)
-  const { minX, maxX, minZ, maxZ } = map.bounds
-  return (x: number, z: number): boolean => {
-    if (x < minX || x > maxX || z < minZ || z > maxZ) return false
-    return !solids.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)
-  }
-}
-
 // --- the world -----------------------------------------------------------------------------
 
 export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, map: MapDef): WorldScene {
@@ -86,9 +76,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   const R = rng(2024)
   const gemona = map.id === "glemone"
   const scenery = map.id === "glemone" ? null : SCENERY[map.id]
-  const town = gemona || map.id === "venzone" || map.id === "sagre"
   const groundAt = groundOf(map)
-  const open = openOf(map)
   const { blocks: BLOCKS, wedges: WEDGES, buildings: BUILDINGS, jumpPads: JUMP_PADS, bounds: BOUNDS } = map
   /** Everything belonging to the map: removed in one go on map change. */
   const root = new THREE.Group()
@@ -149,6 +137,10 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   // --- materials ---
   const lam = (map: THREE.Texture | null, extra: THREE.MeshLambertMaterialParameters = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra })
   const MATS: Record<K, THREE.Material> = {
+    mattoni: lam(tex.pietra),
+    canne: lam(tex.fen),
+    lamiera: new THREE.MeshStandardMaterial({ map: tex.legno, vertexColors: true, roughness: 0.71, metalness: 0.26 }),
+    ruderi: lam(tex.pietra),
     pietra: lam(tex.pietra, { bumpMap: tex.pietra, bumpScale: 1.2 }),
     pietraChiara: lam(tex.pietraChiara),
     intonaco: lam(tex.intonaco),
@@ -173,7 +165,8 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     atlas: lam(atlas.texture, { alphaTest: 0.5, side: THREE.DoubleSide })
   }
   for (const [k, m] of Object.entries(MATS)) m.name = k
-  const B = new Batch<K>(gemona ? {...SCALES,porfido:3.7} : SCALES, ["atlas"])
+  for (const [k, finish] of Object.entries(finishes[map.id])) MATS[k as K].userData.finish = finish
+  const B = new Batch<K>(gemona ? { ...SCALES, porfido: 3.7 } : { ...SCALES, porfido: 3.2, terra: 4.5, pietra: 3.8 }, ["atlas"])
 
   // Repeated instances.
   const I = {
@@ -241,159 +234,13 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   // --- 2. buildings ---------------------------------------------------------------------
   const buildingKeys = new Set<string>()
   const key = (b: Block) => `${b.min.join()}|${b.max.join()}`
-  BUILDINGS.forEach((b, bi) => {
+  for (const b of BUILDINGS) {
     for (const blk of buildingBlocks(b)) if (blk.look === "muro") buildingKeys.add(key(blk))
-    if (!gemona) drawBuilding(b, bi)
-  })
-  if (gemona) buildGlemone(B,root,BUILDINGS)
-
-  /** Break points along an axis: a different house every 6-10 m. */
-  function breaks(a0: number, a1: number, seed: number): number[] {
-    const r = rng(seed)
-    const out = [a0]
-    let a = a0
-    while (a1 - a > 12) {
-      a += 6 + r() * 4
-      out.push(a)
-    }
-    out.push(a1)
-    return out
   }
-
-  function drawBuilding(b: Building, bi: number) {
-    const [x0, y0, z0] = b.min
-    const [x1, y1, z1] = b.max
-    const base = matColor(b.mat)
-    const bx = breaks(x0, x1, bi * 7 + 1)
-    const bz = breaks(z0, z1, bi * 7 + 2)
-    const segColor = (i: number) => {
-      const r = rng(bi * 31 + i * 7)
-      return i % 2 === 0 || r() < 0.3 ? base.clone().offsetHSL(0, 0, (r() - 0.5) * 0.05) : C(PALETTE[Math.floor(r() * PALETTE.length)])
-    }
-    const segAt = (axis: "x" | "z", a: number) => {
-      const br = axis === "x" ? bx : bz
-      let i = 0
-      while (i < br.length - 2 && a > br[i + 1]) i++
-      return i + (axis === "x" ? 0 : 3)
-    }
-    const p = b.portico
-    const top = p ? y0 + p.height : y0
-    const blocks = buildingBlocks(b).filter((k) => k.look === "muro")
-
-    for (const blk of blocks) {
-      const [ax0, ay0, az0] = blk.min
-      const [ax1, ay1, az1] = blk.max
-      for (const side of ["east", "west", "south", "north"] as const) {
-        const alongX = side === "south" || side === "north"
-        const br = alongX ? bx : bz
-        for (let i = 0; i < br.length - 1; i++) {
-          const a = Math.max(br[i], alongX ? ax0 : az0)
-          const c = Math.min(br[i + 1], alongX ? ax1 : az1)
-          if (c - a < 0.01) continue
-          const mn: V = alongX ? [a, ay0, az0] : [ax0, ay0, a]
-          const mx: V = alongX ? [c, ay1, az1] : [ax1, ay1, c]
-          B.add("intonaco", face(mn, mx, side), segColor(i + (alongX ? 0 : 3)))
-        }
-      }
-      if (ay0 > y0 + 0.01) B.add("intonaco", face(blk.min, blk.max, "bottom"), C("#f2ece0"))
-      if (b.roof === "piano") B.add("intonaco", face(blk.min, blk.max, "top"), base)
-    }
-
-    // Exposed faces: plinth, string course, cornice, windows.
-    type F = { n: V; plane: number; a0: number; a1: number; y0: number; y1: number; alongX: boolean; inner: boolean }
-    const faces: F[] = []
-    for (const blk of blocks) {
-      const [ax0, ay0, az0] = blk.min
-      const [ax1, ay1, az1] = blk.max
-      const inner = !!p && ay1 <= top + 0.01
-      faces.push({ n: [1, 0, 0], plane: ax1, a0: az0, a1: az1, y0: ay0, y1: ay1, alongX: false, inner: inner && p!.side === "east" })
-      faces.push({ n: [-1, 0, 0], plane: ax0, a0: az0, a1: az1, y0: ay0, y1: ay1, alongX: false, inner: inner && p!.side === "west" })
-      faces.push({ n: [0, 0, 1], plane: az1, a0: ax0, a1: ax1, y0: ay0, y1: ay1, alongX: true, inner: inner && p!.side === "south" })
-      faces.push({ n: [0, 0, -1], plane: az0, a0: ax0, a1: ax1, y0: ay0, y1: ay1, alongX: true, inner: inner && p!.side === "north" })
-    }
-    const at = (f: F, a: number, y: number, out = 0): V => (f.alongX ? [a, y, f.plane + f.n[2] * out] : [f.plane + f.n[0] * out, y, a])
-    const outside = (f: F, a: number) => {
-      if (f.inner) return true
-      const [x, , z] = at(f, a, 0, 0.6)
-      return open(x, z)
-    }
-    const floors: number[] = [y0 + 1.6]
-    for (let y = (p ? top : y0 + 3.4) + 1.7; y + 0.75 < y1 - 0.7; y += 3.1) floors.push(y)
-
-    for (const f of faces) {
-      const len = f.a1 - f.a0
-      const n = Math.floor((len - 0.8) / 3)
-      if (n < 1) continue
-      const ground = f.y0 <= y0 + 0.01
-      // plinth and cornice (only where the façade is visible)
-      if (ground && outside(f, (f.a0 + f.a1) / 2)) {
-        const lo = at(f, f.a0, f.y0), hi = at(f, f.a1, f.y0 + 0.7, 0.05)
-        B.add("pietra", boxAt([Math.min(lo[0], hi[0]), lo[1], Math.min(lo[2], hi[2])], [Math.max(lo[0], hi[0]), hi[1], Math.max(lo[2], hi[2])]), C("#c9c0b2"))
-      }
-      if (f.y1 >= y1 - 0.01 && outside(f, (f.a0 + f.a1) / 2)) {
-        const lo = at(f, f.a0 - 0.2, y1 - 0.45), hi = at(f, f.a1 + 0.2, y1 - 0.1, 0.28)
-        B.add("pietraChiara", boxAt([Math.min(lo[0], hi[0]), lo[1], Math.min(lo[2], hi[2])], [Math.max(lo[0], hi[0]), hi[1], Math.max(lo[2], hi[2])]))
-      }
-      if (f.y0 <= top + 0.01 && f.y1 > top + 1 && p && !f.inner && outside(f, (f.a0 + f.a1) / 2)) {
-        const lo = at(f, f.a0, top + 0.05),
-          hi = at(f, f.a1, top + 0.3, 0.12)
-        B.add("pietraChiara", boxAt([Math.min(lo[0], hi[0]), lo[1], Math.min(lo[2], hi[2])], [Math.max(lo[0], hi[0]), hi[1], Math.max(lo[2], hi[2])]))
-      }
-      if (ground && !f.inner && outside(f, f.a0 + 0.28)) {
-        // Copper rainwater pipe with iron clasps, close against the wall.
-        const pipe = (y: number, out = 0.12) => at(f, f.a0 + 0.28, y, out)
-        B.add("ferro", cylBetween(pipe(f.y0), pipe(f.y1 - 0.6), 0.076), C("#995638"))
-        B.add("ferro", cylBetween(pipe(f.y1 - 0.6), pipe(f.y1 - 0.28, 0.56), 0.076), C("#995638"))
-        for (let y = f.y0 + 0.5; y < f.y1 - 0.6; y += 2.4) B.add("ferro", cylBetween(pipe(y), pipe(y + 0.095), 0.092), C("#443638"))
-      }
-      for (let i = 0; i < n; i++) {
-        const a = f.a0 + (len * (i + 0.5)) / n
-        if (!outside(f, a)) continue
-        const seg = segAt(f.alongX ? "x" : "z", a)
-        const shutter = SHUTTERS[(seg + bi) % SHUTTERS.length].clone().offsetHSL(0, 0, (R() - 0.5) * 0.04)
-        const [ox, , oz] = at(f, a, 0, 0.6)
-        const gnd = groundAt(ox, oz)
-        floors.forEach((yc, fl) => {
-          if (yc - 1.3 < f.y0 - 0.01 || yc + 1.1 > f.y1) return
-          if (fl === 0) {
-            if (f.inner) {
-              // shop under the arcade: door and shop window
-              if (i % 2 === 0) door(f.n, at(f, a, f.y0), 1.3, 2.5, shutter)
-              else win(f.n, at(f, a, f.y0 + 1.5), 1.6, 1.8, null, false)
-              return
-            }
-            if (yc - 1.6 < gnd - 0.1) return
-            if (i % 3 === 1 && Math.abs(gnd - f.y0) < 0.05) door(f.n, at(f, a, f.y0), 1.2, 2.4, shutter)
-            else {
-              win(f.n, at(f, a, yc + 0.12), 1.12, 1.34, shutter, town && i % 2 === 0)
-              if (town && i % 3 === 0 && f.y1 > yc + 1.7) awning(f.n, at(f, a, yc + 1.45), bi + i)
-            }
-            return
-          }
-          if (yc - 0.75 < gnd + 2) return
-          const balcony = fl === 1 && i % 3 === 1 && (b.name.includes("Vie Bini") || (town && (bi + i) % 2 === 0))
-          if (balcony) {
-            balconyAt(f.n, at(f, a, yc - 1.0))
-            win(f.n, at(f, a, yc - 0.0), 1.0, 2.0, shutter, false)
-          } else win(f.n, at(f, a, yc), 1.0, 1.5, shutter, R() < 0.35)
-        })
-      }
-    }
-
-    if (b.roof === "falde") {
-      const { ridge, alongZ, rise } = roof(x0, z0, x1, z1, y1, segColor(0))
-      // chimneys
-      const r = rng(bi * 13 + 5)
-      const len = alongZ ? z1 - z0 : x1 - x0
-      const hw = (alongZ ? x1 - x0 : z1 - z0) / 2
-      for (let k = 0; k < Math.max(2, Math.round(len / 9)); k++) {
-        const u = (alongZ ? z0 : x0) + len * (0.1 + 0.8 * r())
-        const w = (alongZ ? (x0 + x1) / 2 : (z0 + z1) / 2) + (r() - 0.5) * hw * 0.9
-        const y = ridge - (Math.abs(w - (alongZ ? (x0 + x1) / 2 : (z0 + z1) / 2)) / hw) * rise - 0.9
-        I.comignolo.push(M.makeTranslation(alongZ ? w : u, y, alongZ ? u : w), base.clone().offsetHSL(0, 0, -0.05))
-      }
-    }
-  }
+  if (gemona) buildGlemone(B, root, BUILDINGS)
+  if (map.id === "venzone") houses(B, root, BUILDINGS, map.id)
+  // Sagre's stone church is dressed separately by its map scenery.
+  if (map.id === "sagre") houses(B, root, BUILDINGS.filter(b => b.mat !== "pietraChiara"), map.id)
 
   /** Pitched roof (ridge along the long side): tiles, gables, eaves soffit, ridge. */
   function roof(x0: number, z0: number, x1: number, z1: number, yTop: number, gable: THREE.Color, rise0?: number, gableKey: K = "intonaco") {
@@ -442,19 +289,6 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     I.porta.push(place(n, [p[0], p[1] + h / 2, p[2]], w, h), tint.clone().lerp(C("#8a5a32"), 0.55))
     I.cornice.push(place(n, [p[0], p[1] + h / 2, p[2]], w, h / 1.5))
   }
-  function awning(n: V, p: V, seed: number) {
-    const m = faceMatrix(n, p)
-    const dye = C(["#b33722", "#186760", "#ca7033", "#264659"][seed % 4])
-    const canvas = C("#fff4d6")
-    for (let i = 0; i < 9; i++) {
-      const u = (i - 4.5) * 0.25
-      const color = i % 2 === 0 ? dye : canvas
-      B.add("stoffa", quad([u, 0, 0], [u + 0.25, 0, 0], [u + 0.25, -0.4, 0.94], [u, -0.4, 0.94]).applyMatrix4(m), color)
-      B.add("stoffa", quad([u, -0.4, 0.94], [u + 0.25, -0.4, 0.94], [u + 0.25, -0.55, 0.94], [u, -0.55, 0.94]).applyMatrix4(m), color)
-      B.add("stoffa", tri([u, -0.55, 0.94], [u + 0.25, -0.55, 0.94], [u + 0.125, -0.61, 0.94]).applyMatrix4(m), color)
-    }
-    for (const x of [-1.08, 1.08]) B.add("ferro", cylBetween([x, -0.66, 0], [x, -0.41, 0.94], 0.022).applyMatrix4(m), C("#32271d"))
-  }
   function balconyAt(n: V, p: V) {
     const m = faceMatrix(n, p)
     const slab = boxAt([-1, -0.12, 0], [1, 0, 0.7]).applyMatrix4(m)
@@ -465,6 +299,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     for (const g of rail) B.add("ferro", g.applyMatrix4(m), C("#2a2622"))
   }
 
+  const wear = rng(731)
   // --- 3. generic blocks ----------------------------------------------------------------
   const camp = (b: Block) => gemona && b.min[0] === CAMPANILE.minX && b.max[0] === CAMPANILE.maxX && b.min[2] === CAMPANILE.minZ && b.max[1] === CAMPANILE.floor + CAMPANILE.height
   const comuneUpper = (b: Block) => gemona && b.min[0] === COMUNE.minX && b.max[0] === COMUNE.maxX && b.min[1] === COMUNE.floor + COMUNE.loggiaHeight
@@ -475,27 +310,32 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     const col = matColor(b.mat)
     const [x0, y0, z0] = b.min
     const [x1, y1, z1] = b.max
+    if (k === "sacs") {
+      sandbags(B, b, wear)
+      continue
+    }
+    if (map.id === "trincee" && k === "roccia" && x1 - x0 === 3 && z1 - z0 === 3) {
+      const g = brokenStone(3, y1 - y0, 3, x0 + z1).translate(x0 + 1.5, (y1 + y0) / 2, z0 + 1.5)
+      B.add("roccia", g, C("#968a7e"))
+      continue
+    }
+    if (map.id === "predil" && k === "ferro") col.set("#60544a")
+    if (map.id === "predil" && k === "roccia") col.set("#a09b91")
     if (b.look === "fontana") {
-      if (gemona) cistern(B, b)
-      else fountain(b)
+      cistern(B, b)
       continue
     }
     if (b.look === "bancarele") {
-      stall(b)
+      if (map.id !== "sagre") stall(b)
       continue
     }
     if (b.look === "cassa" && b.mat === "legno" && !inDuomo(b)) {
       // wooden crates: the box split into ~1.4 m crates
       const nx = Math.max(1, Math.round((x1 - x0) / 1.4)), nz = Math.max(1, Math.round((z1 - z0) / 1.4))
       for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-        if (gemona) {
-          const w=(x1-x0)/nx, d=(z1-z0)/nz
-          chest(B,x0+i*w+.015,y0,z0+j*d+.015,w-.03,y1-y0,d-.03)
-          continue
-        }
-        const g = new THREE.BoxGeometry((x1 - x0) / nx, y1 - y0, (z1 - z0) / nz)
-        g.translate(x0 + ((x1 - x0) * (i + 0.5)) / nx, (y0 + y1) / 2, z0 + ((z1 - z0) * (j + 0.5)) / nz)
-        B.add("cassa", g, C("#ffffff").offsetHSL(0, 0, (R() - 0.5) * 0.12), true)
+        const w = (x1 - x0) / nx,
+          d = (z1 - z0) / nz
+        chest(B, x0 + i * w + 0.015, y0, z0 + j * d + 0.015, w - 0.03, y1 - y0, d - 0.03)
       }
       continue
     }
@@ -786,38 +626,6 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   })
 
   // --- 8. fountains, market stalls, cjars di fen --------------------------------------------
-  function fountain(b: Block) {
-    const [x0, y0, z0] = b.min
-    const [x1, y1, z1] = b.max
-    const big = y1 - y0 > 1.2
-    for (const s of ["east", "west", "south", "north"] as const) B.add("pietraChiara", face(b.min, b.max, s), C("#efe8da"))
-    const rim = 0.28
-    B.add("pietraChiara", boxAt([x0 - 0.05, y1 - 0.2, z0 - 0.05], [x1 + 0.05, y1, z0 + rim]))
-    B.add("pietraChiara", boxAt([x0 - 0.05, y1 - 0.2, z1 - rim], [x1 + 0.05, y1, z1 + 0.05]))
-    B.add("pietraChiara", boxAt([x0 - 0.05, y1 - 0.2, z0 + rim], [x0 + rim, y1, z1 - rim]))
-    B.add("pietraChiara", boxAt([x1 - rim, y1 - 0.2, z0 + rim], [x1 + 0.05, y1, z1 - rim]))
-    B.add("pietra", face([x0 + rim, y0, z0 + rim], [x1 - rim, y1 - 0.5, z1 - rim], "top"), C("#6a7a78"))
-    B.add("acqua", face([x0 + rim, y0, z0 + rim], [x1 - rim, y1 - 0.12, z1 - rim], "top"))
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2
-    const ht = big ? 2.4 : 1.2
-    B.add("pietraChiara", cylBetween([cx, y1 - 0.12, cz], [cx, y1 + ht, cz], big ? 0.28 : 0.15, big ? 0.2 : 0.12, 10))
-    B.add("pietraChiara", new THREE.CylinderGeometry(big ? 0.9 : 0.45, big ? 0.3 : 0.18, 0.25, 16).translate(cx, y1 + ht * 0.65, cz))
-    B.add("acqua", new THREE.CylinderGeometry(big ? 0.82 : 0.4, big ? 0.82 : 0.4, 0.02, 16).translate(cx, y1 + ht * 0.65 + 0.12, cz))
-    if (big) {
-      // a small statue on top: the Madonna in her mantle
-      B.add("pietraChiara", cylBetween([cx, y1 + ht, cz], [cx, y1 + ht + 1.0, cz], 0.32, 0.14), C("#f0e8d8"))
-      B.add("pietraChiara", sphere([cx, y1 + ht + 1.15, cz], 0.15), C("#f0e8d8"))
-    }
-    // water jets
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const a: V = [cx + dx * 0.15, y1 + ht * 0.6, cz + dz * 0.15]
-      const m: V = [cx + dx * (big ? 1.0 : 0.6), y1 + ht * 0.5, cz + dz * (big ? 1.0 : 0.6)]
-      const e: V = [cx + dx * (big ? 1.3 : 0.75), y1 - 0.12, cz + dz * (big ? 1.3 : 0.75)]
-      B.add("acqua", cylBetween(a, m, 0.022, 0.02, 5), C("#d8f0ff"))
-      B.add("acqua", cylBetween(m, e, 0.02, 0.03, 5), C("#d8f0ff"))
-    }
-  }
-
   function stall(b: Block) {
     const [x0, y0, z0] = b.min
     const [x1, y1, z1] = b.max

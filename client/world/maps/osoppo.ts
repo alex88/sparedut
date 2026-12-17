@@ -8,8 +8,12 @@
  */
 import * as THREE from "three"
 import { FORT, O_BASTION, O_LOW, O_RAMPART, O_TOP } from "../../../shared/maps/osoppo.ts"
-import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
-import { boxAt, quad, rng, type V } from "../geo.ts"
+import { fbm, firStand, makeHeightfield, smooth, treeline } from "../backdrop.ts"
+import { sprays } from "../foliage.ts"
+import { archPanel, archRing, boxAt, Inst, quad, rng, type V } from "../geo.ts"
+import { workyard } from "../workyards.ts"
+import { elevation } from "../masonry.ts"
+import { ruins } from "../weathered.ts"
 import type { K, Scenery, SceneryKit } from "../scenery.ts"
 
 const E = FORT.edge
@@ -44,6 +48,7 @@ const NEAR = RINGS[RINGS.length - 1]
 
 export const scenery: Scenery = {
   build(kit) {
+    for (const b of kit.map.buildings) workyard(kit, b.min, b.max, "barracks")
     const { B, C, map, orient, cylBetween, sphere, roof, door, win } = kit
     const bounds = map.bounds
     const height = heightOf(bounds)
@@ -81,7 +86,8 @@ export const scenery: Scenery = {
         }
         B.add(key, g, col)
       }
-      // Pines and a few broadleaf trees on the slope.
+      // Pine stands on the slope.
+      const pines = new Inst()
       for (let n = 0; n < 220; n++) {
         const side = R()
         const t = R()
@@ -95,14 +101,15 @@ export const scenery: Scenery = {
         else [x, z] = [bounds.minX - o + t * w, bounds.maxZ + o]
         const y = height(x, z) - 0.3
         const s = 0.8 + R() * 0.6
-        if (R() < 0.7) {
-          B.add("legno", cylBetween([x, y, z], [x, y + 2.4 * s, z], 0.22 * s, 0.16 * s, 6), C("#6a4a32"))
-          for (let j=0;j<4;j++) B.add("erba", new THREE.ConeGeometry((2.45-j*.43)*s, 3.7*s, 9).rotateY(j).translate(x,y+(3.5+1.5*j)*s,z),C("#578463").offsetHSL(0,0,j*.025))
-        } else {
-          B.add("legno", cylBetween([x, y, z], [x, y + 3 * s, z], 0.25 * s, 0.18 * s, 6), C("#6a4a32"))
-          B.add("erba", sphere([x, y + 4.2 * s, z], 2.6 * s, 0.85, 8), C("#55743a").offsetHSL(0, 0, (R() - 0.5) * 0.06))
-        }
+        pines.push(
+          new THREE.Matrix4()
+            .makeRotationY(R() * 6.28)
+            .scale(new THREE.Vector3(s, s, s))
+            .setPosition(x, y, z),
+          C("#ebeedd").multiplyScalar(0.7 + R() * 0.52)
+        )
       }
+      kit.root.add(firStand(pines))
     }
 
     // --- rock walls between the ramps of the military road ---------------------------------
@@ -144,6 +151,19 @@ export const scenery: Scenery = {
       // tunnels: light-stone jambs and lintel on both faces
       for (const [t0, t1] of FORT.tunnels) for (const zf of [zo, zi]) {
         const out = zf === zo ? s : -s
+        const arch = elevation(kit, [(t0 + t1) / 2, O_TOP, zf], [0, 0, out])
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 8; i++)
+            arch.block("pietraChiara", i % 2 ? "#b6a48b" : "#d4c3a9", side * 3.314, 0.19 + i * 0.375, 0.15, i % 2 ? 0.61 : 0.75, 0.356, 0.303)
+          arch.lantern(side * 3.95, 2.28, 0.157)
+        }
+        arch.block("pietraChiara", "#b6a595", 0, 3.13, 0.14, 7.63, 0.18, 0.436)
+        arch.ring(0, 4.14, 0.28, 0.414, 0.068)
+        for (let j = 0; j < 12; j++) {
+          const a = (j * Math.PI) / 6
+          arch.rod([0, 4.14, 0.274], [0.353 * Math.cos(a), 4.14 + 0.353 * Math.sin(a), 0.274], 0.045, "ferro", "#b7964d")
+        }
+        for (let i = -6; i <= 6; i++) arch.block("pietraChiara", i % 2 ? "#c3b699" : "#998876", i * 0.56, 3.3, 0.151, 0.55, 0.215, 0.263)
         const f0 = zf, f1 = zf + out * 0.12
         const lo = Math.min(f0, f1), hi = Math.max(f0, f1)
         B.add("pietraChiara", boxAt([t0 - 0.5, O_TOP, lo], [t0, O_TOP + 3, hi]), C("#e8dfcf"))
@@ -171,6 +191,36 @@ export const scenery: Scenery = {
     {
       const { minX, maxX, minZ, maxZ, top } = FORT.tower
       const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2
+      for (const [normal, anchor] of [
+        [
+          [1, 0, 0],
+          [maxX, O_TOP, cz]
+        ],
+        [
+          [-1, 0, 0],
+          [minX, O_TOP, cz]
+        ],
+        [
+          [0, 0, 1],
+          [cx, O_TOP, maxZ]
+        ],
+        [
+          [0, 0, -1],
+          [cx, O_TOP, minZ]
+        ]
+      ] as const) {
+        const face = elevation(kit, anchor, normal)
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 32; i++)
+            face.block("pietraChiara", i % 2 ? "#cebea5" : "#ab9c89", side * 2.235, 0.288 + i * 0.574, 0.037, i % 2 ? 0.51 : 0.628, 0.551, 0.172)
+          face.column(side * 1.98, 19, 0.064, 4.62, 0.163)
+        }
+        for (const y of [4, 11]) {
+          face.block("vetro", "#776b59", 0, y, 0.027, 0.194, 1.13, 0.077)
+          face.block("pietraChiara", "#cfbeab", 0, y - 0.61, 0.063, 0.576, 0.114, 0.19)
+        }
+        for (let i = -6; i <= 6; i++) face.block("pietraChiara", "#b5a589", i * 0.384, 18.48, 0.083, 0.167, 0.24, 0.21)
+      }
       for (const y of [O_TOP + 8, top - 5.2, top]) B.add("pietraChiara", boxAt([minX - 0.15, y - 0.3, minZ - 0.15], [maxX + 0.15, y, maxZ + 0.15]), C("#ece4d4"))
       // belfry mullioned windows: dark arched openings, on every face
       const faces: [V, number, number, number][] = [
@@ -203,6 +253,26 @@ export const scenery: Scenery = {
     // --- San Pieri ruins: portal jambs, small rubble, tufts of grass on the walls -------------
     {
       const { minX, maxX, minZ, maxZ } = FORT.church
+      const entrance = elevation(kit, [maxX, O_TOP, 0], [1, 0, 0])
+      // A broken arch springs from the surviving jambs over the open nave.
+      entrance.add("pietra", archRing(3, 3.62, 0.64).translate(0, 3.77, -0.27), "#b9ac92")
+      entrance.arch(0, 3.77, 0.23, 3, 0.586, 0, 13)
+      for (const s of [-1, 1]) {
+        entrance.column(3.35 * s, 0, 0.094, 3.81, 0.238)
+        entrance.block("pietraChiara", "#aa9876", 3.41 * s, 3.63, 0.061, 1.03, 0.236, 0.695)
+        for (const u of [6.16, 9.41]) {
+          entrance.block("ruderi", "#c8b090", s * u, 1.97, 0.037, 1.44, 3.88, 0.089)
+          entrance.add("pietra", archPanel(0.46, 1.72).translate(s * u, 2.84, 0.113), "#63574a")
+          entrance.arch(s * u, 2.84, 0.21, 0.458, 0.205)
+          for (const a of [-0.54, 0.54]) entrance.column(s * u + a, 1, 0.142, 1.86, 0.11)
+          entrance.block("pietraChiara", "#cebea9", s * u, 0.99, 0.156, 1.4, 0.15, 0.317)
+        }
+        const side = elevation(kit, [-26, O_TOP, s * 12], [0, 0, s])
+        for (const k of [-1, 1]) {
+          side.column(k * 2.23, 0, 0.074, 3.31, 0.204)
+          for (let j = 0; j < 7; j++) side.block("pietraChiara", "#c6b598", k * 2.42, 0.214 + j * 0.441, 0.064, 0.78, 0.426, 0.268)
+        }
+      }
       for (const z of [-3.35, 3]) B.add("pietraChiara", boxAt([maxX, O_TOP, z], [maxX + 0.12, O_TOP + 4.2, z + 0.35]), C("#e8dfcf"))
       for (let k = 0; k < 60; k++) {
         const inside = R() < 0.6
@@ -213,14 +283,24 @@ export const scenery: Scenery = {
       }
       // grass and bushes atop the collapsed walls (thin: no cover)
       const tops = map.blocks.filter((b) => b.mat === "pietra" && b.look === "muro" && b.min[0] >= minX && b.max[0] <= maxX && b.min[2] >= minZ && b.max[2] <= maxZ)
+      const vines = new Inst()
       for (const b of tops) {
+        ruins(B, b, R)
         const len = Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2])
         for (let k = 0; k < len / 2; k++) {
           const x = b.min[0] + R() * (b.max[0] - b.min[0])
           const z = b.min[2] + R() * (b.max[2] - b.min[2])
-          B.add("erba", sphere([x, b.max[1] + 0.1, z], 0.35 + R() * 0.3, 0.5, 6), C("#5e7a35"))
+          for (let j = 0; j < 9; j++) {
+            const size = 0.32 + R() * 0.79
+            const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(j * 0.93, k * 0.72, R() * 3))
+            vines.push(
+              m.scale(new THREE.Vector3(size, size, 1)).setPosition(x + Math.cos(j) * 0.42, b.max[1] + 0.31 - R() * 0.5, z + Math.sin(j) * 0.4),
+              C("#d5da9a")
+            )
+          }
         }
       }
+      kit.root.add(vines.build(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: sprays(), alphaTest: 0.4, side: THREE.DoubleSide })))
     }
 
     // --- powder magazines: gabled vault, iron door, loopholes ---------------------------------
@@ -229,6 +309,21 @@ export const scenery: Scenery = {
       for (const s of [1, -1]) {
         const [x0, x1] = s > 0 ? [minX, maxX] : [-maxX, -minX]
         const [z0, z1] = s > 0 ? [minZ, maxZ] : [-maxZ, -minZ]
+        const gable = elevation(kit, [(x0 + x1) / 2, 0, s > 0 ? z1 : z0], [0, 0, s])
+        gable.gate(0, 0, 0.094, 2.54, 2.887)
+        gable.arch(0, 2.89, 0.197, 1.29, 0.34)
+        gable.add("vetro", archPanel(1.27, 0).translate(0, 2.89, 0.051), "#b9a082")
+        for (const side of [-1, 1]) {
+          gable.column(side * 1.44, 0, 0.124, 2.89, 0.181)
+          gable.lantern(side * 2.11, 2.74, 0.22)
+          for (let j = 0; j < 3; j++) {
+            const mid = side * (3.28 + j * 1.24)
+            gable.block("vetro", "#7f7368", mid, 2.65, 0.042, 0.38, 1.16, 0.11)
+            for (const a of [-0.72, 0.72]) gable.block("pietraChiara", "#ccbb9f", mid, 2.65 + a, 0.072, 0.77, 0.247, 0.25)
+          }
+          for (let i = 0; i < 9; i++)
+            gable.block("pietraChiara", i % 2 ? "#dfcdb1" : "#b9aa99", side * 6.586, i * 0.544 + 0.269, 0.081, i % 2 ? 0.846 : 0.622, 0.534, 0.186)
+        }
         roof(x0, z0, x1, z1, top, C("#cfc6b6"), 1.6, "pietra")
         const nx = s > 0 ? -1 : 1
         const fx = s > 0 ? minX : -minX
