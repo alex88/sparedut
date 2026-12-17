@@ -3,6 +3,7 @@
  * body, interpolation of the others, events → sounds and effects, HUD and overlays.
  */
 import * as THREE from "three"
+import { enclosure, footing } from "./audio/soundscape.ts"
 import { footShadows, placeShadows } from "./world/contact.ts"
 import { BOT_LEVEL_IDS, QUICK_CHAT, TEAM_INFO, type BotLevel } from "../shared/folklore.ts"
 import { rayPose } from "../shared/hitbox.ts"
@@ -140,6 +141,8 @@ export class Game {
   private physics: PhysicsWorld
   /** The map's gates closed (true) or open, as the last snapshot's training says: what prediction collides with and the world draws. */
   private gates: readonly boolean[] = []
+  private nextProbe = 0
+  private inRoom = 0
   /** The station the gates were last closed for (`viewedStation`). */
   private gatesAt: number | null = null
   private room: RoomInfo | null = null
@@ -355,7 +358,10 @@ export class Game {
 
   stop() {
     this.running = false
+    this.nextProbe = 0
+    this.inRoom = 0
     this.world.resetDamage()
+    this.d.audio.environment(null, 0)
     this.d.audio.disco(null, false)
     this.d.audio.motosees([])
     this.openOverlay("none")
@@ -1734,13 +1740,18 @@ export class Game {
     const after = this.predictor.body
     if (before && after) {
       if (before.grounded && !after.grounded && after.vy > MOVE.jump * 0.8 && !this.predictor.launched) this.d.audio.play("jump", { volume: 0.5 })
-      if (!this.wasGrounded && after.grounded && before.vy < -6) this.d.audio.play("land", { volume: Math.min(1, -before.vy / 16) })
+      if (!this.wasGrounded && after.grounded && before.vy < -6) {
+        const volume = Math.min(1, -before.vy / 16)
+        this.d.audio.play("land", { volume })
+        this.d.audio.play("step", { volume, rate: .82, floor: this.floor(after) })
+        this.stepAcc = 0
+      }
       this.wasGrounded = after.grounded
       if (after.grounded) {
         this.stepAcc += Math.hypot(after.x - before.x, after.z - before.z)
         if (this.stepAcc > stepDistance(after.crouch)) {
           this.stepAcc = 0
-          this.d.audio.play("step", { volume: after.crouch ? 0.15 : 0.35, rate: 0.9 + Math.random() * 0.2 })
+          this.d.audio.play("step", { floor: this.floor(after), volume: after.crouch ? 0.15 : 0.35, rate: 0.9 + Math.random() * 0.2 })
         }
       }
     }
@@ -1878,6 +1889,11 @@ export class Game {
     }
   }
 
+  private floor({ x, y, z }: { x: number; y: number; z: number }) {
+    const contact = this.world.underfoot([x, y, z])
+    return footing(this.physics.map, [x, y, z], contact?.surface, contact?.scan)
+  }
+
   // ---------------------------------------------------------------- frame
 
   frame(dt: number, t: number) {
@@ -1953,12 +1969,15 @@ export class Game {
         entry.shadow.visible = (q.f & FLAG_BIT.alive) !== 0
         if (entry.shadow.visible) placeShadows(entry.shadow, entry.avatar, this.physics.raycast, this.dynamicShadows)
         if (entry.last && q.f & FLAG_BIT.grounded && q.f & FLAG_BIT.alive) {
-          entry.stepAcc += Math.hypot(q.x - entry.last.x, q.z - entry.last.z)
-          if (entry.stepAcc > 2.4) {
+          const crouched = (q.f & FLAG_BIT.crouch) !== 0
+          const moved = Math.hypot(q.x - entry.last.x, q.z - entry.last.z)
+          entry.stepAcc = moved > 5 ? 0 : entry.stepAcc + moved
+          if (entry.stepAcc > stepDistance(crouched)) {
             entry.stepAcc = 0
-            audio.play("step", { at: [q.x, q.y, q.z], volume: 0.5, rate: 0.85 + Math.random() * 0.3 })
+            if (Math.hypot(q.x - camera.position.x, q.y - camera.position.y, q.z - camera.position.z) < 26)
+              audio.play("step", { floor: this.floor(q), at: [q.x, q.y, q.z], volume: crouched ? 0.23 : 0.5, rate: 0.88 + Math.random() * 0.24 })
           }
-        }
+        } else entry.stepAcc = 0
         entry.last = { x: q.x, z: q.z }
         // A Motosee in hand is heard by everybody: idling, revving while the trigger is held, then cutting.
         const firing = (q.f & FLAG_BIT.firing) !== 0
@@ -2142,7 +2161,18 @@ export class Game {
       if (s.phase.tag === "Over" && Math.floor(t) !== Math.floor(t - dt)) this.renderEnd()
     }
     fx.update(paused ? 0 : dt, camera)
-    audio.setListener([camera.position.x, camera.position.y, camera.position.z], c.yaw)
+    const listener = [camera.position.x, camera.position.y, camera.position.z] as const
+    audio.setListener(listener, c.yaw)
+    if (paused || !s || document.hidden || this.inMuster) {
+      audio.environment(null, 0)
+      this.nextProbe = 0
+    } else {
+      if (t >= this.nextProbe) {
+        this.inRoom = enclosure(listener, this.physics.raycast)
+        this.nextProbe = t + .14
+      }
+      audio.environment(this.physics.map, this.inRoom)
+    }
 
     if (you) {
       this.hud.vitals(you, this.wanted === you.arsenal.current ? this.localMag : null, turret >= 0)

@@ -971,6 +971,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   return {
     setQuality,
     impact: scars.impact,
+    underfoot: scars.underfoot,
     resetDamage() {
       scars.clear()
       dyn.resetDoors()

@@ -3,10 +3,11 @@
  * presentation modules: world, avatars, first-person weapon, effects, audio.
  * Each presentation module exports its `create*` function with these signatures.
  */
+import type { Footing } from "./audio/soundscape.ts"
 import type { Strike } from "./effects/surfaces.ts"
 import type * as THREE from "three"
 import type { PhysicsWorld, RayHit } from "../shared/physics.ts"
-import type { PickupKind, Team } from "../shared/map.ts"
+import type { MapDef, PickupKind, Team } from "../shared/map.ts"
 import type { PickupView } from "../shared/sim/view.ts"
 import type { ProjectileKind, WeaponId } from "../shared/weapons.ts"
 
@@ -68,6 +69,7 @@ export interface Daylight {
 export interface WorldScene {
   readonly light: Daylight
   impact(from: P3, at: P3, weapon: WeaponId): Strike | null
+  underfoot(at: P3): Strike | null
   resetDamage(): void
   /** Call every frame. `t` in seconds since startup. */
   update(dt: number, t: number, frame: WorldFrame): void
@@ -243,8 +245,9 @@ export interface GameAudio {
   /** Unlocks audio (call on the user's first gesture). */
   unlock(): void
   /** No `at`: non-positional sound (UI, your own shots). */
-  play(name: SoundName, opts?: { readonly at?: P3; readonly volume?: number; readonly rate?: number }): void
+  play(name: SoundName, opts?: { readonly at?: P3; readonly volume?: number; readonly rate?: number; readonly floor?: Footing }): void
   setListener(pos: P3, yaw: number): void
+  environment(map: MapDef | null, enclosed: number): void
   /** Menu music (villotta) on or off. */
   menuMusic(on: boolean): void
   setVolumes(master: number, music: number): void
