@@ -17,6 +17,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js"
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js"
 import { finishFacade, finishJoinery } from "./world/facades.ts"
 import { daylight } from "./world/daylight.ts"
+import { stoneTextures } from "./world/compressed.ts"
 import { scans } from "./world/ground.ts"
 import type { Quality } from "./contracts.ts"
 
@@ -408,6 +409,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
 
   // Photographs load once per page and are shared by every map's materials.
   const loader = new THREE.TextureLoader()
+  const compress = stoneTextures(renderer)
   const photos = new Map<string, Promise<Photo>>()
   /** `relief: false` for a photograph that comes without a normal map (the mountains). */
   const photoOf = (name: string, relief = true): Promise<Photo> => {
@@ -424,9 +426,11 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
       const desktop = renderer.capabilities.maxTextureSize >= 4096 && !matchMedia("(pointer: coarse)").matches
       const colour = name === "calce" && desktop ? "calce4" : name
       const height = name in scans ? load(`${name}_h`, false) : undefined
-      p = Promise.all([load(`${colour}_d`, true), relief ? load(`${name}_n`, false) : null, height]).then(([map, normal, height]) => ({
-        map, normal: normal ?? map, height, mean: meanOf(map.image as CanvasImageSource)
-      }))
+      p = Promise.all([load(`${colour}_d`, true), relief ? load(`${name}_n`, false) : null, height]).then(async ([original, normal, height]) => {
+        const mean = meanOf(original.image as CanvasImageSource)
+        const map = await compress(colour, original)
+        return { map, normal: normal ?? map, height, mean }
+      })
       photos.set(name, p)
     }
     return p

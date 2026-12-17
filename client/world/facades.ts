@@ -1,3 +1,4 @@
+import { detail } from "./visibility.ts"
 import * as THREE from "three"
 import { Inst, rng } from "./geo.ts"
 
@@ -246,9 +247,9 @@ export function joinery(root: THREE.Group, sky: THREE.Texture, foliage: THREE.Te
   function build() {
     root.add(
       sprigs.build(pane, new THREE.MeshLambertMaterial({ map: foliage, side: THREE.DoubleSide, alphaTest: 0.41 }), true),
-      blooms.build(new THREE.IcosahedronGeometry(), new THREE.MeshLambertMaterial()),
-      rings.build(new THREE.TorusGeometry(1, 0.188, 6, 18), metal),
-      studs.build(new THREE.SphereGeometry(1, 8, 5), metal)
+      detail(blooms.build(new THREE.IcosahedronGeometry(), new THREE.MeshLambertMaterial()), 34, new THREE.OctahedronGeometry()),
+      detail(rings.build(new THREE.TorusGeometry(1, 0.188, 6, 18), metal), 41, new THREE.TorusGeometry(1, 0.19, 3, 8)),
+      detail(studs.build(new THREE.SphereGeometry(1, 8, 5), metal), 27, new THREE.OctahedronGeometry())
     )
     for (const batches of groups.values()) {
       for (const [i, batch] of batches.entries()) {

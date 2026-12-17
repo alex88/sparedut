@@ -4,6 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { FORESTERIE, CASOT, CASONS } from "../../shared/maps/maran.ts"
 import { MONT, LAVERIE } from "../../shared/maps/predil.ts"
 import { DUOMO as CATHEDRAL } from "../../shared/maps/venzone.ts"
+import { detail } from "./visibility.ts"
 import { fbm } from "./backdrop.ts"
 import { tussock } from "./foliage.ts"
 import type { GroundTile } from "./ground.ts"
@@ -212,13 +213,13 @@ export function wayside({ root, map, groundAt }: SceneryKit, tiles: GroundTile[]
   mat.userData.wind = "grass"
   const gravel = chips.build(new THREE.IcosahedronGeometry(1), new THREE.MeshLambertMaterial({}))
   const fine = new THREE.Group()
-  fine.add(plants, gravel)
+  fine.add(detail(plants, 26), detail(gravel, 19, new THREE.OctahedronGeometry(1)))
   if (beds.mats.length) {
     const blades = mergeGeometries([0, Math.PI / 2].map((angle) => new THREE.PlaneGeometry(1, 1, 1, 2).translate(0, 0.5, 0).rotateY(angle)))
     const turf = new THREE.MeshLambertMaterial({ map: tussock(), alphaTest: 0.32, side: THREE.DoubleSide })
     turf.userData.wind = "grass"
-    fine.add(beds.build(blades, turf))
+    fine.add(detail(beds.build(blades, turf), 62))
   }
-  root.add(fine, blooms, fallen)
+  root.add(fine, detail(blooms, 36), detail(fallen, 24))
   return fine
 }

@@ -14,6 +14,7 @@ import { makeSky, makeTown, nearGround, SKIES } from "./world/backdrop.ts"
 import { isGround } from "./world/ground.ts"
 import { createScars } from "./effects/scars.ts"
 import { registerSun } from "./world/daylight.ts"
+import { visibility } from "./world/visibility.ts"
 import { atmosphere } from "./world/atmosphere.ts"
 import { createDynamic } from "./world/dynamic.ts"
 import { buildGlemone, chest, cistern, foothills, houses, lancet, plazaWall, townElevation } from "./world/maps/glemone.ts"
@@ -905,6 +906,8 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   // Dynamic parts.
   const dyn = createDynamic(root, envMap, map)
   const scars = createScars(root, air.tiles, dyn.barriers)
+  const cull = visibility(root, map)
+  let detailQuality: Quality = "media"
   const closed = map.doors.map(() => true)
 
   // --- menu camera: a slow tour around Duomo, bell tower and Via Bini -------------------------
@@ -943,6 +946,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   const PERIOD = 150
 
   const setQuality = (q: Quality) => {
+    detailQuality = q
     const shadows = q !== "bassa"
     const changed = renderer.shadowMap.enabled !== shadows
     renderer.shadowMap.enabled = shadows
@@ -991,6 +995,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
         clockHands[0].rotation.z = -(hr / 12) * Math.PI * 2
         clockHands[1].rotation.z = -(min / 60) * Math.PI * 2
       }
+      cull(frame.camera, detailQuality)
       air.update(t, frame.camera.position)
       live.update?.(t)
       dyn.update(dt, t, frame)
