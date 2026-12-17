@@ -123,6 +123,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
   let loaded = true
   let t = 0
   let bob = 0
+  let restBreath = 0
   let aimB = 0
   let sprintB = 0
   let crouchB = 0
@@ -206,13 +207,12 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
     // One side-to-side cycle per pair of footfalls, with a smooth dip on each.
     if (f.grounded) bob += dt * f.speed * Math.PI / stepDistance(f.crouch)
 
-    // step and breathing
+    // Steps
     const still = 1 - aimB * 0.85
     const bAmp = speedB * (1 + sprintB * 0.45) * still
     A.px += Math.sin(bob) * 0.012 * bAmp
     A.py += -(1 + Math.cos(2 * bob)) * 0.007 * bAmp
     A.rz += Math.sin(bob) * 0.02 * bAmp
-
 
     // look inertia (lookDx/lookDy like the mouse: + right, + down): the weapon lags behind
     swayX = damp(swayX, clamp(-f.lookDx * 1.2, -0.05, 0.05), 9, dt)
@@ -364,7 +364,6 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
     const ka = 1 - aimB
     rig.rotation.set(h.rot[0] * ka + A.rx - sw * .79, h.rot[1] * ka + A.ry, h.rot[2] * ka + A.rz)
 
-
     // Blend from the current grip or reload pose into a camera-space throw.
     // The wrist stays above the elbow through release, keeping the cuff below the eye.
     left.root.visible = supporting || toss < 1
@@ -386,9 +385,23 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
     if (left.root.visible) left.finish(inverseRig, rig.position)
     right.finish(inverseRig, rig.position)
 
-    // The entire upper body breathes together, including the elbows.
-    rig.position.y += Math.sin(t * 1.7) * .003 * (1 - aimB * .7)
-    rig.rotation.x += Math.sin(t * 1.7 + .5) * .006 * (1 - aimB * .7)
+    // Let the shoulders settle into a breath after stopping. The hands
+    // and sleeves rise together, independently of the camera and aim ray.
+    const busy = reloading || sw > 0 || toss < 1 || swingT >= 0 || bashT >= 0 || fireT < .28
+    const resting = f.grounded && !busy && !f.sprinting ? 1 - ramp(f.speed, .06, 1.35) : 0
+    restBreath = damp(restBreath, resting, resting > restBreath ? 3.2 : 10, dt)
+    const breath = restBreath * (1 - .91 * aimB) * (1 - .48 * crouchB)
+    // A quicker inhale, a longer release, then a short rest. The wrists
+    // lag the chest a little and trace a shallow arc as the stock rises.
+    const cycle = (t / 4.1 + .021 * Math.sin(.79 * t)) % 1
+    const chest = 2 * (ramp(cycle, 0, .39) - ramp(cycle, .39, .94)) - 1
+    const arcBreath = Math.sin(cycle * 2 * Math.PI)
+    rig.position.x += .0032 * breath * arcBreath
+    rig.position.y += .0085 * breath * chest
+    rig.position.z -= .004 * breath * chest
+    rig.rotation.x += .012 * breath * (chest - .24 * arcBreath)
+    rig.rotation.y += .003 * breath * (arcBreath + .45 * chest)
+    rig.rotation.z -= .008 * breath * (chest + .35 * arcBreath)
     swingBell?.(dt)
 
     // flash
