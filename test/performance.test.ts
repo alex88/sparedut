@@ -1,0 +1,60 @@
+import { expect, test } from "bun:test"
+import * as THREE from "three"
+import { resolutionStep } from "../client/perf.ts"
+import { bc1 } from "../client/world/blocks.ts"
+import { detail, occluded, visibility, wallScreen } from "../client/world/visibility.ts"
+import { MAPS } from "../shared/maps/index.ts"
+
+test("adjust resolution for sustained load and recover on a capped 60 Hz display", () => {
+  const steady = Array(120).fill(1000 / 60)
+  expect(resolutionStep(steady, 0.75, 0.75, 1, 7000)).toBeGreaterThan(0.75)
+  steady[14] = 85
+  expect(resolutionStep(steady, 1, 0.75, 1, 4500)).toBe(1)
+  expect(resolutionStep(Array(45).fill(33), 1, 0.75, 1, 1500)).toBe(0.8)
+  expect(resolutionStep(Array(120).fill(35), 0.75, 0.75, 1, 4000)).toBe(0.75)
+})
+
+test("a solid wall has to cover the entire cluster from the eye", () => {
+  const screen = wallScreen({ min: [-3, 0, -6], max: [3, 6, -5], look: "muro", mat: "pietra" })!
+  const box = new THREE.Box3(new THREE.Vector3(-1, 1, -10), new THREE.Vector3(1, 2, -8))
+  expect(occluded(new THREE.Vector3(0, 2, 0), box, screen)).toBe(true)
+  expect(occluded(new THREE.Vector3(0, 2, -7), box, screen)).toBe(false)
+  expect(occluded(new THREE.Vector3(0, 2, 0), box.expandByPoint(new THREE.Vector3(7, 2, -7)), screen)).toBe(false)
+})
+
+test("instance detail recovers after turning, with original colours and full geometry up close", () => {
+  const root = new THREE.Group(),
+    mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.2), new THREE.MeshLambertMaterial(), 2)
+  for (let i = 0; i < 2; i++) {
+    mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0, 0, i === 0 ? -3 : 15))
+    mesh.setColorAt(i, new THREE.Color(i ? 0x00ff00 : 0xff0000))
+  }
+  root.add(detail(mesh, 20, new THREE.OctahedronGeometry(0.2)))
+  const update = visibility(root, { ...MAPS.glemone, blocks: [] })
+  const cam = new THREE.PerspectiveCamera(70, 1, 0.1, 100)
+  const far = root.children[1] as THREE.InstancedMesh
+  update(cam, "media")
+  expect(mesh.count).toBe(1)
+  expect(far.count).toBe(0)
+  cam.rotation.y = Math.PI
+  cam.updateMatrixWorld()
+  update(cam, "media")
+  expect(mesh.count).toBe(0)
+  expect(far.count).toBe(1)
+  cam.position.z = 12
+  cam.updateMatrixWorld()
+  update(cam, "media")
+  expect(mesh.count).toBe(1)
+  const tint = new THREE.Color()
+  mesh.getColorAt(0, tint)
+  expect(tint.getHex()).toBe(0x00ff00)
+})
+
+test("BC1 stores 4x4 blocks with correct endpoint indices, including the last mips", () => {
+  const pixels = new Uint8ClampedArray(64)
+  pixels.fill(255, 32)
+  const data = bc1(pixels, 4, 4)
+  expect(Array.from(data)).toEqual([255, 255, 0, 0, 85, 85, 0, 0])
+  expect(bc1(pixels, 1, 1)).toHaveLength(8)
+  expect(bc1(new Uint8ClampedArray(512 * 512 * 4), 512, 512)).toHaveLength(131072)
+})

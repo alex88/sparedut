@@ -321,7 +321,7 @@ export function terrainSurface(
       kit.root.add(mesh)
       return { mesh, edges, widths }
     }
-    return { surface, cells, near: grid(kit.map.id === "glemone" ? 48 : 36), far: grid(1) }
+    return { surface, cells, near: grid(kit.map.id === "glemone" ? 48 : 36), middle: grid(24), far: grid(1) }
   })
   return {
     tiles,
@@ -332,17 +332,18 @@ export function terrainSurface(
       if (ready === loaded && Number.isFinite(camera.x) && (!radius.value || !ready || camera.distanceToSquared(eye) < 0.36)) return
       loaded = ready
       camera.copy(eye)
-      for (const { surface, cells, near, far } of batches) {
-        near.mesh.count = far.mesh.count = 0
+      for (const { surface, cells, near, middle, far } of batches) {
+        near.mesh.count = middle.mesh.count = far.mesh.count = 0
         const dense = radius.value > 0 && surface.displacementMap
         for (const cell of cells) {
-          const { mesh, edges, widths } = dense && cell.centre.distanceToSquared(eye) < (radius.value + cell.reach + 0.65) ** 2 ? near : far
+          const distance = cell.centre.distanceTo(eye) - cell.reach - 0.65
+          const { mesh, edges, widths } = !dense || distance >= radius.value ? far : radius.value > 6 ? near : middle
           const index = mesh.count++
           mesh.setMatrixAt(index, cell.matrix)
           edges.setXYZW(index, ...cell.edges)
           widths?.setXY(index, cell.a, cell.b)
         }
-        for (const { mesh, edges, widths } of [near, far])
+        for (const { mesh, edges, widths } of [near, middle, far])
           for (const attr of [mesh.instanceMatrix, edges, widths]) {
             if (!attr || !mesh.count) continue
             attr.clearUpdateRanges()

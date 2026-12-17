@@ -479,7 +479,7 @@ const loop = (now: number) => {
       look.render(scene, camera)
     }
   }
-  perf.sample(dt * 1000, performance.now() - cpuStart)
+  perf.sample(dt * 1000, performance.now() - cpuStart, !!game?.active && settings.autoRes && !document.hidden)
   perf.panel(now, { quality: `${t().quality[quality]}${settings.autoRes ? ` · ${t().perf.dynRes}` : ""}`, net: game?.active ? game.netStats() : null })
   requestAnimationFrame(loop)
 }
