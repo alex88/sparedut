@@ -3,6 +3,7 @@
  * body, interpolation of the others, events → sounds and effects, HUD and overlays.
  */
 import * as THREE from "three"
+import { footShadows, placeShadows } from "./world/contact.ts"
 import { BOT_LEVEL_IDS, QUICK_CHAT, TEAM_INFO, type BotLevel } from "../shared/folklore.ts"
 import { rayPose } from "../shared/hitbox.ts"
 import { BUTTON, IDLE_INPUT, type PlayerInput } from "../shared/input.ts"
@@ -173,8 +174,8 @@ export class Game {
   /** Last time (s) the heal sound played, so it doesn't turn into a barrage. */
   private healSoundAt = 0
   /** The others' avatars; `rev`: how far a Motosee in their hands has revved, in ticks, judged from its trigger as the server does. */
-  private avatars = new Map<string, { avatar: Avatar; blob: THREE.Mesh; team: Team; stepAcc: number; last: { x: number; z: number } | null; rev: number }>()
-  /** Real player shadows only on high quality; otherwise a dark disc at their feet. */
+  private avatars = new Map<string, { avatar: Avatar; shadow: ReturnType<typeof footShadows>; team: Team; stepAcc: number; last: { x: number; z: number } | null; rev: number }>()
+  /** High quality adds a dynamic sun shadow to the contact shadows. */
   private dynamicShadows = false
   private readonly shotEffects: ShotEffect[] = []
   private snapArrivals: number[] = []
@@ -241,8 +242,6 @@ export class Game {
   private running = false
   /** The screen held awake while the match is on (`screen-wake.ts`): on every device, where the browser lets it. */
   private readonly wake = new ScreenWake((navigator as { wakeLock?: WakeLocker }).wakeLock)
-  private readonly blobGeo = new THREE.CircleGeometry(0.42, 20).rotateX(-Math.PI / 2)
-  private readonly blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false })
   private fallTime = 0
   private readonly deathCam = new THREE.Vector3()
   private readonly deathLook = new THREE.Vector3()
@@ -358,10 +357,7 @@ export class Game {
     this.d.audio.disco(null, false)
     this.d.audio.motosees([])
     this.openOverlay("none")
-    for (const a of this.avatars.values()) {
-      this.d.scene.remove(a.avatar.object, a.blob)
-      a.avatar.dispose()
-    }
+    for (const a of this.avatars.values()) this.takeAwayBody(a)
     this.avatars.clear()
     this.shotEffects.length = 0
     this.hud.show(false)
@@ -454,8 +450,9 @@ export class Game {
     }
   }
 
-  private readonly takeAwayBody = (a: { avatar: Avatar; blob: THREE.Mesh }) => {
-    this.d.scene.remove(a.avatar.object, a.blob)
+  private readonly takeAwayBody = (a: { avatar: Avatar; shadow: ReturnType<typeof footShadows> }) => {
+    this.d.scene.remove(a.avatar.object, a.shadow)
+    a.shadow.material.dispose()
     a.avatar.dispose()
   }
 
@@ -812,6 +809,7 @@ export class Game {
         }
         else {
           const at = this.posOf(e.s)
+          this.avatars.get(e.s)?.avatar.reload(e.w)
           if (at) audio.play("reload", { at, volume: 0.7 })
         }
         if (e.s === me) audio.play("reload")
@@ -1912,10 +1910,9 @@ export class Game {
           const team = this.teams.get(p.id) ?? "benandanti"
           const avatar = this.d.createAvatar(team, this.names.get(p.id) ?? "?")
           this.castShadows(avatar)
-          const blob = new THREE.Mesh(this.blobGeo, this.blobMat)
-          blob.renderOrder = 1
-          this.d.scene.add(avatar.object, blob)
-          entry = { avatar, blob, team, stepAcc: 0, last: null, rev: 0 }
+          const shadow = footShadows()
+          this.d.scene.add(avatar.object, shadow)
+          entry = { avatar, shadow, team, stepAcc: 0, last: null, rev: 0 }
           this.avatars.set(p.id, entry)
         }
         const q = this.interpolated(p.id) ?? p
@@ -1940,18 +1937,11 @@ export class Game {
           sgnape: (q.f & FLAG_BIT.sgnape) !== 0
         })
         if (local) {
-          entry.blob.visible = false
+          entry.shadow.visible = false
           continue
         }
-        entry.blob.visible = !this.dynamicShadows && (q.f & FLAG_BIT.alive) !== 0
-        if (entry.blob.visible) {
-          // The disc sits on the ground under the feet: it shrinks while airborne.
-          const ground = this.physics.raycast({ x: q.x, y: q.y + 0.3, z: q.z }, { x: 0, y: -1, z: 0 }, 12)
-          const gy = ground ? q.y + 0.3 - ground.dist : q.y
-          const h = Math.max(0, q.y - gy)
-          entry.blob.position.set(q.x, gy + 0.03, q.z)
-          entry.blob.scale.setScalar(Math.max(0.3, 1 - h * 0.12))
-        }
+        entry.shadow.visible = (q.f & FLAG_BIT.alive) !== 0
+        if (entry.shadow.visible) placeShadows(entry.shadow, entry.avatar, this.physics.raycast, this.dynamicShadows)
         if (entry.last && q.f & FLAG_BIT.grounded && q.f & FLAG_BIT.alive) {
           entry.stepAcc += Math.hypot(q.x - entry.last.x, q.z - entry.last.z)
           if (entry.stepAcc > 2.4) {
@@ -1973,7 +1963,7 @@ export class Game {
     const c = this.controls
     this.kickPitch *= Math.exp(-dt * 9)
     const turret = you?.alive ? this.mounted() : -1
-    const aiming = c.isHeld("aim") && !!you?.alive
+    const aiming = c.isHeld("aim") && !!you?.alive && !this.ownReload
     this.aimBlend += ((aiming ? 1 : 0) - this.aimBlend) * Math.min(1, dt * 12)
     const reload = this.ownReload
     // The reload is over once its time has run out and the server has finished it too (its magazine is then the new one).
@@ -2065,7 +2055,7 @@ export class Game {
         this.shownWeapon = inHand
         viewmodel.setWeapon(inHand)
       }
-      viewmodel.update(dt, {
+      viewmodel.update(paused ? 0 : dt, {
         speed: b ? Math.hypot(b.vx, b.vz) : 0,
         grounded: b?.grounded ?? true,
         aiming,
@@ -2077,6 +2067,8 @@ export class Game {
         spin: def.spinTicks > 0 ? this.localSpin / def.spinTicks : 0,
         henAtMouth: view.henAtMouth,
         reloadHens: view.reloadHens,
+        mag: own?.weapon === inHand ? own.mag : (this.localMag ?? you.arsenal.ammo[inHand].mag),
+        reloadRounds: own?.weapon === inHand ? Math.min(def.magazine - own.mag, own.reserve) : 0,
         reload: own?.weapon === inHand ? reloadProgress : null
       })
     }

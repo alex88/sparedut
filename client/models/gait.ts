@@ -7,7 +7,7 @@ import { damp } from "./kit.ts"
 
 export const THIGH = 0.44
 export const SHANK = 0.34
-const SOLE = 0.456 - SHANK
+export const SOLE = 0.456 - SHANK
 const TAU = Math.PI * 2
 const { smoothstep, clamp, lerp } = THREE.MathUtils
 const down = new THREE.Vector3(0, -1, 0)

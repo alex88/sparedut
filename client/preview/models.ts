@@ -279,6 +279,8 @@ function frame() {
     sgnape: Math.sin(t * 0.13) > 0.8,
     henAtMouth: view.henAtMouth,
     reloadHens: view.reloadHens,
+    mag: ammo.mag,
+    reloadRounds: Math.min(w.magazine - ammo.mag, ammo.reserve),
     reload: ammo.reload && progress
   })
 

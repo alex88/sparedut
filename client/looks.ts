@@ -16,6 +16,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js"
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js"
 import { finishFacade, finishJoinery } from "./world/facades.ts"
+import { daylight } from "./world/daylight.ts"
 import { scans } from "./world/ground.ts"
 import type { Quality } from "./contracts.ts"
 
@@ -294,15 +295,48 @@ vec3 CustomToneMapping( vec3 color ) {
 }
 `
 
-/** Multiplies the occlusion and a vignette over what is already on the canvas. */
+/** GTAO handles larger recesses. A shorter second radius uses the same
+ * depth and normals to recover the contacts lost in the denoiser. */
 const SHADE_FRAGMENT = /* glsl */ `
-uniform sampler2D tAo;
+uniform sampler2D tAo, tFaces;
+uniform highp sampler2D tDepth;
+uniform mat4 inverseProjection;
 uniform float uAo;
 varying vec2 vUv;
+
+vec3 viewPoint(vec2 uv) {
+  vec4 p=inverseProjection*vec4(uv*2.-1.,texture2D(tDepth,uv).r*2.-1.,1.);
+  return p.xyz/p.w;
+}
+
+float contacts() {
+  vec2 resolution=vec2(textureSize(tDepth,0));
+  vec2 centre=(floor(vUv*resolution)+.5)/resolution;
+  vec3 p=viewPoint(centre);
+  if(p.z < -23.)return 0.;
+  vec3 normal=texture2D(tFaces,centre).xyz*2.-1.;
+  float occ=0.;
+  // Sample a 24 cm hemisphere. Ignore surfaces across a depth gap and
+  // reject the receiver's tangent plane so ramps do not shadow themselves.
+  float span=clamp(.055*resolution.y/(-p.z*inverseProjection[1][1]),1.,10.);
+  for(int i=0;i<8;i++){
+    float a=float(i)*.78539816;
+    vec2 delta=round(vec2(cos(a),sin(a))*span*(i%2==0?.56:1.));
+    vec3 dp=viewPoint(centre+delta/resolution)-p;
+    float dist=length(dp);
+    float facing=max(0.,(dot(dp,normal)-.004)/max(.001,dist)-.075);
+    occ+=facing*(1.-smoothstep(.08,.24,dist));
+  }
+  return occ*.125*(1.-smoothstep(14.,23.,-p.z));
+}
 void main() {
-  vec2 d = vUv - 0.5;
-  float ao = mix( 1.0, texture2D( tAo, vUv ).r, uAo );
-  gl_FragColor = vec4( vec3( ao * ( 1.0 - dot( d, d ) * 0.32 ) ), 1.0 );
+  vec2 d=vUv-.5;
+  float shade=1.;
+  if(uAo>0.){
+    shade=mix(1.,texture2D(tAo,vUv).r,uAo);
+    shade*=1.-.73*contacts();
+  }
+  gl_FragColor=vec4(vec3(shade*(1.-dot(d,d)*.29)),1.);
 }
 `
 const QUAD_VERTEX = /* glsl */ `
@@ -324,8 +358,16 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
 
   const ao = new GTAOPass(new THREE.Scene(), new THREE.PerspectiveCamera(), 4, 4)
   ao.output = GTAOPass.OUTPUT.Off
-  ao.updateGtaoMaterial({ radius: 0.97, distanceExponent: 1.45, thickness: 0.48, scale: 1, samples: 12, screenSpaceRadius: false })
+  ao.updateGtaoMaterial({ radius: 1.26, distanceExponent: 1.53, thickness: 0.37, scale: 1, samples: 16, screenSpaceRadius: false })
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 8 })
+  // The lagoon's terrain strips narrow and widen between the banks.
+  // Replicate their vertex transform in the occlusion buffer.
+  ao.normalMaterial.onBeforeCompile = shader => {
+    shader.vertexShader = "attribute vec2 widths;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      if (widths.x+widths.y>0.) transformed.x*=mix(widths.x,widths.y,position.z);
+    `)
+  }
   // Only solid surfaces occlude: smoke, glows, sprites and cut-outs would leave dark boxes.
   const hidden: THREE.Object3D[] = []
   const gbuffer = ao as unknown as { _overrideVisibility(): void; _restoreVisibility(): void }
@@ -347,7 +389,11 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
   const shade = new THREE.ShaderMaterial({
     vertexShader: QUAD_VERTEX,
     fragmentShader: SHADE_FRAGMENT,
-    uniforms: { tAo: { value: ao.pdRenderTarget.texture }, uAo: { value: 1 } },
+    uniforms: {
+      tAo: { value: ao.pdRenderTarget.texture }, uAo: { value: 1 },
+      tFaces: { value: ao.normalTexture }, tDepth: { value: ao.depthTexture },
+      inverseProjection: { value: new THREE.Matrix4() }
+    },
     toneMapped: false,
     depthTest: false,
     depthWrite: false,
@@ -385,18 +431,23 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
     }
     return p
   }
+  const sunlight = daylight()
   /**
    * Relief first, from the drawn texture; then, where there is one, the photograph. Its
    * colour is brought to the average of the texture it replaces: the palette of every
    * wall, roof and street stays the one the maps were painted with.
    */
   const surfaced: Restyle = (m) => {
+    sunlight.apply(m)
     if (m instanceof THREE.MeshStandardMaterial) {
       const wall = m.name === "duomo" || m.name === "facciata"
       if (wall || m.name === "limestone" || m.name === "timber") {
         const surface = m.name === "facciata" ? "calce" : m.name === "timber" ? "assi" : "pietraViva"
         const finish = wall ? finishFacade : finishJoinery
-        void photoOf(surface).then(({ map, normal, mean }) => finish(m, map, normal, mean))
+        void photoOf(surface).then(({ map, normal, mean }) => {
+          finish(m, map, normal, mean)
+          sunlight.apply(m)
+        })
         return
       }
     }
@@ -443,6 +494,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
       scene.fog.density *= night > 0.5 ? 1.24 : 1.85
       hazed.add(scene.fog)
     }
+    sunlight.prepare(scene)
     restyle(scene, seen, surfaced)
     scene.traverse((o) => {
       if (!o.userData.heightfield || blended.has(o)) return
@@ -469,6 +521,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
     setQuality(q) {
       // the one part that costs frames (a second, small drawing of the scene): high quality only
       occlusion = q === "alta"
+      sunlight.setQuality(q)
     },
     render(scene, camera, overlay) {
       prepare(scene, overlay)
@@ -482,6 +535,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
         if (w !== aoW || h !== aoH) ao.setSize((aoW = w), (aoH = h))
         ao.scene = scene
         ao.camera = camera
+        shade.uniforms.inverseProjection.value = camera.projectionMatrixInverse
         // the shadows are already drawn for this frame: the depth pass must not redo them
         const shadows = renderer.shadowMap.autoUpdate
         renderer.shadowMap.autoUpdate = false
@@ -490,7 +544,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
         renderer.setRenderTarget(null)
       }
       // over an image already mapped for display the occlusion bites harder: it goes on at part strength
-      shade.uniforms.uAo.value = occlusion ? 0.67 : 0
+      shade.uniforms.uAo.value = occlusion ? 0.57 : 0
       quad.render(renderer)
 
       if (!overlay) return

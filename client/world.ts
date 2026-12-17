@@ -12,9 +12,10 @@ import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/
 import type { WorldFrame, WorldScene, Quality } from "./contracts.ts"
 import { makeSky, makeTown, nearGround, SKIES } from "./world/backdrop.ts"
 import { isGround } from "./world/ground.ts"
+import { registerSun } from "./world/daylight.ts"
 import { atmosphere } from "./world/atmosphere.ts"
 import { createDynamic } from "./world/dynamic.ts"
-import { buildGlemone, chest, cistern, foothills, houses, plazaWall, townElevation } from "./world/maps/glemone.ts"
+import { buildGlemone, chest, cistern, foothills, houses, lancet, plazaWall, townElevation } from "./world/maps/glemone.ts"
 import { brokenStone, sandbags } from "./world/weathered.ts"
 import { finishes } from "./world/surfaces.ts"
 import { SCENERY } from "./world/maps/index.ts"
@@ -105,8 +106,8 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   sun.castShadow = true
   const sm = renderer.capabilities.maxTextureSize >= 8192 ? 4096 : 2048
   sun.shadow.mapSize.set(sm, sm)
-  sun.shadow.bias = -0.00016
-  sun.shadow.normalBias = 0.037
+  sun.shadow.bias = -0.000078
+  sun.shadow.normalBias = 0.023
   sun.shadow.radius = 1.55
   {
     // The shadow frustum tightly wraps the playable town (plus the bell tower and nearby castle).
@@ -127,6 +128,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     s.updateProjectionMatrix()
   }
   root.add(sun, sun.target)
+  const indirect = registerSun(scene, map, sun, sunDir)
 
   // Environment map from the sky, for metals, glass, water and marble.
   const pmrem = new THREE.PMREMGenerator(renderer)
@@ -378,8 +380,9 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   }
 
   // --- 4-6. Gemona only: Duomo, bell tower, Comune -------------------------------------------
-  const altarLight = new THREE.PointLight("#ffb46a", 27, 22, 1.3)
-  const naveLight = new THREE.PointLight("#ffc888", 23, 20, 1.3)
+  const altarLight = new THREE.PointLight("#ffad5a", 37, 19, 1.36)
+  const naveLight = new THREE.PointLight("#ffca85", 44, 18, 1.46)
+  const choirLight = new THREE.PointLight("#ffd6a4", 41, 17, 1.45)
   const clockHands: THREE.Mesh[] = []
   if (gemona) {
   // --- 4. Duomo of Santa Maria Assunta ----------------------------------------------------
@@ -397,6 +400,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
         if (nx > 0 && z > -83 && z < -76) continue
         const zc = z + 3
         if (zc > maxZ - 1.5) continue
+        lancet(B, nx, zc)
         const m = faceMatrix([nx, 0, 0], [x + nx * 0.088, f + 13, zc])
         B.add("vetro", archPanel(0.45, 2.6, 0.25).applyMatrix4(m), C("#c8a070"))
         B.add("pietraChiara", archRing(0.45, 0.65, 0.2, 0.25).applyMatrix4(m), stone)
@@ -455,8 +459,9 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     }
   }
   altarLight.position.set(0, DUOMO.floor + 4, -94)
-  naveLight.position.set(0, DUOMO.floor + 8.5, -80)
-  root.add(altarLight, naveLight)
+  naveLight.position.set(0, DUOMO.floor + 8.75, -72)
+  choirLight.position.set(0, DUOMO.floor + 8.75, -84)
+  root.add(altarLight, naveLight, choirLight)
 
   // --- 5. Bell tower -------------------------------------------------------------------
   {
@@ -941,13 +946,13 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     renderer.shadowMap.needsUpdate = true
     const size = q === "alta" ? sm : 2048
     sun.shadow.radius = size === 4096 ? 1.6 : 1.1
-    sun.shadow.normalBias = size === 4096 ? 0.037 : 0.061
+    sun.shadow.normalBias = size === 4096 ? 0.023 : 0.043
     if (sun.shadow.mapSize.x !== size) {
       sun.shadow.mapSize.set(size, size)
       sun.shadow.map?.dispose()
       sun.shadow.map = null
     }
-    altarLight.visible = naveLight.visible = q !== "bassa"
+    choirLight.visible = altarLight.visible = naveLight.visible = q !== "bassa"
     air.setQuality(q)
     live.setQuality?.(q)
     if (changed) root.traverse((o) => {
@@ -958,14 +963,14 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
 
   return {
     setQuality,
-    light: { sun, hemisphere: hemi, direction: sunDir, environment: envMap },
+    light: { sun, hemisphere: hemi, direction: sunDir, environment: envMap, indirect: indirect.sample },
     update(dt: number, t: number, frame: WorldFrame) {
       ;(sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t
       for (const [i, h] of hay.entries()) {
         const b = Math.sin(t * 2.1 + i * 1.3)
         h.scale.set(1 - b * 0.015, 1 + b * 0.05, 1 - b * 0.015)
       }
-      altarLight.intensity = 27 * (0.9 + 0.06 * Math.sin(t * 13) + 0.04 * Math.sin(t * 29 + 1))
+      altarLight.intensity = 37 * (0.9 + 0.06 * Math.sin(t * 13) + 0.04 * Math.sin(t * 29 + 1))
       // the clock shows the real time
       const d = new Date()
       const min = d.getMinutes() + d.getSeconds() / 60
@@ -989,6 +994,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
         if (m) for (const x of Array.isArray(m) ? m : [m]) x.dispose()
       })
       sun.shadow.map?.dispose()
+      indirect.dispose()
       air.dispose()
       envMap.dispose()
     },

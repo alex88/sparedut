@@ -4,7 +4,7 @@ import * as THREE from "three"
 import { buildingBlocks, type Block, type Building } from "../../../shared/map.ts"
 import { SAGRE } from "../../../shared/maps/sagre.ts"
 import { COMUNE, DUOMO, LINDENS } from "../../../shared/maps/glemone.ts"
-import { archRing, boxAt, cylBetween, faceMatrix, orient, quad, rng, tri, type Batch, type V } from "../geo.ts"
+import { archPanel, archRing, boxAt, cylBetween, faceMatrix, orient, quad, rng, tri, type Batch, type V } from "../geo.ts"
 import { sprays } from "../foliage.ts"
 import { joinery, streetBays } from "../facades.ts"
 import type { K } from "../scenery.ts"
@@ -788,4 +788,32 @@ export function plazaWall(B: Pick<Masonry, "add">, { min, max }: Block) {
   course(top - 0.022, 0.135, stone)
   course(top, 0.113, stone)
   B.add("pietraChiara", quad(...lower), stone)
+}
+
+/** Backlit leaded glazing on the nave side of the six outer lancet bays. */
+export function lancet(B: Masonry, side: number, z: number) {
+  const x = side * 12.77, sill = DUOMO.floor + 10.4
+  const basis = faceMatrix([-side, 0, 0], [x, sill + 2.6, z])
+  const limestone = C("#cdc6b6")
+  B.add("pietraChiara", archRing(.45,.66,.29,.25).applyMatrix4(basis), limestone)
+  B.add("pietraChiara", boxAt([x-.27,sill-.16,z-.74],[x+.27,sill,z+.74]), limestone)
+  const lit = side < 0
+  B.add("luce", archPanel(.45,2.6,.25).applyMatrix4(basis), lit ? new THREE.Color(3.4,2.2,1.03) : C("#b1c8d6"))
+  const lead = C("#52432f")
+  for(const s of [-1,1]) {
+    const u = z + s*.55
+    B.add("pietraChiara", boxAt([x-.147,sill,u-.1],[x+.147,sill+2.6,u+.1]), limestone)
+    const v = z+s*.34
+    const px=x-side*.018
+    B.add("luce", boxAt([px-.007,sill,v-.078],[px+.007,sill+2.59,v+.078]), lit ? new THREE.Color(.25,.87,1.57) : C("#4a8196"))
+  }
+  const front=x-side*.052
+  for(const u of [-.25,0,.25])B.add("ferro", boxAt([front-.021,sill,z+u-.016],[front+.021,sill+(u===0?3.13:2.91),z+u+.016]),lead)
+  for(let i=0;i<5;i++){
+    const y=sill+.25+i*.61
+    B.add("ferro",boxAt([front-.028,y-.018,z-.45],[front+.028,y+.018,z+.45]),lead)
+    if(i===4)break
+    B.add("luce",new THREE.PlaneGeometry(.193,.193).rotateZ(Math.PI/4).rotateY(-side*Math.PI/2)
+      .translate(front-side*.04,y+.305,z),lit?new THREE.Color(2.1,.23,.032):C("#8a5444"))
+  }
 }

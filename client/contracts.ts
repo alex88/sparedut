@@ -62,6 +62,7 @@ export interface Daylight {
   readonly sun: THREE.DirectionalLight
   readonly hemisphere: THREE.HemisphereLight
   readonly environment: THREE.Texture
+  readonly indirect?: (point: THREE.Vector3, result: THREE.Vector2) => boolean
 }
 export interface WorldScene {
   readonly light: Daylight
@@ -103,8 +104,12 @@ export interface Avatar {
   update(dt: number, pose: AvatarPose): void
   /** Muzzle flash (the core calls it on other players' shots). */
   flash(): void
+  /** Other players start their reload on the corresponding match event. */
+  reload(id: WeaponId): void
   /** Handheld effect marker after posing the avatar, absent when the model is hidden. */
   muzzleWorld(target: THREE.Vector3): THREE.Vector3 | null
+  /** The centre of each sole after the gait has been applied. */
+  soles(left: THREE.Vector3, right: THREE.Vector3): void
   setTeam(team: Team): void
   /** Name label above the head (only teammates or aimed-at players). */
   setLabelVisible(visible: boolean): void
@@ -136,6 +141,10 @@ export interface ViewmodelFrame {
    * On the match clock, like the clucks and the hens: a pause holds it where it is.
    */
   readonly reload: number | null
+  /** Live rounds, or the magazine as it was when the reload started. */
+  readonly mag?: number
+  /** Actual rounds to insert, limited by the magazine and reserve. */
+  readonly reloadRounds?: number
 }
 export interface Viewmodel {
   illuminate(dt: number, light: Daylight, trace: PhysicsWorld["raycast"]): void
