@@ -39,6 +39,14 @@ const WHITE = new THREE.Color(1, 1, 1)
 /** Collects geometries by material key and finally merges them into one mesh each. */
 export class Batch<K extends string> {
   private parts = new Map<K, THREE.BufferGeometry[]>()
+  private readonly props = new Map<string, Batch<K>>()
+
+  /** Furniture is merged by object so it can leave the scene independently. */
+  prop(name: string) {
+    const batch = new Batch(this.scales, this.ownKeys)
+    this.props.set(name, batch)
+    return batch
+  }
   /** `ownKeys`: materials that always keep their own UVs (atlas). */
   constructor(private readonly scales: Record<K, number>, private readonly ownKeys: readonly K[] = []) {}
 
@@ -74,6 +82,13 @@ export class Batch<K extends string> {
       m.matrixAutoUpdate = false
       out.push(m)
     }
+    for (const [name, batch] of this.props) {
+      for (const mesh of batch.build(materials, opts)) {
+        mesh.userData.prop = name
+        out.push(mesh)
+      }
+    }
+    this.props.clear()
     this.parts.clear()
     return out
   }

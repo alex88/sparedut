@@ -341,6 +341,13 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
     return { ...t, spot, yaw: spot.yaw, pitch: 0 }
   })
   const doors = map.doors.map((d) => {
+    if (d.furniture) {
+      const g = new THREE.Group()
+      g.name = d.name
+      for (const m of scene.children.filter((o) => o.userData.prop === d.name)) g.add(m)
+      scene.add(g)
+      return { g, reset() { g.visible = true }, update(hp: number) { g.visible = hp > 0 } }
+    }
     const door = breakableDoor(d)
     scene.add(door.g)
     return door

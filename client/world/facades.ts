@@ -106,6 +106,7 @@ export function joinery(root: THREE.Group, sky: THREE.Texture, foliage: THREE.Te
   const random = rng(918)
   const transform = new THREE.Matrix4()
   const scale = new THREE.Vector3()
+  const shutters = new Map<Inst, number[]>()
   const groups = new Map<number, Inst[]>()
   function wall(space: THREE.Matrix4, length: number) {
     const mid = new THREE.Vector3(length / 2, 0, 0).applyMatrix4(space)
@@ -165,6 +166,9 @@ export function joinery(root: THREE.Group, sky: THREE.Texture, foliage: THREE.Te
           const a = Math.cos(angle), b = Math.sin(angle)
           piece(board, color, pivot + s * (u * a - z * b), v, (open ? 0.152 : -0.01) + u * b + z * a, w, height, d, -s * angle)
         }
+        let leaves = shutters.get(board)
+        if (!leaves) shutters.set(board, leaves = [])
+        leaves.push(board.mats.length)
         slat(shade, reach / 2, mid, 0, reach, h - 0.028, 0.063)
         for (const k of [0.107, 0.888]) slat(shade, reach / 2, y + k * h, open ? 0.048 : -0.048, reach, 0.09, 0.044)
         slat(shade, reach - 0.042, mid, open ? 0.038 : -0.038, 0.078, h - 0.031, 0.03)
@@ -255,6 +259,8 @@ export function joinery(root: THREE.Group, sky: THREE.Texture, foliage: THREE.Te
       for (const [i, batch] of batches.entries()) {
         if (!batch.mats.length) continue
         const mesh = batch.build(i === 3 ? pane : block, [stone, wood, metal, glass][i], i < 2)
+        if (i === 3) mesh.userData.panes = true
+        if (shutters.has(batch)) mesh.userData.leaves = shutters.get(batch)
         mesh.name = "glemone:" + ["stone", "wood", "metal", "glass"][i]
         root.add(mesh)
       }

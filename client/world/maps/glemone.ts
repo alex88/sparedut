@@ -192,7 +192,7 @@ export function houses(B: Masonry, root: THREE.Group, buildings: readonly Buildi
   for (const building of buildings) {
     roof(B, building, random, flues)
     const room = building.room
-    if (room) furnish(B, building, room)
+    if (room) furnish(B, building, room, root)
     for (const solid of buildingBlocks(room ? { ...building, room: undefined } : building)) {
       if (solid.look !== "muro") continue
       const [x0, y0, z0] = solid.min,

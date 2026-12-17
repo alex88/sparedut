@@ -1,4 +1,4 @@
-import type { Block, Building, Mat, V3, Wedge } from "./map.ts"
+import type { Block, Building, DoorDef, Mat, V3, Wedge } from "./map.ts"
 
 export type Interior = { side: "east" | "west"; use: "weaver" | "kitchen" | "study" | "inn" }
 export const storey = 3.6
@@ -68,5 +68,9 @@ export function roomPlan(b: Building) {
     at(5, storey, 0),
     at(-0.86, storey, 0)
   ]
-  return { blocks, stair, shell, furniture, path, at, bounds, half, height }
+  const props: DoorDef[] = blocks.slice(furniture).map(({ min, max }, i) => {
+    const item = (["table", "bench", "cupboard"] as const)[i % 3]
+    return { min, max, furniture: item, name: b.name + "/" + Math.floor(i / 3) + "/" + item, hp: [85, 50, 105][i % 3] }
+  })
+  return { props, blocks, stair, shell, furniture, path, at, bounds, half, height }
 }
