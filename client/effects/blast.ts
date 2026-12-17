@@ -2,6 +2,7 @@ import * as THREE from "three"
 import type { P3, Quality } from "../contracts.ts"
 import type { ProjectileKind } from "../../shared/weapons.ts"
 import { turbulence } from "./turbulence.ts"
+import type { Strike } from "./surfaces.ts"
 import { fragments } from "./fragments.ts"
 import { volume } from "./volume.ts"
 
@@ -187,5 +188,8 @@ export function createBlasts(scene: THREE.Scene) {
   function impact(at: P3) {
     pieces.start(at, 0.78, "impact", null, up, current)
   }
-  return { start, update, quality, impact }
+  function strike(hit: Strike, floor: number | null, slope: THREE.Vector3) {
+    pieces.strike(hit, floor, slope, current)
+  }
+  return { start, update, quality, impact, strike }
 }

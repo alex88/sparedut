@@ -8,6 +8,7 @@ import type { Fx, P3 } from "./contracts.ts"
 import type { PickupKind } from "../shared/map.ts"
 import { FRICO_SHELL, GJALINE, RAIBL_MINE, SGNAPE_BOMB, type ProjectileKind, type WeaponId } from "../shared/weapons.ts"
 import { turbulence } from "./effects/turbulence.ts"
+import { finishes } from "./effects/surfaces.ts"
 import { createBlasts } from "./effects/blast.ts"
 import { flashTex } from "./models/kit.ts"
 import { fricoDisc, gjaline, sgnapeBottle } from "./models/props.ts"
@@ -495,8 +496,33 @@ export function createFx(scene: THREE.Scene): Fx {
     tracer(from, to, weapon) {
       tracers.spawn(from, to, weapon)
     },
-    impact(at) {
-      blasts.impact(at)
+    impact(at, hit, trace) {
+      if (!hit) return blasts.impact(at) // Free-standing weapon preview.
+      const { point, normal, surface, scale } = hit
+      const start = point.clone().addScaledVector(normal, 0.12)
+      start.y += 0.045
+      const down = trace?.(start, { x: 0, y: -1, z: 0 }, 5)
+      const slope = new THREE.Vector3(0, 1, 0)
+      let floor = null
+      if (down && down.normal.y > 0.6 && down.dist > 0) {
+        slope.copy(down.normal)
+        floor = start.y - down.dist + ((start.x - point.x) * slope.x + (start.z - point.z) * slope.z) / slope.y
+      }
+      blasts.strike(hit, floor, slope)
+      const p = start.copy(point).addScaledVector(normal, 0.055)
+      if (surface === "metal") {
+        flashLight(p.toArray(), K.spark, 1.9, 1.8, 0.085)
+        add.spawn(p.x, p.y, p.z, 0, 0, 0, 0.11, 0.44, 0.07, K.white, K.ember, 1.5)
+      }
+      const hard = surface === "glass" || surface === "metal"
+      const light = surface === "fibre" || surface === "wood"
+      const dust = C(finishes[surface].dust)
+      for (let i = 0; i < n((hard ? 2 : light ? 5 : 8) * scale); i++) {
+        const v = new THREE.Vector3().randomDirection()
+        v.addScaledVector(normal, rnd(0.12, 1.15) - v.dot(normal)).multiplyScalar(rnd(0.53, 2.1))
+        const size = scale * rnd(0.4, 0.91) * (hard ? 0.44 : light ? 0.67 : 1)
+        smoke.spawn(p.x, p.y, p.z, v.x, v.y + 0.12, v.z, rnd(0.27, 0.81), 0.09, size, dust, K.dustEnd, hard ? 0.28 : 0.55, 0.36, 4)
+      }
     },
     hitPuff(at, head) {
       const n = head ? 16 : 8
@@ -597,13 +623,13 @@ export function createFx(scene: THREE.Scene): Fx {
       nFrico = nf
       nBottle = nb
     },
-    splinters(at, big) {
+    splinters(at, big, floor) {
       const [x, y, z] = at3(at)
       for (let i = 0; i < n(big ? 40 : 10); i++) {
         const a = Math.random() * 6.283
         const v = rnd(1.5, big ? 7 : 4)
-        const len = rnd(0.1, big ? 0.5 : 0.25)
-        debris.spawn(x, y + rnd(-0.8, 0.8), z, Math.cos(a) * v, rnd(1, 4), Math.sin(a) * v, rnd(1.2, 2.5), len * 0.25, len * 0.08, len, Math.random() < 0.4 ? K.woodDark : K.wood, 9.8, 0.4, y - 1.1)
+        const len = rnd(0.048, big ? 0.29 : 0.17)
+        debris.spawn(x, y + rnd(-0.8, 0.8), z, Math.cos(a) * v, rnd(1, 4), Math.sin(a) * v, rnd(1.2, 2.5), len * 0.25, len * 0.08, len, Math.random() < 0.4 ? K.woodDark : K.wood, 9.8, 0.4, floor ?? y - 1.1)
       }
       burst(smoke, n(big ? 14 : 4), at, 2, 0.5, [0.6, 1.2], [0.2, 0.4, 0.6, 1.1], K.dust, K.dustEnd, 0.6, 0, 3)
     },

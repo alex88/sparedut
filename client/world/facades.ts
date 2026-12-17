@@ -79,10 +79,10 @@ export function joinery(root: THREE.Group, sky: THREE.Texture, foliage: THREE.Te
   const clay = paint("#9c5232")
   const stone = new THREE.MeshStandardMaterial({ name: "limestone", roughness: 0.87 })
   const wood = new THREE.MeshStandardMaterial({ name: "timber", roughness: 0.69 })
-  const metal = new THREE.MeshStandardMaterial({ roughness: 0.47, metalness: 0.52 })
+  const metal = new THREE.MeshStandardMaterial({ name: "ferro", roughness: 0.47, metalness: 0.52 })
   // A thin layer over the recessed shop interiors. The reflected ridge line
   // shifts across the panes as one walks under the portico.
-  const glass = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })
+  const glass = new THREE.MeshBasicMaterial({ name: "vetro", transparent: true, depthWrite: false })
   glass.onBeforeCompile = (sh) => {
     sh.uniforms.uRidge = { value: sky }
     sh.vertexShader = "varying vec3 vEye, vFace;\n" + sh.vertexShader.replace("#include <begin_vertex>", `

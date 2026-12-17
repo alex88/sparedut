@@ -320,6 +320,7 @@ export class Game {
     const stage = this.d.loadMap(room.map)
     this.world = stage.world
     this.physics = stage.physics
+    this.world.resetDamage()
     // A map's physics may be reused from an earlier room: its gates are set again from the first snapshot.
     this.gates = []
     this.predictor = new Predictor(stage.physics)
@@ -354,6 +355,7 @@ export class Game {
 
   stop() {
     this.running = false
+    this.world.resetDamage()
     this.d.audio.disco(null, false)
     this.d.audio.motosees([])
     this.openOverlay("none")
@@ -606,6 +608,7 @@ export class Game {
     // Joined a match already on: the Muster screen, to choose before entering.
     if (tag === "Live" && this.inMuster) this.renderMuster(true)
     if (tag === "Muster") {
+      this.world.resetDamage()
       this.played = false
       if (document.pointerLockElement) document.exitPointerLock()
       if (this.chatting) this.closeChat()
@@ -636,7 +639,11 @@ export class Game {
     this.seed++
     switch (e.t) {
       case "shot": {
-        for (let i = 0; i < e.e.length; i++) if (e.hw[i]) fx.impact(e.e[i])
+        for (let i = 0; i < e.e.length; i++) {
+          if (!e.hw[i]) continue
+          const hit = this.world.impact(e.o, e.e[i], e.w)
+          if (hit) fx.impact(hit.point.toArray(), hit, this.physics.raycast)
+        }
         if (e.s === me) return
         this.shotEffects.push(e)
         const snd = SHOT_SOUND[e.w]
@@ -727,7 +734,10 @@ export class Game {
         if (!door) return
         const at: P3 = [(door.min[0] + door.max[0]) / 2, (door.min[1] + door.max[1]) / 2, (door.min[2] + door.max[2]) / 2]
         const broken = e.a === "broken"
-        fx.splinters(at, broken)
+        // Each pellet already threw material at its exact contact. Reserve
+        // the wider shower for a breach or a blow with a hand tool.
+        const weapon = this.snap?.players.find((p) => p.id === e.s)?.w
+        if (broken || weapon === "mescul" || weapon === "motosee" || weapon === "panel") fx.splinters(at, broken, door.min[1])
         audio.play(broken ? "door_break" : "door_hit", { at })
         if (broken) this.hud.announce(t().game.doorBroken(this.names.get(e.s) ?? "?"), t().game.doorSub)
         return
@@ -2084,7 +2094,7 @@ export class Game {
         const carrier = f.by === this.me && b ? { x: b.x, y: b.y, z: b.z } : this.interpolated(f.by)
         return { pos: carrier ? [carrier.x, carrier.y + 2.1, carrier.z] : bases[team], state: "carried" }
       }
-      world.update(dt, t, {
+      world.update(paused ? 0 : dt, t, {
         pickups: pickupsOf(s.pickups),
         // The markers of the objective in force only: the mode's in a room, the current step's in a training.
         flags: s.objective === "frico" ? { benandanti: flagPos("benandanti"), malandanti: flagPos("malandanti") } : null,
@@ -2131,7 +2141,7 @@ export class Game {
       this.hud.death(you, { phase: s.phase.tag, mode: mode ?? "bataie", played: this.played }, this.names, Math.floor(this.seed / 7))
       if (s.phase.tag === "Over" && Math.floor(t) !== Math.floor(t - dt)) this.renderEnd()
     }
-    fx.update(dt, camera)
+    fx.update(paused ? 0 : dt, camera)
     audio.setListener([camera.position.x, camera.position.y, camera.position.z], c.yaw)
 
     if (you) {
