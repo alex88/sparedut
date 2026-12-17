@@ -5,21 +5,13 @@
  */
 import * as THREE from "three"
 import { CAREI, GALARIE, LAVERIE, MONT, P_LOW, P_MID, P_UP, POC, TRAMOGGE } from "../../../shared/maps/predil.ts"
+import { SIDINGS } from "../ground-weather.ts"
 import { houses } from "./glemone.ts"
 import { fbm, firStand, makeHeightfield, smooth, treeline } from "../backdrop.ts"
 import { workyard } from "../workyards.ts"
 import { elevation } from "../masonry.ts"
 import { archPanel, boxAt, Inst, rng, type V } from "../geo.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
-
-/** Decorative rails, besides the cjar's: inside the galarie, under the hopper, towards the shaft and the washery. */
-const SIDINGS: readonly (readonly (readonly [number, number])[])[] = [
-  [[-27, -64], [-27, -70], [-16, -70], [-16, -82], [-12, -82], [-5, -82]],
-  [[-27, -70], [-38, -70], [-38, -92], [-16, -92], [-16, -82]],
-  [[-27, -50], [-34, -44], [-34, -36]],
-  [[0, -14], [10, -2]],
-  [[0, 46], [18, 49], [30, 49]]
-]
 
 function rails(kit: SceneryKit, pts: readonly V[]) {
   const { B, C, cylBetween } = kit
@@ -371,7 +363,7 @@ export const scenery: Scenery = {
       const valley = -smooth(80, 420, ds) * 12
       return ground(Math.max(minZ, Math.min(maxZ, z))) + Math.max(walls, north) + valley
     }
-    const terrain = makeHeightfield(height, map.bounds, 503)
+    const terrain = makeHeightfield(height, map.bounds, map.id)
     const lake = new THREE.Mesh(new THREE.PlaneGeometry(220, 520).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#3c6f80", roughness: 0.08, metalness: 0.25 }))
     lake.position.set(0, -11.5, maxZ + 560)
     lake.receiveShadow = true

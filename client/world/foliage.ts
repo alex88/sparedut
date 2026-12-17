@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import { rng } from "./geo.ts"
+import { canvasTexture } from "../models/kit.ts"
 
 // Leaf sprays alpha-tested in the colour and shadow passes, instanced at twig tips.
 let foliage: THREE.CanvasTexture | undefined
@@ -35,4 +36,71 @@ export function sprays() {
   foliage = new THREE.CanvasTexture(canvas)
   foliage.colorSpace = THREE.SRGBColorSpace
   return foliage
+}
+
+/** A small cutout of layered boughs for the distant forest. Slightly bowed
+ * branches overlap down the trunk, and stay legible in the smaller mip levels. */
+export function firCrown() {
+  return canvasTexture("fir-crown", 128, 256, (g) => {
+    const r = rng(961)
+    g.fillStyle = "#665344"
+    g.fillRect(61, 8, 6, 248)
+    for (let i = 0; i < 38; i++) {
+      const t = i / 38
+      for (const s of [-1, 1]) {
+        const y = 216 - t * 208 + 5 * r()
+        const len = (1 - 0.9 * t) * (37 + r() * 25)
+        const light = 39 + t * 24 + r() * 27
+        g.save()
+        g.translate(64, y)
+        g.scale(s, 1)
+        g.rotate(0.35 - r() * 0.32 - t * 0.51)
+        g.fillStyle = "hsl(80, 8%, " + light + "%)"
+        g.beginPath()
+        g.moveTo(-2, -10)
+        g.lineTo(len, 0)
+        for (let j = 12; j > 0; j--) {
+          const u = j / 12
+          g.lineTo(len * u + 2, (1 - u) * 13 + r() * 12)
+          g.lineTo(len * u - 2, (1 - u) * 7)
+        }
+        g.fill()
+        g.restore()
+      }
+    }
+  })
+}
+
+/** Root-darkened grass blades and plumes. Reeds use a taller, narrower silhouette. */
+export function tussock(reeds = false) {
+  const tex = canvasTexture(reeds ? "giunchi" : "ciuffi", 256, 256, (g, w, h) => {
+    const r = rng(830)
+    for (let i = 0; i < (reeds ? 45 : 121); i++) {
+      const centre = r() - 0.5
+      const x = w * (0.5 + centre * 0.72)
+      const plume = r() < (reeds ? 0.16 : 0.07)
+      const y = h * (1 - (plume ? 0.71 + r() * 0.2 : 0.18 + r() * 0.6) * (1 - centre * centre * 1.5))
+      const tip = x + (r() - 0.48) * 55 + centre * (reeds ? 11 : 35)
+      const bend = x + (tip - x) * 0.13
+      const width = plume ? 1.3 : 1 + r() * (reeds ? 4.8 : 2.8)
+      const shade = g.createLinearGradient(x, h, x, y)
+      shade.addColorStop(0, "#363226")
+      shade.addColorStop(0.33, r() < 0.5 ? "#8f9480" : "#b8b39c")
+      shade.addColorStop(1, r() < 0.6 ? "#ffffef" : "#c2b578")
+      g.fillStyle = shade
+      g.beginPath()
+      g.moveTo(x - width, h)
+      g.quadraticCurveTo(bend - width, y + 22, tip, y)
+      g.quadraticCurveTo(bend + width, y + 22, x + width, h)
+      g.fill()
+      if (plume) {
+        g.fillStyle = reeds ? "#bc844d" : "#fff3c0"
+        g.beginPath()
+        g.ellipse(tip, y, reeds ? 4 : 2, 12, (tip - x) * 0.011, 0, Math.PI * 2)
+        g.fill()
+      }
+    }
+  })
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping
+  return tex
 }

@@ -23,7 +23,6 @@ import {
   LANDS,
   LANTERNS,
   OPENINGS,
-  PATHS,
   PIGNATE,
   PONT,
   RAIL_H,
@@ -37,7 +36,7 @@ import {
   type Land
 } from "../../../shared/maps/maran.ts"
 import { fbm, makeHeightfield, smooth } from "../backdrop.ts"
-import { sprays } from "../foliage.ts"
+import { sprays, tussock } from "../foliage.ts"
 import { cason, guesthouse, hide } from "../lagoon.ts"
 import { boxAt, Inst, quad, rng, type V } from "../geo.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
@@ -284,8 +283,7 @@ export const scenery: Scenery = {
       (Math.abs(a[0] - b[0]) < 1e-6 && (Math.abs(Math.abs(a[0]) - maxX) < 1e-6)) || (Math.abs(a[1] - b[1]) < 1e-6 && Math.abs(Math.abs(a[1]) - maxZ) < 1e-6)
     /** The dry land as the physics has it: a smooth top and the mud bank sloping into the water. */
     for (const l of LANDS) {
-      const shape = new THREE.Shape(l.poly.map(([x, z]) => new THREE.Vector2(x, -z)))
-      B.add(l.mat === "terra" ? "terra" : "erba", new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, LAND, 0), C(l.tint))
+      // The dry surface follows the same shore vertices in ground.ts.
       const out = outward(l)
       for (let i = 0; i < l.poly.length; i++) {
         const a = l.poly[i]
@@ -296,45 +294,20 @@ export const scenery: Scenery = {
         B.add("terra", kit.orient(quad([a[0], LAND, a[1]], [b[0], LAND, b[1]], [b[0] + nx * w, SEA, b[1] + nz * w], [a[0] + nx * w, SEA, a[1] + nz * w]), [nx, 1, nz]), C("#8a7a5a"))
       }
     }
-    // the packed-earth paths, slightly above the top surface
-    for (const path of PATHS) {
-      for (let i = 0; i + 1 < path.length; i++) {
-        const [ax, az] = path[i]
-        const [bx, bz] = path[i + 1]
-        const len = Math.hypot(bx - ax, bz - az)
-        const px = (-(bz - az) / len) * 0.9
-        const pz = ((bx - ax) / len) * 0.9
-        B.add("terra", kit.orient(quad([ax - px, LAND + 0.04, az - pz], [ax + px, LAND + 0.04, az + pz], [bx + px, LAND + 0.04, bz + pz], [bx - px, LAND + 0.04, bz - pz]), [0, 1, 0]), C("#c8b890"))
-        B.add("terra", new THREE.CircleGeometry(0.9, 10).rotateX(-Math.PI / 2).translate(bx, LAND + 0.04, bz), C("#c8b890"))
-      }
-    }
-
     // --- reeds along the land's edge, where the boardwalks don't land --------------------------
     const reedCol = [C("#d8dca0"), C("#e8d890"), C("#c0cc88")]
     const landing = (x: number, z: number) =>
       BOARDWALKS.some((w) => x > w.minX - 1.5 && x < w.maxX + 1.5 && z > w.minZ - 1.5 && z < w.maxZ + 1.5) ||
       (x > PONT.x0 - 2 && x < PONT.x1 + 2 && z > PONT.z0 - 2 && z < PONT.z1 + 2)
-    let reedN = 0
-    // The reeds stand where you climb out of the water and have no collision: a few spans from the
-    // camera a stalk would cover half the screen for a moment (the "black flashes"). They go in a
-    // separate mesh that disappears near the eye.
-    const reedParts: THREE.BufferGeometry[] = []
-    const reedAdd = (g: THREE.BufferGeometry, col: THREE.Color) => {
-      const ng = g.index ? g.toNonIndexed() : g.clone()
-      g.dispose()
-      for (const name of Object.keys(ng.attributes)) if (name !== "position" && name !== "normal") ng.deleteAttribute(name)
-      const n = ng.getAttribute("position").count
-      const c = new Float32Array(n * 3)
-      for (let i = 0; i < n; i++) c.set([col.r, col.g, col.b], i * 3)
-      ng.setAttribute("color", new THREE.BufferAttribute(c, 3))
-      reedParts.push(ng)
-    }
+    const thickets = new Inst()
+    const reedMatrix = new THREE.Matrix4()
     const reed = (x: number, z: number) => {
       if (landing(x, z) || x < minX + 1 || x > maxX - 1 || z < minZ + 1 || z > maxZ - 1) return
-      const h = 1.4 + R() * 1.3
-      const lx = (R() - 0.5) * 0.3
-      reedAdd(cylBetween([x, WATER - 0.3, z], [x + lx, WATER + h, z + (R() - 0.5) * 0.3], 0.025, 0.008, 3), reedCol[reedN % 3])
-      if (reedN++ % 3 === 0) reedAdd(sphere([x + lx, WATER + h - 0.1, z], 0.05, 3, 5), C("#5a4030"))
+      const patch = fbm(x / 6, z / 5)
+      const w = 0.6 + R() * 0.8
+      const h = 0.7 + R() * 0.6 + patch * 1.47
+      reedMatrix.makeRotationY(R() * 6.28).scale(new THREE.Vector3(w, h, w)).setPosition(x, SEA, z)
+      if (patch > 0.31) thickets.push(reedMatrix, reedCol[Math.floor(R() * 3)])
     }
     for (const l of LANDS) {
       const out = outward(l)
@@ -351,18 +324,24 @@ export const scenery: Scenery = {
       }
     }
 
-    {
-      const mat = new THREE.MeshLambertMaterial({ vertexColors: true })
-      mat.onBeforeCompile = (sh) => {
-        sh.fragmentShader = sh.fragmentShader.replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n\tif (length(vViewPosition) < 0.9) discard;")
-      }
-      const reeds = new THREE.Mesh(mergeGeometries(reedParts, false), mat)
-      for (const g of reedParts) g.dispose()
-      reeds.castShadow = true
-      reeds.receiveShadow = true
-      reeds.matrixAutoUpdate = false
-      root.add(reeds)
+    // Wind moves the plume but leaves its foot in the bed. Fade out at the
+    // eye on the climb out of the channel so the stalks never fill the view.
+    const wind = { value: 0 }
+    const rush = new THREE.MeshLambertMaterial({ map: tussock(true), alphaTest: 0.35, side: THREE.DoubleSide })
+    rush.onBeforeCompile = (sh) => {
+      sh.uniforms.uWind = wind
+      sh.vertexShader = "uniform float uWind;\n" + sh.vertexShader.replace("#include <begin_vertex>", `
+        #include <begin_vertex>
+        vec2 drift = vec2(0.063,0.038)*sin(uWind*1.6+dot(instanceMatrix[3].xz, vec2(.44,.55)));
+        transformed.xz += position.y*position.y * (drift * mat2(instanceMatrix[0].xz,instanceMatrix[2].xz));
+      `)
+      sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `
+        #include <map_fragment>
+        diffuseColor.a *= smoothstep(.72,1.22,length(vViewPosition));
+      `)
     }
+    const stems = mergeGeometries([0, 1, 2].map(i => new THREE.PlaneGeometry(1, 1).translate(0, .5, 0).rotateY(i * Math.PI / 3)))
+    root.add(thickets.build(stems, rush, true))
 
     // --- bricole and boats ----------------------------------------------------------------
     for (const [x, z] of BRICOLE) bricola(kit, x, z, R() * 3)
@@ -798,6 +777,7 @@ export const scenery: Scenery = {
           w.neck.rotation.x = Math.sin(t * 0.3 + w.i) * 0.15
           w.head.rotation.y = Math.sin(t * 0.5 + w.i * 2) * 0.4
         }
+        wind.value = t
         drunk.update(t)
       },
       setQuality(q) {
@@ -818,9 +798,9 @@ export const scenery: Scenery = {
       const lagoon = -1.2 + Math.max(-0.4, barene) * smooth(20, 80, out)
       const plain = smooth(-160, -260, z) * (1.4 + fbm(x / 200, z / 200) * 2)
       const alps = smooth(-700, -1250, z) * (380 + 520 * fbm(x / 300 + 4, z / 300))
-      return Math.max(lagoon, plain - 0.2) + alps
+      return Math.max(lagoon, plain - 1.1) + alps * 0.38
     }
-    const terrain = makeHeightfield(height, map.bounds, 707)
+    const terrain = makeHeightfield(height, map.bounds, map.id)
     // the outer sea has a hole for the map: the water is already there (two 2 cm apart z-fought)
     const ring = new THREE.Shape([new THREE.Vector2(-1300, -1300), new THREE.Vector2(1300, -1300), new THREE.Vector2(1300, 1300), new THREE.Vector2(-1300, 1300)])
     ring.holes.push(new THREE.Path([new THREE.Vector2(minX, -minZ), new THREE.Vector2(minX, -maxZ), new THREE.Vector2(maxX, -maxZ), new THREE.Vector2(maxX, -minZ)]))

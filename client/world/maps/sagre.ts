@@ -12,8 +12,10 @@
 import * as THREE from "three"
 import { SAGRE, SAGRE_STATIONS, SQUARE } from "../../../shared/maps/sagre.ts"
 import { STATION_IDS } from "../../../shared/training/index.ts"
-import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
-import { archPanel, archRing, Batch, boxAt, faceMatrix, tri, type V } from "../geo.ts"
+import { fbm, makeHeightfield, smooth } from "../backdrop.ts"
+import { archPanel, archRing, Batch, Inst, rng, boxAt, faceMatrix, tri, type V } from "../geo.ts"
+import { sprays } from "../foliage.ts"
+import { inlays } from "../inlays.ts"
 import { elevation } from "../masonry.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 import { atlasDisc, atlasQuad, type Region, type SignSpec } from "../tex.ts"
@@ -497,14 +499,35 @@ function dress(kit: SceneryKit) {
 
 export const scenery: Scenery = {
   build(kit) {
+    inlays(kit)
     dress(kit)
   },
   backdrop({ map }) {
     const { minX, maxX, minZ, maxZ } = map.bounds
     const out = (x: number, z: number) => Math.hypot(Math.max(minX - x, x - maxX, 0), Math.max(minZ - z, z - maxZ, 0))
     // The plain around Carpacco, with the Prealps far to the north.
-    const height = (x: number, z: number) => -0.5 + fbm(x / 120, z / 120) * 2 * smooth(4, 40, out(x, z)) + smooth(-500, -1100, z) * (260 + 380 * fbm(x / 240, z / 240 + 4))
-    return [makeHeightfield(height, map.bounds, 1952), treeline(map.bounds,height,815)]
+    const height = (x: number, z: number) => -0.5 + fbm(x / 120, z / 120) * 2 * smooth(4, 40, out(x, z)) + smooth(-500, -1100, z) * (96 + 158 * fbm(x / 240, z / 240 + 4))
+    // Rows of narrow poplars separate the fields of the upper plain.
+    const branches = new Inst(), trunks = new Inst()
+    const r = rng(815), m = new THREE.Matrix4()
+    for (const z of [-71, -47, 45, 93]) {
+      for (let x = -202; x < 225; x += 6.5) {
+        if (r() < .18) continue
+        const base = height(x, z), h = 8 + r() * 7
+        trunks.push(m.makeScale(.32, h * .69, .32).setPosition(x, base - .3, z))
+        const tint = new THREE.Color("#dae8ba").multiplyScalar(.68 + r() * .52)
+        for (let j = 0; j < 17; j++) {
+          const a = j * 2.4, t = j / 17
+          const radius = 1.22 * Math.sin(t * Math.PI)
+          m.makeRotationY(a).scale(new THREE.Vector3(3.1 - t, 3.8, 1))
+            .setPosition(x + radius * Math.sin(a), base + h * (.34 + .66 * t), z + radius * Math.cos(a))
+          branches.push(m, tint)
+        }
+      }
+    }
+    const bark = trunks.build(new THREE.CylinderGeometry(.31, .87, 1, 5).translate(0, .5, 0), new THREE.MeshLambertMaterial({ color: "#59442e" }))
+    const leaves = branches.build(new THREE.PlaneGeometry(), new THREE.MeshLambertMaterial({ map: sprays(), side: THREE.DoubleSide, alphaTest: .39 }))
+    return [makeHeightfield(height, map.bounds, map.id), bark, leaves]
   },
   light: { sky: "festa", sun: [-0.3, 0.66, 0.76], fog: 0.0013 },
   menu: {

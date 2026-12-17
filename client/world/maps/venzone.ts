@@ -12,6 +12,7 @@ import * as THREE from "three"
 import { CAMPANILE, CLOCK, COMUNE, DUOMO, GATE, SAN_MICHELE, WALL } from "../../../shared/maps/venzone.ts"
 import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
 import { archPanel, archRing, boxAt, faceMatrix, rng, spandrel, type V } from "../geo.ts"
+import { inlays } from "../inlays.ts"
 import { elevation } from "../masonry.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 import { atlasDisc, atlasQuad, type Region } from "../tex.ts"
@@ -20,6 +21,7 @@ const STONE = "#d8d2c6"
 const DARK = "#3a352e"
 
 function build(kit: SceneryKit) {
+  inlays(kit)
   const { B, root, C, cylBetween, sphere, roof, atlas } = kit
   /** Adds a geometry drawn in a façade's plane (x along the wall, z outward). */
   const onFace = (k: Parameters<typeof B.add>[0], g: THREE.BufferGeometry, n: V, p: V, color?: THREE.Color) => B.add(k, g.applyMatrix4(faceMatrix(n, p)), color)
@@ -330,7 +332,7 @@ function backdrop(kit: SceneryKit): THREE.Object3D[] {
     const valley = z < 0 ? smooth(200, 1100, dz) * 90 : -smooth(300, 1200, dz) * 15
     return -0.3 + wall + valley * smooth(0, 60, d) + fbm(x / 90, z / 90) * 6 * smooth(0, 50, d)
   }
-  const terrain = makeHeightfield(height, map.bounds, 717)
+  const terrain = makeHeightfield(height, map.bounds, map.id)
   terrain.name = "valle-dal-tiliment"
 
   // Poplars and cypresses along the moat and the fields, outside the walls.

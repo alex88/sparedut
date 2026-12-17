@@ -11,6 +11,7 @@ import { buildingBlocks, type Block, type MapDef, type Mat } from "../shared/map
 import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/glemone.ts"
 import type { WorldFrame, WorldScene, Quality } from "./contracts.ts"
 import { makeSky, makeTown, nearGround, SKIES } from "./world/backdrop.ts"
+import { isGround } from "./world/ground.ts"
 import { atmosphere } from "./world/atmosphere.ts"
 import { createDynamic } from "./world/dynamic.ts"
 import { buildGlemone, chest, cistern, foothills, houses, plazaWall, townElevation } from "./world/maps/glemone.ts"
@@ -194,7 +195,8 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     // invisible ground is drawn by the scenery (irregular banks, at Maran)
     if (!isTerrain(b) || b.mat === "invisibile") continue
     const k = surface(b.mat)
-    B.add(k, face(b.min, b.max, "top"), matColor(b.mat))
+    // The displaced terrain renderer lays its terraces and ramps together.
+    if (!isGround(map.id,b.mat)) B.add(k, face(b.min, b.max, "top"), matColor(b.mat))
     if (gemona) {
       // the step to the south is a stone retaining wall, with a light coping
       B.add("pietra", face(b.min, b.max, "south"), C("#d8d0c4"))
@@ -218,7 +220,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     const yb = Math.min(w.y0, w.y1) - 0.5
     const top = surface(w.mat)
     const sideKey: K = top === "porfido" ? "pietra" : top === "erba" ? "terra" : top
-    B.add(top, orient(quad([w.x0, w.y0, w.z0], [w.x0, w.y1, w.z1], [w.x1, w.y1, w.z1], [w.x1, w.y0, w.z0]), [0, 1, 0]), matColor(w.mat))
+    if (!isGround(map.id,w.mat)) B.add(top, orient(quad([w.x0, w.y0, w.z0], [w.x0, w.y1, w.z1], [w.x1, w.y1, w.z1], [w.x1, w.y0, w.z0]), [0, 1, 0]), matColor(w.mat))
     B.add(sideKey, orient(quad([w.x0, yb, w.z0], [w.x0, yb, w.z1], [w.x0, w.y1, w.z1], [w.x0, w.y0, w.z0]), [-1, 0, 0]))
     B.add(sideKey, orient(quad([w.x1, yb, w.z0], [w.x1, yb, w.z1], [w.x1, w.y1, w.z1], [w.x1, w.y0, w.z0]), [1, 0, 0]))
     B.add(sideKey, orient(quad([w.x0, yb, w.z0], [w.x1, yb, w.z0], [w.x1, w.y0, w.z0], [w.x0, w.y0, w.z0]), [0, 0, -1]))
@@ -972,7 +974,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
         clockHands[0].rotation.z = -(hr / 12) * Math.PI * 2
         clockHands[1].rotation.z = -(min / 60) * Math.PI * 2
       }
-      air.update(t)
+      air.update(t, frame.camera.position)
       live.update?.(t)
       dyn.update(dt, t, frame)
     },
