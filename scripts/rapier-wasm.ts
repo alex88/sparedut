@@ -29,3 +29,6 @@ export function rapierWithWasmFile(load: "module" | "url"): string {
   writeFileSync(out, `import rapierWasm from ${specifier};\n${patched}`)
   return out
 }
+
+// Wrangler runs this file directly before bundling the Worker with the alias in wrangler.jsonc.
+if (import.meta.main) rapierWithWasmFile("module")
