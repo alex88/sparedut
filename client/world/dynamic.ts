@@ -5,6 +5,9 @@
  */
 import * as THREE from "three"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
+import { distantWeapon } from "../models/detailed.ts"
+import { burlapTex, canvasTexture, satinTex, woodTex } from "../models/kit.ts"
 import { TEAMS, type MapDef, type PanelDef, type PickupKind, type Team } from "../../shared/map.ts"
 import { TURRET } from "../../shared/weapons.ts"
 import type { WorldFrame } from "../contracts.ts"
@@ -31,17 +34,17 @@ function bake(parts: [THREE.BufferGeometry, string][]): THREE.BufferGeometry {
 }
 
 function fricoDisc(r: number, h: number): [THREE.BufferGeometry, string][] {
-  const disc = new THREE.CylinderGeometry(r, r * 0.96, h, 20)
-  const crust = new THREE.TorusGeometry(r * 0.93, h * 0.55, 6, 20)
+  const disc = new THREE.CylinderGeometry(r, r * 0.96, h, 36)
+  const crust = new THREE.TorusGeometry(r * 0.93, h * 0.55, 8, 36)
   crust.rotateX(Math.PI / 2)
   const out: [THREE.BufferGeometry, string][] = [[disc, "#e8b648"], [crust, "#b8742a"]]
   // crispy bubbles
-  for (let i = 0; i < 9; i++) {
-    const a = i * 2.4, d = r * (0.2 + (i % 3) * 0.22)
+  for (let i = 0; i < 24; i++) {
+    const a = i * 2.4, d = r * Math.sqrt((i + 1) / 36)
     const b = new THREE.SphereGeometry(r * 0.09, 6, 4)
     b.scale(1, 0.4, 1)
     b.translate(Math.cos(a) * d, h / 2, Math.sin(a) * d)
-    out.push([b, "#c98a30"])
+    out.push([b, ["#c27020", "#eb9934", "#ffe191"][i % 3]])
   }
   return out
 }
@@ -66,7 +69,12 @@ function pickupGeo(kind: PickupKind): THREE.BufferGeometry {
       dome.scale(1, 0.45, 1)
       const sugar = new THREE.CylinderGeometry(0.33, 0.33, 0.03, 20)
       sugar.translate(0, -0.01, 0)
-      return bake([[dome, "#b4692c"], [tube, "#d79a4c"], [sugar, "#7a3e1c"]])
+      const pastry: [THREE.BufferGeometry, string][] = [[dome, "#914427"], [tube, "#eb9e48"], [sugar, "#78351d"]]
+      for (let i = 0; i < 40; i++) {
+        const { x, y, z } = pts[i * 2]
+        pastry.push([new THREE.IcosahedronGeometry(0.012).translate(x, y + 0.055, z), i % 4 ? "#fff0bc" : "#884e26"])
+      }
+      return bake(pastry)
     }
     case "sgnape": {
       const prof = [[0, 0], [0.13, 0], [0.14, 0.02], [0.14, 0.34], [0.12, 0.4], [0.05, 0.47], [0.045, 0.62], [0.05, 0.64], [0, 0.64]]
@@ -75,17 +83,20 @@ function pickupGeo(kind: PickupKind): THREE.BufferGeometry {
       label.translate(0, 0.18, 0)
       const cork = new THREE.CylinderGeometry(0.04, 0.035, 0.07, 8)
       cork.translate(0, 0.67, 0)
-      const g = bake([[bottle, "#cfe6d6"], [label, "#f2e3b8"], [cork, "#8a6238"]])
+      const band = new THREE.TorusGeometry(0.143, 0.009, 5, 28).rotateX(Math.PI / 2)
+      const g = bake([[bottle, "#69c8b1"], [label, "#144342"], [cork, "#8a6238"],
+        [band.clone().translate(0, 0.246, 0), "#ffc466"], [band.translate(0, 0.114, 0), "#ffc466"],
+        [new THREE.BoxGeometry(0.068, 0.068, 0.294).rotateZ(Math.PI / 4).translate(0, 0.18, 0), "#ffde8c"]])
       g.translate(0, -0.3, 0)
       return g
     }
     case "munizions": {
-      const crate = new THREE.BoxGeometry(0.62, 0.4, 0.44)
-      const parts: [THREE.BufferGeometry, string][] = [[crate, "#9a6a3a"]]
+      const crate = new RoundedBoxGeometry(0.62, 0.4, 0.44, 2, 0.025)
+      const parts: [THREE.BufferGeometry, string][] = [[crate, "#376262"]]
       for (const y of [-0.12, 0.12]) {
-        const slat = new THREE.BoxGeometry(0.64, 0.06, 0.46)
+        const slat = new RoundedBoxGeometry(0.64, 0.06, 0.46, 1, 0.012)
         slat.translate(0, y, 0)
-        parts.push([slat, "#6b4524"])
+        parts.push([slat, "#d19a4e"])
       }
       for (let i = 0; i < 5; i++) {
         const b = new THREE.CylinderGeometry(0.035, 0.035, 0.16, 8)
@@ -137,13 +148,33 @@ function glowMaterial(color: THREE.Color | string, opacity = 0.6): THREE.MeshBas
 }
 
 /** The mitraie on a tripod with its shield: `yaw` turns the shield and the gun, `pitch` only the gun. */
+/** Fit a copy to the existing world prop. Each world owns and disposes its own meshes. */
+function placedModel(id: "mitraie" | "panel", size: THREE.Vector3, center: THREE.Vector3) {
+  const shape = distantWeapon(id)?.clone()
+  if (!shape) return null
+  const bounds = new THREE.Box3().setFromObject(shape, true)
+  shape.position.sub(bounds.getCenter(new THREE.Vector3()))
+  shape.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return
+    part.geometry = part.geometry.clone()
+    part.material = part.material.clone()
+    part.castShadow = true
+    part.receiveShadow = true
+  })
+  const g = new THREE.Group()
+  g.scale.copy(size).divide(bounds.getSize(new THREE.Vector3()))
+  g.position.copy(center)
+  g.add(shape)
+  return g
+}
+
 function turretModel(envMap: THREE.Texture | null) {
-  const steel = new THREE.MeshStandardMaterial({ color: "#4a4e52", metalness: 0.5, roughness: 0.45, envMap })
+  const steel = new THREE.MeshStandardMaterial({ color: "#595752", map: satinTex(), metalness: 0.5, roughness: 0.45, envMap })
   const dark = new THREE.MeshStandardMaterial({ color: "#2a2c2e", metalness: 0.4, roughness: 0.55, envMap })
-  const olive = new THREE.MeshStandardMaterial({ color: "#5a6040", metalness: 0.3, roughness: 0.7 })
-  const wood = new THREE.MeshLambertMaterial({ color: "#7a5030" })
+  const olive = new THREE.MeshStandardMaterial({ color: "#334739", map: satinTex(), metalness: 0.3, roughness: 0.7 })
+  const wood = new THREE.MeshLambertMaterial({ color: "#7a5030", map: woodTex() })
   const brass = new THREE.MeshStandardMaterial({ color: "#c9a043", metalness: 0.6, roughness: 0.35 })
-  const hot = new THREE.MeshStandardMaterial({ color: "#5a5e62", metalness: 0.5, roughness: 0.4, emissive: new THREE.Color(0, 0, 0), envMap })
+  const hot = new THREE.MeshStandardMaterial({ color: "#52534d", map: satinTex(), metalness: 0.5, roughness: 0.4, emissive: new THREE.Color(0, 0, 0), envMap })
   const root = new THREE.Group()
   const mesh = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D, x = 0, y = 0, z = 0) => {
     const o = new THREE.Mesh(g, m)
@@ -172,22 +203,39 @@ function turretModel(envMap: THREE.Texture | null) {
   mesh(new THREE.BoxGeometry(0.06, 0.4, 0.06), dark, yawG, 0, -0.1, -0.3)
   const pitchG = new THREE.Group()
   yawG.add(pitchG)
+  const standIn = new THREE.Group()
+  pitchG.add(standIn)
   // the gun: water jacket (reddens with heat), receiver, spade grips
-  const jacket = mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.75, 16).rotateX(Math.PI / 2), hot, pitchG, 0, 0.06, -0.55)
-  mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.18, 10).rotateX(Math.PI / 2), dark, pitchG, 0, 0.06, -1.0)
+  mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.75, 16).rotateX(Math.PI / 2), hot, standIn, 0, 0.06, -0.55)
+  mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.18, 10).rotateX(Math.PI / 2), dark, standIn, 0, 0.06, -1.0)
   const muzzle = new THREE.Object3D()
   muzzle.position.set(0, 0.06, -1.1)
   pitchG.add(muzzle)
-  mesh(new THREE.BoxGeometry(0.16, 0.15, 0.4), steel, pitchG, 0, 0.05, -0.02)
-  mesh(new THREE.BoxGeometry(0.12, 0.02, 0.2), steel, pitchG, 0, 0.13, 0.05)
+  mesh(new THREE.BoxGeometry(0.16, 0.15, 0.4), steel, standIn, 0, 0.05, -0.02)
+  mesh(new THREE.BoxGeometry(0.12, 0.02, 0.2), steel, standIn, 0, 0.13, 0.05)
   for (const gx of [-0.09, 0.09]) {
-    mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 8), wood, pitchG, gx, 0.04, 0.3)
-    mesh(new THREE.BoxGeometry(0.02, 0.02, 0.12), dark, pitchG, gx, 0.1, 0.24)
-    mesh(new THREE.BoxGeometry(0.02, 0.02, 0.12), dark, pitchG, gx, -0.02, 0.24)
+    mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 8), wood, standIn, gx, 0.04, 0.3)
+    mesh(new THREE.BoxGeometry(0.02, 0.02, 0.12), dark, standIn, gx, 0.1, 0.24)
+    mesh(new THREE.BoxGeometry(0.02, 0.02, 0.12), dark, standIn, gx, -0.02, 0.24)
   }
   // ammo box and belt
-  mesh(new THREE.BoxGeometry(0.14, 0.18, 0.28), olive, pitchG, 0.2, -0.05, 0)
-  for (let i = 0; i < 5; i++) mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 6).rotateZ(Math.PI / 2), brass, pitchG, 0.11, 0.06 - i * 0.02, -0.02)
+  mesh(new THREE.BoxGeometry(0.14, 0.18, 0.28), olive, standIn, 0.2, -0.05, 0)
+  for (let i = 0; i < 5; i++) mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 6).rotateZ(Math.PI / 2), brass, standIn, 0.11, 0.06 - i * 0.02, -0.02)
+  const heated = [hot]
+  function dress() {
+    if (!standIn.visible) return
+    const model = placedModel("mitraie", new THREE.Vector3(0.37, 0.3, 1.4), new THREE.Vector3(0.051, 0.013, -0.4))
+    if (!model) return
+    model.traverse((o) => {
+      if (o instanceof THREE.Mesh && ["fir", "stained"].includes(o.material.name)) heated.push(o.material)
+    })
+    pitchG.add(model)
+    // The fitted mesh is recentered and scaled. Transfer its marker into
+    // the same moving frame as the stand-in's marker.
+    const tip = model.getObjectByName("muzzle")
+    if (tip) pitchG.worldToLocal(tip.getWorldPosition(muzzle.position))
+    standIn.visible = false
+  }
   // steam when overheated: puffs rising from the jacket
   const steamMat = new THREE.MeshBasicMaterial({ color: "#e8eef0", transparent: true, opacity: 0.35, depthWrite: false })
   const steam = Array.from({ length: 5 }, (_, i) => {
@@ -197,7 +245,7 @@ function turretModel(envMap: THREE.Texture | null) {
     pitchG.add(m)
     return m
   })
-  return { root, yawG, pitchG, hot, jacket, steam, muzzle }
+  return { root, yawG, pitchG, dress, heated, steam, muzzle }
 }
 
 /**
@@ -239,9 +287,9 @@ function doorModel(min: readonly number[], max: readonly number[]) {
   const h = max[1] - min[1]
   const d = max[2] - min[2]
   const alongZ = d > w
-  const plank = new THREE.MeshLambertMaterial({ color: "#7a5434" })
-  const batten = new THREE.MeshLambertMaterial({ color: "#4a3220" })
-  const iron = new THREE.MeshLambertMaterial({ color: "#2a2622" })
+  const plank = new THREE.MeshLambertMaterial({ color: "#7a5434", map: woodTex() })
+  const batten = new THREE.MeshLambertMaterial({ color: "#4a3220", map: woodTex() })
+  const iron = new THREE.MeshStandardMaterial({ color: "#906133", map: satinTex(), metalness: 0.45, roughness: 0.42 })
   const span = alongZ ? d : w
   const n = Math.max(3, Math.round(span / 0.2))
   for (let i = 0; i < n; i++) {
@@ -273,19 +321,28 @@ function panelModel(p: PanelDef) {
   const w = Math.abs(p.max[0] - p.min[0]) * Math.abs(p.inward[2]) + Math.abs(p.max[2] - p.min[2]) * Math.abs(p.inward[0])
   const h = p.max[1] - p.min[1]
   const d = 0.06
-  const plank = new THREE.MeshLambertMaterial({ color: "#86603c" })
-  const dark = new THREE.MeshLambertMaterial({ color: "#5c3f26" })
+  const plank = new THREE.MeshLambertMaterial({ color: "#86603c", map: woodTex() })
+  const dark = new THREE.MeshLambertMaterial({ color: "#5c3f26", map: woodTex() })
   const board = new THREE.Group()
+  const standIn = new THREE.Group()
+  board.add(standIn)
+  function dress() {
+    if (!standIn.visible) return
+    const model = placedModel("panel", new THREE.Vector3(w, h, 0.13), new THREE.Vector3())
+    if (!model) return
+    board.add(model)
+    standIn.visible = false
+  }
   const n = 4
   for (let i = 0; i < n; i++) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w / n - 0.012, h - 0.01, d), i % 2 ? dark : plank)
     m.position.x = -w / 2 + (w * (i + 0.5)) / n
-    board.add(m)
+    standIn.add(m)
   }
   for (const y of [-h * 0.3, h * 0.3]) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w - 0.06, 0.08, 0.03), dark)
     b.position.set(0, y, d / 2 + 0.015)
-    board.add(b)
+    standIn.add(b)
   }
   g.add(board)
   const gap = new THREE.Group()
@@ -301,7 +358,7 @@ function panelModel(p: PanelDef) {
   g.position.set((p.min[0] + p.max[0]) / 2, (p.min[1] + p.max[1]) / 2, (p.min[2] + p.max[2]) / 2)
   // the board's face looks out of the wall, its battens into the room
   g.rotation.y = Math.atan2(p.inward[0], p.inward[2])
-  return { g, board, gap }
+  return { g, board, gap, dress }
 }
 
 export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | null, map: MapDef) {
@@ -322,11 +379,12 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
     const m = panelModel(p)
     scene.add(m.g)
     // the same board lying flat on the ground, where its carrier fell
-    const loose = panelModel(p).g
+    const dropped = panelModel(p)
+    const loose = dropped.g
     loose.rotation.set(-Math.PI / 2, 0, 0.4)
     loose.visible = false
     scene.add(loose)
-    return { ...m, loose }
+    return { ...m, loose, dressLoose: dropped.dress }
   })
   // The training's gates: drawn only while they close the way. Open is how a plain map's physics starts.
   const gates = (map.gates ?? []).map((g) => {
@@ -356,14 +414,35 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
   // --- frico flags ---
   const flags = TEAMS.map((team) => {
     const g = new THREE.Group()
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 3.2, 8), new THREE.MeshLambertMaterial({ color: "#5a3c22" }))
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 3.2, 8), new THREE.MeshLambertMaterial({ color: "#5a3c22", map: woodTex() }))
     pole.position.y = 1.6
     const wheel = new THREE.Mesh(bake(fricoDisc(0.55, 0.18)), pickMat)
     wheel.rotation.x = Math.PI / 2
     wheel.position.y = 3.55
-    const bannerGeo = new THREE.PlaneGeometry(1.3, 0.85, 12, 1)
+    const cloth = canvasTexture("flag-" + team, 384, 256, (ctx, w, h) => {
+      ctx.fillStyle = TEAM_COLOR[team].getStyle()
+      ctx.fillRect(0, 0, w, h)
+      ctx.strokeStyle = ctx.fillStyle = "#ffe3a1"
+      ctx.lineWidth = 6
+      ctx.strokeRect(12, 12, w - 24, h - 24)
+      ctx.translate(w / 2, h / 2)
+      const points = team === "benandanti" ? 16 : 8
+      ctx.beginPath()
+      for (let i = 0; i < points; i++) {
+        const angle = 2 * Math.PI * i / points
+        const radius = i % 2 ? 36 : 94
+        ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius)
+      }
+      ctx.closePath()
+      ctx.fill()
+      ctx.fillStyle = "#143232"
+      ctx.beginPath()
+      ctx.arc(0, 0, 22, 0, 2 * Math.PI)
+      ctx.fill()
+    })
+    const bannerGeo = new THREE.PlaneGeometry(1.3, 0.85, 24, 4)
     bannerGeo.translate(0.7, 0, 0)
-    const banner = new THREE.Mesh(bannerGeo, new THREE.MeshLambertMaterial({ color: TEAM_COLOR[team], side: THREE.DoubleSide, emissive: TEAM_COLOR[team], emissiveIntensity: 0.25 }))
+    const banner = new THREE.Mesh(bannerGeo, new THREE.MeshLambertMaterial({ map: cloth, side: THREE.DoubleSide, emissive: TEAM_COLOR[team], emissiveIntensity: 0.14 }))
     banner.position.y = 2.55
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 30, 12, 1, true), new THREE.ShaderMaterial({
       uniforms: { uColor: { value: TEAM_COLOR[team] } },
@@ -432,10 +511,9 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
   const cart = new THREE.Group()
   const wheels: THREE.Mesh[] = []
   {
-    const wood = new THREE.MeshLambertMaterial({ color: "#8a5a34" })
-    const dark = new THREE.MeshLambertMaterial({ color: "#5a3a22" })
-    const iron = new THREE.MeshLambertMaterial({ color: "#2a2622" })
-    const hay = new THREE.MeshLambertMaterial({ color: "#e0c060" })
+    const wood = new THREE.MeshLambertMaterial({ color: "#8a5a34", map: woodTex() })
+    const dark = new THREE.MeshLambertMaterial({ color: "#5a3a22", map: woodTex() })
+    const hay = new THREE.MeshLambertMaterial({ color: "#f5ce70", map: burlapTex() })
     const L = 1.5, W = 0.85, bed = 0.62
     const boxes: [number, number, number, number, number, number, THREE.Material][] = [
       [L * 2, 0.12, W * 2, 0, bed, 0, wood],
@@ -456,17 +534,18 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2, 6).rotateZ(Math.PI / 2), dark)
     pole.position.set(L + 0.95, 0.45, 0)
     cart.add(pole)
-    // spoked wheels
+    // One spinning mesh per wheel, with a clear gap between the spokes.
+    const parts: [THREE.BufferGeometry, string][] = [
+      [new THREE.TorusGeometry(0.5, 0.055, 8, 32), "#aa6735"],
+      [new THREE.TorusGeometry(0.54, 0.025, 6, 32), "#243738"],
+      [new THREE.CylinderGeometry(0.13, 0.13, 0.19, 16).rotateX(Math.PI / 2), "#5b351f"],
+      [new THREE.CylinderGeometry(0.08, 0.08, 0.21, 12).rotateX(Math.PI / 2), "#e8ac55"]
+    ]
+    for (let k = 0; k < 6; k++) parts.push([new THREE.BoxGeometry(0.05, 1, 0.05).rotateZ(k * Math.PI / 6), "#81522f"])
+    const wheelGeo = bake(parts)
+    const wheelMat = new THREE.MeshLambertMaterial({ vertexColors: true })
     for (const x of [-L * 0.6, L * 0.6]) for (const z of [-W - 0.2, W + 0.2]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.1, 18).rotateX(Math.PI / 2), wood)
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.04, 4, 20), iron)
-      wheel.add(rim)
-      for (let k = 0; k < 6; k++) {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.0, 0.05), dark)
-        spoke.rotation.z = (k / 6) * Math.PI
-        spoke.position.z = Math.sign(z) * 0.04
-        wheel.add(spoke)
-      }
+      const wheel = new THREE.Mesh(wheelGeo, wheelMat)
       wheel.position.set(x, 0.55, z)
       wheel.castShadow = true
       cart.add(wheel)
@@ -562,9 +641,8 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
   scene.add(storm)
 
   return {
-    turretMuzzle(i: number, target: THREE.Vector3) {
-      const tu = turrets[i]
-      return tu ? tu.muzzle.getWorldPosition(target) : target
+    turretMuzzle(i: number) {
+      return turrets[i]?.muzzle
     },
     update(dt: number, t: number, frame: WorldFrame) {
       turrets.forEach((tu, i) => {
@@ -586,7 +664,8 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
         const heat = v?.heat ?? 0
         hotColor.setRGB(1.6 * heat * heat, 0.35 * heat * heat * heat, 0)
         if (v?.jammed) hotColor.multiplyScalar(0.8 + 0.4 * Math.sin(t * 9))
-        tu.hot.emissive.copy(hotColor)
+        tu.dress()
+        for (const surface of tu.heated) surface.emissive.copy(hotColor)
         tu.steam.forEach((m, j) => {
           m.visible = !!v?.jammed
           if (!m.visible) return
@@ -607,6 +686,7 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
         // null is "off", its gap open; a panel the frame does not mention is on its wall
         const tear = i < frame.panels.length ? frame.panels[i] : 0
         const p = panels[i]
+        p.dress()
         p.board.visible = tear !== null
         p.gap.visible = tear === null
         // while being torn off it shakes and leans into the room, more as the tear goes on
@@ -615,7 +695,10 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
         p.board.position.z = 0.06 * k
         const lying = frame.lyingPanels[i] ?? null
         p.loose.visible = lying !== null
-        if (lying) p.loose.position.set(lying[0], lying[1] + 0.04, lying[2])
+        if (lying) {
+          p.dressLoose()
+          p.loose.position.set(lying[0], lying[1] + 0.04, lying[2])
+        }
       }
       for (let i = 0; i < gates.length; i++) gates[i].visible = frame.gates[i] ?? false
       const c = frame.cart
@@ -664,7 +747,9 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
         const pos = f.banner.geometry.getAttribute("position") as THREE.BufferAttribute
         for (let i = 0; i < pos.count; i++) {
           const x = f.rest[i * 3]
-          pos.setZ(i, Math.sin(x * 3.2 - t * 6) * 0.12 * x)
+          const y = f.rest[i * 3 + 1]
+          pos.setY(i, y + 0.025 * x * Math.cos(5 * x - 5 * t))
+          pos.setZ(i, (Math.sin(x * 3.2 - t * 6 + y) * 0.12 + Math.cos(x * 11 - t * 8) * 0.028) * x)
         }
         pos.needsUpdate = true
         f.banner.geometry.computeVertexNormals()

@@ -131,19 +131,19 @@ export interface WorldTextures {
 
 export function makeTextures(): WorldTextures {
   // Grey stone of the Duomo: irregular courses, grey-beige blocks.
-  const pietra = masonry(512, 11, {
-    mortar: "#a9a296",
+  const pietra = masonry(768, 17, {
+    mortar: "#807a6d",
     rows: [9, 6, 8, 5, 10, 7, 6, 9, 7, 8, 6, 9],
-    len: [40, 130],
+    len: [65, 201],
     joint: 2,
     radius: 5,
     stone: (r) => `hsl(${30 + r() * 15}, ${6 + r() * 8}%, ${50 + r() * 16}%)`
   })
   // Light dressed stone (columns, cornices, loggia).
-  const pietraChiara = masonry(512, 12, {
+  const pietraChiara = masonry(768, 79, {
     mortar: "#c9c0ae",
     rows: [1, 1, 1, 1, 1, 1, 1, 1],
-    len: [110, 190],
+    len: [141, 245],
     joint: 1.5,
     radius: 2,
     stone: (r) => `hsl(${38 + r() * 8}, ${14 + r() * 8}%, ${78 + r() * 8}%)`
@@ -188,37 +188,49 @@ export function makeTextures(): WorldTextures {
     return c
   })()
 
-  // Porphyry setts, staggered rows, purplish-red tones.
+  // The squares of the town are laid in arcs, with lichen in the joints and chipped edges.
   const porfido = (() => {
-    const s = 512
-    const [c, g] = canvas(s)
-    const r = rng(31)
-    g.fillStyle = "#5a504a"
-    g.fillRect(0, 0, s, s)
-    const n = 20
-    const cell = s / n
-    for (let row = 0; row < n; row++) {
-      const off = (row % 2) * cell * 0.5 + (r() - 0.5) * 4
-      for (let col = 0; col < n; col++) {
-        const x = col * cell + off + (r() - 0.5) * 3, y = row * cell + (r() - 0.5) * 2
-        const w = cell - 3 - r() * 2, h = cell - 3 - r() * 2
-        const col0 = `hsl(${10 + r() * 25}, ${8 + r() * 10}%, ${42 + r() * 18}%)`
-        wrapRect(g, s, s, x, y, w, h, (px, py) => {
-          g.fillStyle = col0
-          roundRect(g, px, py, w, h, 4)
-          g.fill()
-          g.fillStyle = "rgba(255,240,220,0.08)"
-          g.fillRect(px + 2, py + 2, w - 6, 3)
-        })
+    const size = 768,
+      step = size / 16
+    const [c, g] = canvas(size)
+    const r = rng(131)
+    g.fillStyle = "#473f38"
+    g.fillRect(0, 0, size, size)
+    for (let row = 0; row < 16; row++) {
+      for (let col = 0; col < 16; col++) {
+        const x = step * (col + (row % 2) * 0.5)
+        const y = row * step + Math.cos((x / size) * Math.PI * 4) * step * 0.56
+        const hue = 14 + r() * 22,
+          sat = 8 + r() * 11,
+          lit = 39 + r() * 25
+        const skew = -Math.sin((x / size) * Math.PI * 4) * 0.35
+        const chip = r() * 5
+        for (const ox of [0, -size])
+          for (const oy of [0, -size, size]) {
+            g.save()
+            g.transform(1, skew, 0, 1, x + ox, y + oy)
+            const tone = g.createLinearGradient(0, 0, 0, step)
+            for (const [t, delta] of [
+              [0, 18],
+              [0.15, 3],
+              [0.83, 0],
+              [1, -19]
+            ])
+              tone.addColorStop(t, `hsl(${hue},${sat}%,${lit + delta}%)`)
+            g.fillStyle = tone
+            roundRect(g, 1, 1, step - 2.8, step - 3, 4 + chip)
+            g.fill()
+            g.restore()
+          }
       }
     }
-    blotches(g, s, s, 10, "rgba(20,15,10,0.12)", 100, 32)
-    grain(g, s, s, 26, 33)
+    blotches(g, size, size, 44, "#3d4c3230", 90, 42)
+    grain(g, size, size, 33, 789)
     return c
   })()
 
   const planks = (seed: number, base: [number, number, number], vertical: boolean, rows = 8) => {
-    const s = 256
+    const s = 512
     const [c, g] = canvas(s)
     const r = rng(seed)
     const ph = s / rows
@@ -229,11 +241,11 @@ export function makeTextures(): WorldTextures {
       else g.fillRect(0, i * ph, s, ph)
       g.strokeStyle = `hsla(${base[0]}, ${base[1]}%, ${l - 14}%, 0.5)`
       g.lineWidth = 1
-      for (let k = 0; k < 5; k++) {
+      for (let k = 0; k < 26; k++) {
         g.beginPath()
         const o = i * ph + 3 + r() * (ph - 6)
         for (let t = 0; t <= s; t += 16) {
-          const w = Math.sin(t * 0.03 + k * 2 + r()) * 1.5
+          const w = Math.sin(t * 0.028 + k * 2 + r()*.6) * 1.5
           if (vertical) g.lineTo(o + w, t)
           else g.lineTo(t, o + w)
         }
@@ -249,12 +261,18 @@ export function makeTextures(): WorldTextures {
   const legno = planks(41, [30, 36, 46], false)
   const dipinto = (() => {
     // shutters: light horizontal slats (the instance gives the colour)
-    const s = 128
+    const s = 256
     const [c, g] = canvas(s)
     g.fillStyle = "#e8e8e4"
     g.fillRect(0, 0, s, s)
-    for (let y = 0; y < s; y += 8) {
-      g.fillStyle = "rgba(0,0,0,0.28)"
+    for (let y = 0; y < s; y += 12) {
+      const slat = g.createLinearGradient(0, y, 0, y + 12)
+      slat.addColorStop(0, "#72757a")
+      slat.addColorStop(0.85, "#fff9e6")
+      slat.addColorStop(1, "#484036")
+      g.fillStyle = slat
+      g.fillRect(0, y, s, 12)
+      g.fillStyle = "rgba(0,0,0,0.08)"
       g.fillRect(0, y + 6, s, 2)
       g.fillStyle = "rgba(255,255,255,0.4)"
       g.fillRect(0, y, s, 1)
@@ -270,15 +288,45 @@ export function makeTextures(): WorldTextures {
     const c = planks(51, [34, 40, 50], false, 5)
     const g = c.getContext("2d")!
     const s = c.width
-    g.strokeStyle = "#6b4a2b"
-    g.lineWidth = 22
-    g.strokeRect(11, 11, s - 22, s - 22)
-    g.beginPath()
-    g.moveTo(16, 16)
-    g.lineTo(s - 16, s - 16)
-    g.stroke()
-    g.fillStyle = "rgba(0,0,0,0.6)"
-    for (const [x, y] of [[11, 11], [s - 11, 11], [11, s - 11], [s - 11, s - 11]]) g.fillRect(x - 2, y - 2, 4, 4)
+    const rand = rng(222)
+    for (const [width, colour] of [
+      [54, "#311b12"],
+      [46, "#996032"],
+      [36, "#804420"]
+    ] as const) {
+      g.lineWidth = width
+      g.strokeStyle = colour
+      g.strokeRect(25, 25, s - 50, s - 50)
+      g.beginPath()
+      g.moveTo(25, 25)
+      g.lineTo(s - 25, s - 25)
+      g.stroke()
+    }
+    g.strokeStyle = "#c98f56"
+    g.lineWidth = 2
+    for (let i = 0; i < 32; i++) {
+      const d = 35 * rand()
+      g.beginPath()
+      g.moveTo(26, 12 + d)
+      g.lineTo(s - 28, 10 + d)
+      g.stroke()
+    }
+    for (const x of [25, s - 25])
+      for (const y of [25, s - 25]) {
+        g.save()
+        g.translate(x, y)
+        g.fillStyle = "#333431"
+        g.fillRect(-21, -21, 42, 42)
+        g.fillStyle = "#c09762"
+        g.beginPath()
+        g.arc(0, 0, 10, 0, Math.PI * 2)
+        g.fill()
+        g.restore()
+      }
+    g.fillStyle = "#332315ad"
+    g.font = "900 50px Georgia, serif"
+    g.fillText("FRIÛL", 76, 402)
+    grain(g, s, s, 27, 246)
     return c
   })()
 
@@ -307,12 +355,12 @@ export function makeTextures(): WorldTextures {
     const s = 256
     const [c, g] = canvas(s)
     const r = rng(71)
-    const cw = s / 8, ch = s / 6
+    const cw = s / 11, ch = s / 6
     for (let row = 0; row < 6; row++) {
       const off = (row % 2) * cw * 0.5
-      for (let col = -1; col < 8; col++) {
+      for (let col = -1; col < 11; col++) {
         const x = col * cw + off, y = row * ch
-        const h = 10 + r() * 14, l = 34 + r() * 16
+        const h = 7 + r() * 16, l = 30 + r() * 20
         const moss = r() < 0.015
         const gr = g.createLinearGradient(x, 0, x + cw, 0)
         const base = moss ? `hsl(70, 25%, ${l - 10}%)` : `hsl(${h}, ${48 + r() * 18}%, ${l}%)`
@@ -332,15 +380,23 @@ export function makeTextures(): WorldTextures {
   })()
 
   const erba = (() => {
-    const s = 256
+    const s = 512
     const [c, g] = canvas(s)
     const r = rng(81)
-    g.fillStyle = "#5e7a35"
+    g.fillStyle = "#405c31"
     g.fillRect(0, 0, s, s)
-    for (let i = 0; i < 2500; i++) {
-      g.fillStyle = `hsl(${75 + r() * 30}, ${35 + r() * 20}%, ${22 + r() * 25}%)`
-      g.fillRect(r() * s, r() * s, 1.5, 3 + r() * 4)
+    blotches(g, s, s, 70, "#a5a24660", 86, 17)
+    for (let i = 0; i < 11500; i++) {
+      const x = r() * s,
+        y = r() * s
+      g.strokeStyle = `hsl(${66 + r() * 59},${25 + r() * 34}%,${19 + r() * 35}%)`
+      g.lineWidth = 0.5 + r() * 2
+      g.beginPath()
+      g.moveTo(x, y)
+      g.quadraticCurveTo(x + 4, y - 5, x + 14 * r() - 6, y - 4 - r() * 13)
+      g.stroke()
     }
+    grain(g,s,s,25,84)
     return c
   })()
 
@@ -356,7 +412,9 @@ export function makeTextures(): WorldTextures {
     for (let i = 0; i < 700; i++) {
       g.fillStyle = `hsl(${25 + r() * 15}, ${10 + r() * 15}%, ${30 + r() * 30}%)`
       const d = 1 + r() * 3
-      g.fillRect(r() * s, r() * s, d, d * (0.6 + r() * 0.6))
+      g.beginPath()
+      g.ellipse(r()*s,r()*s,d,d*.61,r()*3.14,0,Math.PI*2)
+      g.fill()
     }
     grain(g, s, s, 26, 94)
     return c
@@ -452,7 +510,7 @@ export function makeTextures(): WorldTextures {
     const s = 256
     const [c, g] = canvas(s)
     g.drawImage(marmo, 0, 0, s, s)
-    g.fillStyle = "rgba(170,70,55,0.75)"
+    g.fillStyle = "#943824cc"
     const q = s / 2
     for (const [cx, cy] of [[q, q], [0, 0], [s, 0], [0, s], [s, s]]) {
       g.beginPath()
@@ -462,6 +520,25 @@ export function makeTextures(): WorldTextures {
       g.lineTo(cx - q / 1.4, cy)
       g.closePath()
       g.fill()
+      g.strokeStyle = "#553326"
+      g.lineWidth = 6
+      g.stroke()
+      g.strokeStyle = "#edc284"
+      g.lineWidth = 2
+      g.stroke()
+      g.save()
+      g.translate(cx, cy)
+      g.fillStyle = "#ffedd0"
+      for (let j = 0; j < 8; j++) {
+        g.rotate(Math.PI / 4)
+        g.beginPath()
+        g.moveTo(0, 6)
+        g.lineTo(9, 24)
+        g.lineTo(0, 54)
+        g.lineTo(-9, 24)
+        g.fill()
+      }
+      g.restore()
     }
     g.strokeStyle = "rgba(60,50,40,0.35)"
     g.lineWidth = 2

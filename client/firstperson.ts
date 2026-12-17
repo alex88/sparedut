@@ -5,6 +5,9 @@
 import { turretAim, turretSeat, type TurretSpot, type V3 } from "../shared/map.ts"
 import { WEAPONS, type WeaponId } from "../shared/weapons.ts"
 
+/** Ground covered between successive footfalls, shared by sound and hand motion. */
+export const stepDistance = (crouch: boolean) => crouch ? 3.5 : 2.3
+
 export interface FirstPersonInput {
   /** The weapon the player chose to hold (their loadout slot). */
   readonly chosen: WeaponId

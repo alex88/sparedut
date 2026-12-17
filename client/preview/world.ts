@@ -20,13 +20,13 @@ renderer.outputColorSpace = THREE.SRGBColorSpace
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 renderer.toneMappingExposure = 1.05
 renderer.shadowMap.enabled = true
-renderer.shadowMap.type = THREE.PCFSoftShadowMap
+renderer.shadowMap.type = THREE.PCFShadowMap
 renderer.setPixelRatio(Math.min(devicePixelRatio, Number(q.get("pr") ?? 1.5)))
 
 const look = createLook(lookFromUrl(), renderer)
 
 const scene = new THREE.Scene()
-const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 2500)
+const camera = new THREE.PerspectiveCamera(75, 1, 0.12, 2500)
 const t0 = performance.now()
 const mapId = MAP_IDS.find((id) => id === q.get("map")) ?? ("glemone" satisfies MapId)
 const map = MAPS[mapId]

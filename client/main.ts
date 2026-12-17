@@ -8,7 +8,7 @@ import { MAPS } from "../shared/maps/index.ts"
 import { createPhysicsWorld, initPhysics, type PhysicsWorld } from "../shared/physics.ts"
 import { PROTOCOL_VERSION, type ServerMessage } from "../shared/protocol.ts"
 import { createAudio } from "./audio.ts"
-import { createAvatar, setDetailedWeapon } from "./avatars.ts"
+import { createAvatar } from "./avatars.ts"
 import { createFx } from "./fx.ts"
 import { isLocalHost } from "../shared/hosts.ts"
 import { Game } from "./game.ts"
@@ -62,7 +62,7 @@ perf.scale = maxRatio()
 renderer.setPixelRatio(pixelRatio())
 
 const scene = new THREE.Scene()
-const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.05, 2500)
+const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.12, 2500)
 camera.rotation.order = "YXZ"
 
 /** The size the canvas was last drawn for: resizing it clears it, so a change that moved nothing leaves it alone. */
@@ -78,7 +78,7 @@ const resize = () => {
   viewmodel.camera.updateProjectionMatrix()
 }
 
-/** The visible world of the current map: the menu background is the last chosen map. */
+/** The visible world of the current map: prepare the last chosen map for a quick start. */
 let worldMap: MapId = settings.lastMap
 let world: WorldScene = createWorld(scene, renderer, MAPS[worldMap])
 /** One physics world per map, built the first time it's needed (the WASM must be ready). */
@@ -100,16 +100,7 @@ const loadMap = (id: MapId) => {
 const fx = createFx(scene)
 const viewmodel = createViewmodel(camera)
 viewmodel.setVisible(false)
-// The realistic look holds the weapons modelled in Blender; the files are fetched only then.
-if (look.id === "ver")
-  loadDetailed((id, model) => {
-    const far = model.getObjectByName("far")
-    if (far) {
-      far.removeFromParent()
-      setDetailedWeapon(id, far)
-    }
-    viewmodel.remodel(id, model)
-  })
+loadDetailed(look.id === "ver", (id, model) => viewmodel.remodel(id, model))
 // On the first visit Vêr's files arrive before the service worker controls the page: kept once it does.
 if (look.id === "ver" && import.meta.env.PROD)
   keepVerFilesOnceControlled({
@@ -462,6 +453,8 @@ addEventListener("pointerdown", () => {
   if (!game?.active) audio.menuMusic(true)
 }, { once: true })
 
+// Warm the world and populate the offline surface cache once under the illustration.
+let warm = true
 let last = performance.now()
 const loop = (now: number) => {
   const dt = Math.min(0.1, (now - last) / 1000)
@@ -476,12 +469,15 @@ const loop = (now: number) => {
     game.render()
   } else {
     game?.menuFrame()
-    world.menuCamera(time, camera)
-    camera.updateMatrixWorld()
-    world.update(dt, time, { pickups: [], flags: null, hill: null, cart: null, storm: null, turrets: [], doors: [], panels: [], lyingPanels: [], gates: [], camera })
-    fx.update(dt, camera)
-    renderer.info.reset()
-    look.render(scene, camera)
+    if (warm) {
+      warm = false
+      world.menuCamera(time, camera)
+      camera.updateMatrixWorld()
+      world.update(dt, time, { pickups: [], flags: null, hill: null, cart: null, storm: null, turrets: [], doors: [], panels: [], lyingPanels: [], gates: [], camera })
+      fx.update(dt, camera)
+      renderer.info.reset()
+      look.render(scene, camera)
+    }
   }
   perf.sample(dt * 1000, performance.now() - cpuStart)
   perf.panel(now, { quality: `${t().quality[quality]}${settings.autoRes ? ` · ${t().perf.dynRes}` : ""}`, net: game?.active ? game.netStats() : null })

@@ -7,7 +7,7 @@
 import * as THREE from "three"
 import { trackPoint, trackLength } from "../../../shared/map.ts"
 import { CUTS, NARROW_CUTS, T_FLOOR, T_TOP } from "../../../shared/maps/trincee.ts"
-import { fbm, makeHeightfield, smooth } from "../backdrop.ts"
+import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
 import { boxAt, rng, type V } from "../geo.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 
@@ -249,14 +249,14 @@ export const scenery: Scenery = {
     const height = (x: number, z: number) => {
       const d = out(x, z)
       const ridge = 1 - smooth(0, 900, Math.abs(z)) * 0.3
-      const peaks = 260 + 420 * fbm(x / 210 + 7, z / 210 - 3) + 260 * smooth(-200, -900, z) * fbm(x / 90, z / 90)
+      const peaks = 125 + 256 * fbm(x / 210 + 7, z / 210 - 3) + 165 * smooth(-200, -900, z) * fbm(x / 90, z / 90)
       return T_TOP - 1.5 + smooth(70, 520, d) * peaks * ridge
     }
-    return [makeHeightfield(height, { minX: minX - 70, maxX: maxX + 70, minZ: minZ - 70, maxZ: maxZ + 70 }, 1915)]
+    return [makeHeightfield(height, { minX: minX - 70, maxX: maxX + 70, minZ: minZ - 70, maxZ: maxZ + 70 }, 1915), treeline(map.bounds, () => T_TOP, 1916, 48)]
   },
   menu: {
     path: [[-34, 9, 52], [-6, 7, 34], [30, 10, 26], [36, 13, -12], [12, 9, -46], [-26, 11, -52], [-38, 16, -4], [-20, 20, 30]],
     look: [[0, 1, 40], [10, 1, 0], [0, 1, -38], [-8, 2, -1], [0, 1, -40], [13, 2, -94], [0, 1, 40], [-8, 2, 0]]
   },
-  light: { sun: [0.5, 0.55, 0.62], fog: 0.0016 }
+  light: { sky: "storm", sun: [0.5, 0.55, 0.62], fog: 0.0016 }
 }

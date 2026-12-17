@@ -69,7 +69,7 @@ function sign(lines: readonly string[], w: number, h: number, bg: string, ink: s
 
 /** The flamingo: pink body, S-shaped neck, bent beak with a black tip, long legs. */
 function flamingo() {
-  const pink = new THREE.MeshLambertMaterial({ color: "#f28aa2" })
+  const pink = new THREE.MeshStandardMaterial({ color: "#ff92a4", roughness: .81, emissive: "#290a10" })
   const deep = new THREE.MeshLambertMaterial({ color: "#d9506e" })
   const black = new THREE.MeshLambertMaterial({ color: "#1a1416" })
   const leg = new THREE.MeshLambertMaterial({ color: "#e06a84" })
@@ -85,7 +85,9 @@ function flamingo() {
   const wings = [-1, 1].map((sx) => {
     const p = new THREE.Group()
     p.position.set(sx * 0.12, 0.05, 0)
-    const w = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6).scale(0.04, 0.1, 0.24).translate(sx * 0.03, 0, -0.03), deep)
+    const feathers = Array.from({length: 7}, (_,i) =>
+      new THREE.SphereGeometry(1,9,6).scale(.027,.067,.117).rotateX(-.4).translate(sx*(.038+Math.sin(i*.47)*.027),.018-i*.009,.091-i*.046))
+    const w = new THREE.Mesh(mergeGeometries(feathers), deep)
     const tip = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 5).scale(0.03, 0.06, 0.1).translate(sx * 0.03, -0.02, -0.24), black)
     p.add(w, tip)
     body.add(p)
@@ -199,7 +201,7 @@ function sleeper() {
   const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 12), new THREE.MeshLambertMaterial({ color: "#3a4a2a" }))
   crown.position.y = 0.06
   hat.add(crown)
-  const feather = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.22, 0.03), new THREE.MeshLambertMaterial({ color: "#2a2a2a" }))
+  const feather = new THREE.Mesh(new THREE.SphereGeometry(1,8,6).scale(.009,.132,.029), new THREE.MeshLambertMaterial({ color: "#dc8f31" }))
   feather.position.set(0.08, 0.14, 0)
   feather.rotation.z = -0.4
   hat.add(feather)
@@ -472,11 +474,18 @@ export const scenery: Scenery = {
       const h = 3 * s
       const bend = (R() - 0.5) * 0.4
       B.add("legno", cylBetween([t.x, LAND - 0.1, t.z], [t.x + bend, LAND + h, t.z + bend * 0.5], 0.2 * s, 0.12 * s, 7), C("#6a5444").offsetHSL(0, 0, (R() - 0.5) * 0.06))
-      const green = C("#5a7a48").offsetHSL((R() - 0.5) * 0.03, 0, (R() - 0.5) * 0.08)
+      const green = C("#91bc73").offsetHSL((R() - 0.5) * 0.03, 0, (R() - 0.5) * 0.08)
       for (let k = 0; k < 6; k++) {
         const a = (k / 6) * Math.PI * 2 + R()
         const r = (0.5 + R() * 0.7) * s
-        B.add("erba", sphere([t.x + bend + Math.cos(a) * r, LAND + h + (0.2 + R() * 1.1) * s, t.z + Math.sin(a) * r], (1 + R() * 0.5) * s, 0.75, 7), green)
+        const x = t.x + bend + Math.cos(a) * r, y = LAND + h + (0.2 + R() * 1.1) * s, z = t.z + Math.sin(a) * r
+        B.add("legno", cylBetween([t.x + bend, LAND + h * 0.65, t.z], [x, y, z], 0.093 * s, 0.042 * s, 6), C("#885740"))
+        B.add("erba", sphere([x, y, z], (0.89 + R() * 0.5) * s, 0.72, 9), green)
+        for (let j = -1; j <= 1; j++) {
+          const u = a + j * 0.76
+          const tip = green.clone().offsetHSL(j * 0.026, 0.07, 0.06 + Math.cos(9 * u) * 0.06)
+          B.add("erba", sphere([x + Math.cos(u) * s * 0.8, y + s * (0.31 + j * 0.24), z + Math.sin(u) * s * 0.8], 0.57 * s, 0.78, 6), tip)
+        }
       }
       B.add("erba", sphere([t.x + bend, LAND + h + 1.4 * s, t.z], 1.1 * s, 0.8, 7), green)
     }
@@ -815,7 +824,7 @@ export const scenery: Scenery = {
     }
   },
 
-  backdrop({ map }) {
+  backdrop({ map, MATS }) {
     const { minX, maxX, minZ, maxZ } = map.bounds
     // The lagoon all around (under the water), to the north the plain and the Alps in the background.
     const height = (x: number, z: number) => {
@@ -832,7 +841,8 @@ export const scenery: Scenery = {
     // the outer sea has a hole for the map: the water is already there (two 2 cm apart z-fought)
     const ring = new THREE.Shape([new THREE.Vector2(-1300, -1300), new THREE.Vector2(1300, -1300), new THREE.Vector2(1300, 1300), new THREE.Vector2(-1300, 1300)])
     ring.holes.push(new THREE.Path([new THREE.Vector2(minX, -minZ), new THREE.Vector2(minX, -maxZ), new THREE.Vector2(maxX, -maxZ), new THREE.Vector2(maxX, -minZ)]))
-    const sea = new THREE.Mesh(new THREE.ShapeGeometry(ring).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#4a8088", roughness: 0.22, metalness: 0.25, transparent: true, opacity: 0.9 }))
+    const sea = new THREE.Mesh(new THREE.ShapeGeometry(ring).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#286778", roughness: 0.34, metalness: 0.37, transparent: true, opacity: 0.9 }))
+    sea.material.onBeforeCompile = MATS.acqua.onBeforeCompile
     sea.position.y = WATER
     sea.receiveShadow = true
     // Maran to the north-west: the houses and the thousand-year-old tower

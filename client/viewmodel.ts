@@ -6,8 +6,11 @@
 import * as THREE from "three"
 import type { Viewmodel, ViewmodelFrame } from "./contracts.ts"
 import { WEAPON_IDS, type WeaponId } from "../shared/weapons.ts"
-import { HEN_IN, HEN_RELOAD, henDrop } from "./firstperson.ts"
-import { bump, burlapTex, clamp, damp, flashTex, put, ramp, std } from "./models/kit.ts"
+import { HEN_IN, HEN_RELOAD, henDrop, stepDistance } from "./firstperson.ts"
+import { hangingBell } from "./models/bell.ts"
+import { bump, canvasTexture, rng, hideTex, clamp, damp, flashTex, put, ramp, std } from "./models/kit.ts"
+import { subdivide } from "./models/cloth.ts"
+import { handLighting } from "./models/lighting.ts"
 import { sgnapeBottle } from "./models/props.ts"
 import { buildWeapon, CHAIN_PERIOD, remodel, type WeaponModel } from "./models/weapons.ts"
 
@@ -27,16 +30,16 @@ const HOLD: Record<WeaponId, Hold> = {
   cramar: { hip: [0.14, -0.15, -0.36], rot: [0.02, 0.05, 0], aim: null, kickZ: 0.016, kickR: 0.045, flash: 0.16 },
   doplete: { hip: [0.14, -0.14, -0.34], rot: [0.02, 0.05, 0], aim: null, kickZ: 0.07, kickR: 0.26, flash: 0.26 },
   cjampanili: { hip: [0.14, -0.14, -0.34], rot: [0.02, 0.04, 0], aim: null, kickZ: 0.06, kickR: 0.18, flash: 0.22 },
-  mulin: { hip: [0.15, -0.2, -0.38], rot: [0.02, 0.05, 0], aim: [0.06, -0.2, -0.36], kickZ: 0.006, kickR: 0.012, flash: 0.14 },
-  miedi: { hip: [0.15, -0.17, -0.36], rot: [0.03, 0.06, 0], aim: [0.1, -0.16, -0.34], kickZ: 0, kickR: 0, flash: 0 },
-  gjalinis: { hip: [0.16, -0.19, -0.36], rot: [0.03, 0.07, 0], aim: [0.09, -0.19, -0.36], kickZ: 0.07, kickR: 0.16, flash: 0.22 },
+  mulin: { hip: [0.19, -0.235, -0.49], rot: [0.03, 0.13, 0], aim: [0.075, -0.226, -0.44], kickZ: 0.006, kickR: 0.012, flash: 0.14 },
+  miedi: { hip: [0.15, -0.194, -0.46], rot: [0.03, 0.09, 0], aim: [0.1, -0.179, -0.415], kickZ: 0, kickR: 0, flash: 0 },
+  gjalinis: { hip: [0.149, -0.196, -0.48], rot: [0.03, 0.1, 0], aim: [0.09, -0.19, -0.44], kickZ: 0.07, kickR: 0.16, flash: 0.22 },
   lanciafrico: { hip: [0.17, -0.21, -0.4], rot: [0.03, 0.06, 0], aim: null, kickZ: 0.08, kickR: 0.2, flash: 0.3 },
   // the casot's panel: low and to the right, its top edge under the crosshair, turned a little inwards
-  panel: { hip: [0.34, -0.56, -0.62], rot: [0.12, -0.3, 0.04], aim: null, kickZ: 0, kickR: 0, flash: 0 },
+  panel: { hip: [0.34, -0.555, -0.69], rot: [0.12, -0.3, 0.04], aim: null, kickZ: 0, kickR: 0, flash: 0 },
   // at the turret: the gun sits in front, centred, held with both hands
   mitraie: { hip: [0.09, -0.25, -0.34], rot: [0, 0, 0], aim: null, kickZ: 0.008, kickR: 0.01, flash: 0.18 },
   // held low with both hands, the bar forward; no aiming
-  motosee: { hip: [0.3, -0.42, -0.56], rot: [0.3, 0.34, 0.22], aim: null, kickZ: 0.004, kickR: 0.01, flash: 0 }
+  motosee: { hip: [0.29, -0.348, -0.56], rot: [0.28, 0.335, 0.19], aim: null, kickZ: 0.004, kickR: 0.01, flash: 0 }
 }
 
 const SWITCH_DOWN = 0.16
@@ -62,29 +65,91 @@ const HEN_OVER = new THREE.Vector3(0, HATCH_TOP + 0.08, HATCH_Z)
 const Y = new THREE.Vector3(0, 1, 0)
 const X = new THREE.Vector3(1, 0, 0)
 
-const skin = () => std("vm-skin", { color: 0xe3a985, roughness: 0.75 })
-const linen = () => std("vm-linen", { color: 0xe9e2d0, map: burlapTex(), roughness: 0.95 })
-const cuff = () => std("vm-cuff", { color: 0x6b4a2a, roughness: 0.9 })
+/** Mottled loden and the double line of stitches on the pedlar's sleeve. */
+function loden(){
+  return canvasTexture("loden",512,512,(g,w,h)=>{
+    const random=rng(387)
+    const cloth=g.createImageData(w,h)
+    for(let i=0;i<w*h;i++){
+      const x=i%w,y=Math.floor(i/w)
+      const n=(random()-.5)*62+13*Math.cos(x*2+y*1.6)+8*Math.sin(.31*y+Math.cos(x*.18))+7*Math.cos(y*.14+Math.sin(x*.027))
+      cloth.data.set([71+n,69+n,56+n,255],i*4)
+    }
+    g.putImageData(cloth,0,0)
+    for (const y of [451,458,491,498]){
+      g.fillStyle="#231d17b0"
+      g.fillRect(0,y,w,2)
+      g.fillStyle="#d6b39999"
+      for(let x=0;x<w;x+=9)g.fillRect(x,y+1,6,1.8)
+    }
+  })
+}
 
-/** Hand + sleeve leaving the frame in direction `dir` (rig space). */
+/** A gloved hand and the rolled sleeve, authored in the rig's local frame. */
 function arm(parent: THREE.Object3D, at: THREE.Vector3, dir: THREE.Vector3, hold: Euler3): THREE.Group {
   const g = new THREE.Group()
-  // a hand is not part of the weapon: a detailed model leaves it where it is
   g.userData.keep = true
   g.position.copy(at)
   parent.add(g)
-  put(g, new THREE.BoxGeometry(0.044, 0.052, 0.082), skin(), 0, -0.006, 0.008)
-  put(g, new THREE.BoxGeometry(0.016, 0.016, 0.04), skin(), -0.022, 0.012, -0.012, 0, 0.3)
+  const side = Math.sign(dir.x)
+  const hide = std("cr-hide",{color:0x49332b,map:hideTex(),bumpMap:hideTex(),bumpScale:.0011,roughness:.76})
+  const edge = std("cr-seam",{color:0x694d39,map:hideTex(),roughness:.85})
+  const dark = std("vm-tab", { color: 0x38231d, map: hideTex(), roughness: 0.55 })
+  const pin = std("vm-pin", { color: 0xf6b754, metalness: 0.73, roughness: 0.31 })
+  const linen = std("cr-loden",{map:loden(),roughness:.94,bumpMap:loden(),bumpScale:.00052})
+  const pad = (w: number, h: number, d: number) => new THREE.SphereGeometry(1, 12, 8).scale(w, h, d)
+  // Palm, back seam, fingers curling in from the outer edge, and an opposed thumb.
+  put(g, pad(0.024, 0.043, 0.039), hide, side * 0.018, -0.003, 0.009, 0.32)
+  put(g, pad(0.015, 0.033, 0.031), dark, side * 0.03, -0.001, 0.012, 0.34)
+  for (let i = 0; i < 4; i++) {
+    const y = 0.023 - i * 0.016
+    const z = -0.024 + i * 0.003
+    put(g, pad(0.017, 0.01, 0.022), hide, side * 0.025, y, z, 0.09, -side * 0.27)
+    put(g, pad(0.024, 0.0095, 0.011), hide, side * 0.006, y, z - 0.015, 0, -side * 0.22)
+    put(g, pad(0.009, 0.002, 0.013), edge, side * 0.035, y + 0.002, z, 0.13, -side * 0.27)
+  }
+  put(g, pad(0.014, 0.019, 0.036), hide, -side * 0.022, 0.011, 0.002, 0.53, -side * 0.07)
+  put(g, pad(0.013, 0.014, 0.025), edge, -side * 0.024, 0.026, -0.019, 0.09, side * 0.16)
+  // The thumb web joins the palm, with a folded welt running to the wrist.
+  put(g,pad(.024,.024,.035),hide,-side*.006,.005,.021,.41)
+  const seam = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-side*.028,.026,-.036),new THREE.Vector3(-side*.036,.017,-.008),
+    new THREE.Vector3(-side*.029,-.004,.023),new THREE.Vector3(-side*.019,-.017,.041)
+  ])
+  put(g,new THREE.TubeGeometry(seam,18,.0012,5),edge)
+  for(let i=1;i<17;i++){
+    const v=seam.getPointAt(i/18)
+    put(g,pad(.0016,.00055,.00094),dark,v.x-side*.0012,v.y,v.z,.44)
+  }
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...hold)).invert()
   const d = dir.clone().normalize().applyQuaternion(q)
-  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.028, 0.44, 10), linen())
-  sleeve.position.copy(d).multiplyScalar(0.27)
+  const sleeve = new THREE.Group()
   sleeve.quaternion.setFromUnitVectors(Y, d)
   g.add(sleeve)
-  const c = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.03, 10), cuff())
-  c.position.copy(d).multiplyScalar(0.055)
-  c.quaternion.copy(sleeve.quaternion)
-  g.add(c)
+  const profile = [[0.029, 0.056], [0.047, 0.082], [0.043, 0.093], [0.048, 0.106], [0.047, 0.127], [0.042, 0.133], [0.049, 0.14], [0.054, 0.185], [0.051, 0.2], [0.057, 0.23], [0.066, 0.35], [0.061, 0.47]]
+  const fabric = new THREE.LatheGeometry(
+    subdivide(profile, 1, 0.009).map(([r, y]) => new THREE.Vector2(r, y)),
+    48
+  )
+  const pos = fabric.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const a = Math.atan2(pos.getX(i), pos.getZ(i)),
+      t = pos.getY(i)
+    const fold = 1 + 0.048 * Math.sin(9 * a + 83 * t + Math.cos(7 * a)) + 0.067 * Math.sin(a * 7 + t * 16) + 0.04 * Math.sin(a * 4 - t * 31)
+    const gathered = Math.exp(-(((t - 0.171) / 0.062) ** 2))
+    const roll = 0.066 * gathered * Math.sin(142 * t + 2.2 * Math.cos(3 * a) + Math.sin(7 * a))
+    pos.setXYZ(i, pos.getX(i) * (fold + roll), t + 0.005 * Math.cos(a * 3 + t * 12), pos.getZ(i) * (fold + roll))
+    fabric.attributes.uv.setY(i, (t - 0.056) / 0.414)
+  }
+  fabric.computeVertexNormals()
+  put(sleeve, fabric, linen)
+  const roll = new THREE.LatheGeometry([[.041,.07],[.049,.078],[.052,.085],[.052,.094],[.05,.098],[.042,.098]].map(([r,y])=>new THREE.Vector2(r,y)),36)
+  put(sleeve,roll,hide)
+  for(const y of [.078,.094])put(sleeve,new THREE.TorusGeometry(.051,.001,5,32),edge,0,y,0,Math.PI/2)
+  put(sleeve, new THREE.CylinderGeometry(0.036, 0.029, 0.068, 20), hide, 0, 0.044, 0)
+  put(sleeve, new THREE.CylinderGeometry(0.038, 0.037, 0.023, 24), dark, 0, 0.062, 0)
+  for (const t of [0.05, 0.075]) put(sleeve, new THREE.TorusGeometry(0.037, 0.0016, 5, 24), edge, 0, t, 0, Math.PI / 2)
+  put(sleeve, pad(0.008, 0.008, 0.004), pin, -side * 0.017, 0.062, 0.032, 0, -side * 0.39)
   return g
 }
 
@@ -109,7 +174,7 @@ function makeSlot(id: WeaponId): Slot {
   leftArm.visible = model.left !== null
   const rest: Slot["rest"] = []
   const parts = model.parts
-  for (const o of [parts.mag, parts.slide, parts.barrels, parts.bolt, parts.frico, parts.pouch, parts.spinner, parts.lid, ...(parts.shells ?? [])])
+  for (const o of [parts.mag, parts.slide, parts.barrels, parts.bolt, parts.bell, parts.frico, parts.pouch, parts.spinner, parts.lid, ...(parts.shells ?? [])])
     if (o) rest.push({ o, p: o.position.clone(), r: o.rotation.clone(), v: o.visible })
   model.root.visible = false
   return { id, model, hold, leftArm, leftBase, rest }
@@ -119,17 +184,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(60, worldCamera.aspect, 0.01, 10)
 
-  // warm late-afternoon light, low sun from the left
-  scene.add(new THREE.HemisphereLight(0xffe2b8, 0x4a3c30, 1.1))
-  const sun = new THREE.DirectionalLight(0xffc27a, 2.4)
-  sun.position.set(-1.2, 1.4, 0.6)
-  scene.add(sun)
-  const rim = new THREE.DirectionalLight(0x9ab8ff, 0.5)
-  rim.position.set(1, 0.3, -1)
-  scene.add(rim)
-  const fill = new THREE.DirectionalLight(0xffe8d0, 0.9)
-  fill.position.set(0.4, 0.6, 1)
-  scene.add(fill)
+  const illuminate = handLighting(scene, worldCamera)
   const muzzleLight = new THREE.PointLight(0xffb060, 0, 3, 2)
   scene.add(muzzleLight)
 
@@ -158,6 +213,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
   toss.visible = false
 
   let cur: Slot | null = null
+  let swingBell: ReturnType<typeof hangingBell> | undefined
   let pending: WeaponId | null = null
   let switchT = -1 // <SWITCH_DOWN: lower; then raise
   let fireT = 9
@@ -196,6 +252,8 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
   function show(id: WeaponId) {
     if (cur) cur.model.root.visible = false
     cur = slots[id]
+    const bell = cur.model.parts.bell
+    swingBell = bell && hangingBell(bell, worldCamera)
     cur.model.root.visible = true
     cur.model.muzzle.add(flash)
     flash.scale.setScalar(cur.hold.flash)
@@ -415,13 +473,14 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
     wasGrounded = f.grounded
     land = damp(land, 0, 7, dt)
     speedB = damp(speedB, f.grounded ? clamp(f.speed / 6, 0, 1.4) : 0, 10, dt)
-    bob += dt * f.speed * (f.grounded ? 3.9 : 0.5)
+    // One side-to-side cycle per pair of footfalls, with a smooth dip on each.
+    if (f.grounded) bob += dt * f.speed * Math.PI / stepDistance(f.crouch)
 
     // step and breathing
     const still = 1 - aimB * 0.85
-    const bAmp = speedB * (1 + sprintB * 0.8) * still
+    const bAmp = speedB * (1 + sprintB * 0.45) * still
     A.px += Math.sin(bob) * 0.012 * bAmp
-    A.py += -Math.abs(Math.cos(bob)) * 0.014 * bAmp + Math.sin(t * 1.7) * 0.003 * (1 - aimB * 0.7)
+    A.py += -(1 + Math.cos(2 * bob)) * 0.007 * bAmp + Math.sin(t * 1.7) * 0.003 * (1 - aimB * 0.7)
     A.rz += Math.sin(bob) * 0.02 * bAmp
     A.rx += Math.sin(t * 1.7 + 0.5) * 0.006 * (1 - aimB * 0.7)
 
@@ -575,6 +634,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
     )
     const ka = 1 - aimB
     rig.rotation.set(h.rot[0] * ka + A.rx - sw * 0.9, h.rot[1] * ka + A.ry, h.rot[2] * ka + A.rz)
+    swingBell?.(dt)
 
     // flash
     flash.visible = fireT < 0.05 && h.flash > 0
@@ -589,6 +649,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
   return {
     scene,
     camera,
+    illuminate,
     remodel(id, detailed) {
       // The file may arrive in the middle of a reload: the parts go on their pivots at rest.
       const s = slots[id]

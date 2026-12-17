@@ -61,7 +61,10 @@ const FIRST_CONTROL: { readonly [S in Exclude<Screen, "home" | "password">]: () 
  * role. `choose` hears the player's choice; the group never lets the choice go back to none.
  */
 function cardGroup<V extends string>(group: RadioGroup, values: readonly V[], choose: (value: V) => void) {
-  group.innerHTML = values.map((v) => `<ui-radio class="card" value="${v}"><b></b><small></small></ui-radio>`).join("")
+  group.innerHTML = values.map((v) => {
+    const art = group.id === "c-map" ? `<img class="map-art" alt="" loading="lazy" src="/catalog/${v}.webp">` : ""
+    return `<ui-radio class="card" value="${v}">${art}<b></b><small></small></ui-radio>`
+  }).join("")
   // The group offers only these values: whatever it reports is one of them.
   group.addEventListener("valuechange", alwaysChosen((v) => choose(v as V)))
 }
@@ -445,12 +448,13 @@ export class Menu {
     if (!force && drawn === this.drawnRooms) return
     this.drawnRooms = drawn
     const box = $("room-list")
+    $("room-count").textContent = String(list.length)
     // Focus inside the list stays inside it: on the same room if it can still be chosen, else on the first that can.
     const had = box.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null
     const s = t()
     box.innerHTML = list.length
       ? `<ul class="rooms">${list.map(({ room, selectable }) => roomRow(room, selectable, true)).join("")}</ul>`
-      : `<div class="rooms-empty"><p>${s.menu.roomsEmpty}</p><button class="primary">${s.static.create}</button></div>`
+      : `<button class="rooms-empty">${s.menu.roomsEmpty}</button>`
     if (!had) return
     const same = had.dataset.code ? box.querySelector<HTMLButtonElement>(`button[data-code="${had.dataset.code}"]:not(:disabled)`) : null
     ;(same ?? box.querySelector<HTMLButtonElement>("button:not(:disabled)"))?.focus()
@@ -590,7 +594,7 @@ export class Menu {
       const tag = isPrimary(id) ? s.menu.tag.primary : w.slot === 3 ? s.menu.tag.power : id === "mescul" ? s.menu.tag.melee : s.menu.tag.pistol
       // A primary is a class: its health and speed come first.
       const figures = isPrimary(id) ? classFigures(s, id as PrimaryId).map(([label, value]) => `<span class="stat figure">${label}<b>${value}</b></span>`).join("") : ""
-      return `<span class="tag">${w.slot} · ${tag}</span><b id="${target.id}-${id}">${text.name}</b><span class="blurb" id="${target.id}-${id}-blurb">${text.blurb}</span>
+      return `<img class="gear-art" alt="" loading="lazy" src="/catalog/${id}.webp"><span class="tag">${w.slot} · ${tag}</span><b id="${target.id}-${id}">${text.name}</b><span class="blurb" id="${target.id}-${id}-blurb">${text.blurb}</span>
         <span class="stats">${figures}${bar(s.menu.stat.damage, (w.damage * w.pellets) / max.damage)}${bar(s.menu.stat.rate, rate / max.rate)}${bar(s.menu.stat.range, (w.range || 120) / max.range)}${bar(s.menu.stat.mag, Math.max(w.magazine, 1) / max.mag)}</span>`
     }
     // The mitraie can't be carried: it stays on the turrets.

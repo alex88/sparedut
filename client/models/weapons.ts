@@ -4,22 +4,24 @@
  * the group with the moving parts; avatars use a copy baked with vertex colours.
  */
 import * as THREE from "three"
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { WeaponId } from "../../shared/weapons.ts"
-import { Baker, burlapTex, copperTex, engravedTex, fricoTex, put, std, towerTex, woodTex } from "./kit.ts"
+import { Baker, canvasTexture, rng, burlapTex, hideTex, copperTex, engravedTex, fricoTex, put, std, towerTex, woodTex } from "./kit.ts"
 import { gjaline } from "./props.ts"
 
 export interface WeaponModel {
   readonly root: THREE.Group
   /** Muzzle point (direct child of root). */
   readonly muzzle: THREE.Object3D
-  /** Moving parts for reload and firing; each is a group with its own pivot. */
+  /** Moving parts, each with its own pivot. */
   readonly parts: {
     readonly mag?: THREE.Object3D
     readonly slide?: THREE.Object3D
     readonly barrels?: THREE.Object3D
     readonly shells?: readonly THREE.Object3D[]
     readonly bolt?: THREE.Object3D
+    readonly bell?: THREE.Object3D
     readonly frico?: THREE.Object3D
     readonly pouch?: THREE.Object3D
     /** The Mulin's barrel cluster, which spins around z. */
@@ -37,19 +39,19 @@ export interface WeaponModel {
 
 // shared materials (cached in the kit)
 const M = {
-  wood: () => std("w-wood", { color: 0x8a5a32, map: woodTex(), roughness: 0.7 }),
-  darkWood: () => std("w-dwood", { color: 0x5a3519, map: woodTex(), roughness: 0.7 }),
+  wood: () => std("w-wood", { color: 0x804529, map: woodTex(), roughness: 0.7 }),
+  darkWood: () => std("w-dwood", { color: 0x482c20, map: woodTex(), roughness: 0.7 }),
   beech: () => std("w-beech", { color: 0xc9a26b, map: woodTex(), roughness: 0.8 }),
   engraved: () => std("w-engr", { color: 0x8b5530, map: engravedTex(), roughness: 0.6 }),
-  steel: () => std("w-steel", { color: 0x5a606a, metalness: 0.35, roughness: 0.42 }),
-  darkSteel: () => std("w-dsteel", { color: 0x3a3e45, metalness: 0.3, roughness: 0.5 }),
+  steel: () => std("w-steel", { color: 0x575553, metalness: 0.56, roughness: 0.42 }),
+  darkSteel: () => std("w-dsteel", { color: 0x333236, metalness: 0.3, roughness: 0.5 }),
   silver: () => std("w-silver", { color: 0xa8a8a2, map: engravedTex(), metalness: 0.5, roughness: 0.35 }),
-  brass: () => std("w-brass", { color: 0xc9a043, metalness: 0.5, roughness: 0.35 }),
-  gold: () => std("w-gold", { color: 0xf0c75a, metalness: 0.6, roughness: 0.25, emissive: 0x3a2800 }),
-  copper: () => std("w-copper", { color: 0xc8703f, map: copperTex(), metalness: 0.45, roughness: 0.38 }),
-  copperPot: () => std("w-cpot", { color: 0xc8703f, map: copperTex(), metalness: 0.45, roughness: 0.38, side: THREE.DoubleSide }),
+  brass: () => std("w-brass", { color: 0xbb8544, metalness: 0.5, roughness: 0.35 }),
+  gold: () => std("w-gold", { color: 0xcf9752, metalness: 0.6, roughness: 0.25, emissive: 0x3a2800 }),
+  copper: () => std("w-copper", { color: 0xad633d, map: copperTex(), metalness: 0.45, roughness: 0.38 }),
+  copperPot: () => std("w-cpot", { color: 0xad633d, map: copperTex(), metalness: 0.45, roughness: 0.38, side: THREE.DoubleSide }),
   darkCopper: () => std("w-dcopper", { color: 0x7a3c1e, metalness: 0.4, roughness: 0.4 }),
-  leather: () => std("w-leather", { color: 0x6b4226, roughness: 0.9 }),
+  leather: () => std("w-leather", { color: 0x5b3727, map: hideTex(), roughness: 0.72 }),
   burlap: () => std("w-burlap", { color: 0xa88f5f, map: burlapTex(), roughness: 1 }),
   polenta: () => std("w-polenta", { color: 0xf2c54a, roughness: 0.95, emissive: 0x2a1a00 }),
   frico: () => std("w-frico", { color: 0xf0b850, map: fricoTex(), roughness: 0.7, emissive: 0x3a1800 }),
@@ -61,15 +63,16 @@ const M = {
   shell: () => std("w-shell", { color: 0xb02a2a, roughness: 0.6 }),
   cinnamon: () => std("w-cinn", { color: 0x7a3f1d, roughness: 0.9 }),
   rope: () => std("w-rope", { color: 0xb59a6a, roughness: 1 }),
-  orange: () => std("w-orange", { color: 0xd8601c, roughness: 0.5 })
+  orange: () => std("w-orange", { color: 0xa33721, roughness: 0.5 })
 }
 
-const B = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d)
-const C = (rt: number, rb: number, h: number, s = 12) => new THREE.CylinderGeometry(rt, rb, h, s)
+const B = (w: number, h: number, d: number) => new RoundedBoxGeometry(w, h, d, 1, Math.min(0.004, w * 0.18, h * 0.18, d * 0.18))
+const C = (rt: number, rb: number, h: number, s = 18) => new THREE.CylinderGeometry(rt, rb, h, s)
+
 /** Cylinder lying along z ("top" radius towards +z). */
-const Z = (parent: THREE.Object3D, rt: number, rb: number, h: number, mat: THREE.Material, x: number, y: number, z: number, s = 12) =>
+const Z = (parent: THREE.Object3D, rt: number, rb: number, h: number, mat: THREE.Material, x: number, y: number, z: number, s = 18) =>
   put(parent, C(rt, rb, h, s), mat, x, y, z, Math.PI / 2)
-const T = (r: number, tube: number, arc = Math.PI * 2, seg = 16) => new THREE.TorusGeometry(r, tube, 6, seg, arc)
+const T = (r: number, tube: number, arc = Math.PI * 2, seg = 24) => new THREE.TorusGeometry(r, tube, 6, seg, arc)
 
 function group(parent: THREE.Object3D, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
   const g = new THREE.Group()
@@ -144,41 +147,79 @@ function mandi(): WeaponModel {
   return { root, muzzle, parts: { mag, slide }, left: null, sightH: 0.097 }
 }
 
+/** Oxidised iron shared by the low-detail silhouette and the close-up artwork. */
+export function patinatedIron() {
+  const patina=canvasTexture("iron-cramar",512,512,(g,w,h)=>{
+    const random=rng(495)
+    const sheet=g.createImageData(w,h)
+    for(let i=0;i<w*h;i++){
+      const x=i%w,y=Math.floor(i/w)
+      const pits=random()<.024 ? -86*random() : 0
+      const value=183+pits+54*random()+14*Math.cos(y*2.7)+9*Math.sin(x*.035+Math.cos(y*.11)*2)
+      sheet.data.set([value,value,value,255],i*4)
+    }
+    g.putImageData(sheet,0,0)
+    for(let i=0;i<960;i++){
+      const x=random()*w,y=random()*h
+      const r=random()*24+3
+      if(i%5===0){
+        const bloom=g.createRadialGradient(x,y,0,x,y,r)
+        bloom.addColorStop(0,i%3?"#47251a5c":"#11182247")
+        bloom.addColorStop(1,"#61301100")
+        g.fillStyle=bloom
+        g.fillRect(x-r,y-r,2*r,2*r)
+      }
+      g.strokeStyle=i%3?"#ffffffa6":"#18130f92"
+      g.lineWidth=.2+random()*.72
+      g.beginPath()
+      g.moveTo(x,y)
+      g.lineTo(x+r,y+(random()-.5)*(i%4?4:24))
+      g.stroke()
+    }
+  })
+  patina.repeat.set(3.5, 3.5)
+  return patina
+}
+
+/** Cumò and the brief loading silhouette share the keepsake's profile and animation anchors. */
 function cramar(): WeaponModel {
   const root = new THREE.Group()
-  pistolGrip(root, M.wood(), 0.25)
-  put(root, B(0.045, 0.055, 0.26), M.steel(), 0, 0.06, -0.07)
-  put(root, B(0.012, 0.012, 0.012), M.darkSteel(), 0, 0.093, 0.04)
-  put(root, B(0.004, 0.014, 0.006), M.brass(), 0, 0.082, -0.42)
-  put(root, B(0.04, 0.06, 0.24), M.wood(), 0, 0.04, 0.17, 0.12)
-  put(root, B(0.042, 0.075, 0.012), M.darkSteel(), 0, 0.022, 0.29, 0.12)
-  Z(root, 0.011, 0.011, 0.24, M.darkSteel(), 0, 0.06, -0.32)
-  for (let i = 0; i < 8; i++) Z(root, 0.017, 0.017, 0.006, M.steel(), 0, 0.06, -0.22 - i * 0.018, 14)
-  Z(root, 0.015, 0.015, 0.04, M.darkSteel(), 0, 0.06, -0.46)
-  const fg = group(root, 0, 0.03, -0.28, -0.15)
-  put(fg, B(0.028, 0.075, 0.035), M.wood(), 0, -0.035, 0)
-  guard(root, 0.025, -0.03)
-  // drum magazine
-  const mag = group(root, 0, 0, -0.13)
-  put(mag, C(0.068, 0.068, 0.042, 22), M.steel(), 0, -0.045, 0, 0, 0, Math.PI / 2)
-  for (const s of [1, -1]) {
-    put(mag, T(0.058, 0.004, Math.PI * 2, 22), M.brass(), s * 0.022, -0.045, 0, 0, Math.PI / 2)
-    put(mag, C(0.014, 0.014, 0.006, 10), M.brass(), s * 0.023, -0.045, 0, 0, 0, Math.PI / 2)
+  const iron=std("pewter",{color:0x626568,roughness:.48,metalness:.71,map:patinatedIron()})
+  const coal=std("charcoal",{color:0x282728,roughness:.54,metalness:.52})
+  const hide=std("hide-band",{color:0x4f3026,map:hideTex(),roughness:.67})
+  const wood=std("cramar-walnut",{color:0x713925,map:woodTex(),roughness:.56})
+  const profile=(points:[number,number][],w:number,m:THREE.Material)=>{
+    const outline=new THREE.Shape(points.map(([u,v])=>new THREE.Vector2(u,v)))
+    const g=new THREE.ExtrudeGeometry(outline,{depth:w,bevelSegments:2,bevelSize:.003,bevelThickness:.003})
+    put(root,g.translate(0,0,-w/2).rotateY(Math.PI/2),m)
   }
-  put(mag, B(0.006, 0.02, 0.006), M.darkSteel(), 0.03, -0.045, 0)
-  put(mag, B(0.03, 0.03, 0.04), M.steel(), 0, 0.02, 0)
-  const bolt = group(root, 0, 0.092, -0.02)
-  put(bolt, B(0.01, 0.012, 0.014), M.darkSteel(), 0, 0, 0)
-  put(bolt, new THREE.SphereGeometry(0.008, 8, 6), M.steel(), 0, 0.01, 0)
-  // the cramâr's spice pouch, hanging from the sling loop
-  const pouch = group(root, 0, 0.032, -0.21)
-  put(pouch, C(0.0015, 0.0015, 0.05, 4), M.rope(), 0, -0.025, 0)
-  put(pouch, new THREE.SphereGeometry(0.028, 10, 8), M.burlap(), 0, -0.078, 0).scale.set(1, 1.2, 0.9)
-  put(pouch, T(0.012, 0.003, Math.PI * 2, 10), M.rope(), 0, -0.05, 0, Math.PI / 2)
-  put(pouch, C(0.004, 0.004, 0.05, 6), M.cinnamon(), 0.008, -0.045, 0.004, 0.2, 0, 0.35)
-  put(pouch, C(0.004, 0.004, 0.044, 6), M.cinnamon(), -0.006, -0.046, -0.004, -0.2, 0, -0.25)
-  const muzzle = marker(root, 0, 0.06, -0.485)
-  return { root, muzzle, parts: { mag, bolt, pouch }, left: new THREE.Vector3(0, -0.012, -0.28), sightH: 0.096 }
+  profile([[-.288,-.031],[-.284,.046],[-.26,.051],[-.134,.064],[-.07,.049],[.308,.042],[.319,.016],[.3,.011],[.302,-.047],[.27,-.052],[.258,.006],[.02,.011],[-.004,-.05],[-.041,-.06],[-.054,-.057],[-.03,.007],[-.089,.018],[-.166,-.007]],.035,wood)
+  profile([[-.062,.037],[-.066,.062],[-.048,.077],[.165,.077],[.2,.067],[.205,.038]],.041,iron)
+  put(root,B(.034,.009,.222),coal,0,.079,-.067)
+  for(const s of [-1,1]){
+    put(root,B(.002,.013,.149),coal,s*.024,.058,-.068)
+    put(root,B(.005,.016,.034),iron,s*.013,.089,.02)
+    for(const z of [-.135,-.012,.045])put(root,C(.004,.004,.004,8),M.silver(),s*.025,.058,z,0,0,Math.PI/2)
+  }
+  for(const z of [.208,.225,.242])put(root,B(.044,.088,.016),hide,0,.017,z,.19)
+  Z(root,.017,.013,.31,iron,0,.06,-.33)
+  for(let i=0;i<6;i++)Z(root,.02,.02,.013,hide,0,.06,-.229-i*.0134)
+  for(const z of [-.208,-.315,-.46])Z(root,.021,.021,.011,coal,0,.06,z)
+  put(root,B(.008,.025,.02),iron,0,.079,-.442)
+  const mag=group(root,0,0,-.13)
+  put(mag,C(.064,.064,.05,30),iron,0,-.04,0,0,0,Math.PI/2)
+  for(const s of [-1,1]){
+    put(mag,C(.046,.046,.006,24),coal,s*.024,-.04,0,0,0,Math.PI/2)
+    put(mag,T(.058,.0023),M.silver(),s*.025,-.04,0,0,Math.PI/2)
+    for(let i=0;i<8;i++)put(mag,B(.001,.075,.002),M.engraved(),s*.027,-.04,0,i*Math.PI/8)
+  }
+  const bolt=group(root,0,.092,-.02)
+  put(bolt,C(.007,.005,.021,12),iron)
+  const pouch=group(root,0,.032,-.21)
+  put(pouch,C(.0015,.0015,.071,5),hide,0,-.035,0)
+  put(pouch,new THREE.SphereGeometry(.027,12,10),M.burlap(),0,-.104,0).scale.set(.8,1.22,1)
+  put(pouch,T(.012,.002),hide,0,-.075,0,Math.PI/2)
+  return {root,muzzle:marker(root,0,.06,-.485),parts:{mag,bolt,pouch},left:new THREE.Vector3(0,-.012,-.28),sightH:.096}
 }
 
 function doplete(): WeaponModel {
@@ -240,20 +281,21 @@ function cjampanili(): WeaponModel {
   Z(root, 0.022, 0.019, 0.05, M.darkSteel(), 0, 0.125, 0.07, 16)
   Z(root, 0.019, 0.019, 0.002, M.glass(), 0, 0.125, 0.096, 14)
   // the miniature bell tower, rebuilt stone by stone
-  const tw = group(root, 0, 0.03, -0.08)
-  tw.scale.setScalar(0.8)
+  const tw = group(root, 0, 0.0085, -0.021)
   put(tw, B(0.032, 0.008, 0.032), M.plainStone(), 0, 0.146, 0)
   put(tw, B(0.026, 0.06, 0.026), M.stone(), 0, 0.18, 0)
   put(tw, B(0.032, 0.004, 0.032), M.plainStone(), 0, 0.211, 0)
   for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) put(tw, B(0.005, 0.018, 0.005), M.plainStone(), x * 0.011, 0.222, z * 0.011)
-  put(tw, new THREE.ConeGeometry(0.007, 0.011, 10, 1, true), M.brass(), 0, 0.222, 0)
+  const bell = group(root, 0, 0.236, -0.021)
+  put(bell, C(0.002, 0.0065, 0.011, 14), M.brass(), 0, -0.0055, 0)
+  put(bell, new THREE.SphereGeometry(0.0015, 8, 6), M.gold(), 0, -0.011, 0)
   put(tw, B(0.032, 0.004, 0.032), M.plainStone(), 0, 0.233, 0)
   put(tw, new THREE.ConeGeometry(0.024, 0.04, 4), M.roof(), 0, 0.255, 0, 0, Math.PI / 4)
   put(tw, new THREE.SphereGeometry(0.003, 6, 4), M.gold(), 0, 0.277, 0)
   put(tw, B(0.0018, 0.013, 0.0018), M.gold(), 0, 0.284, 0)
   put(tw, B(0.008, 0.0018, 0.0018), M.gold(), 0, 0.286, 0)
   const muzzle = marker(root, 0, 0.06, -0.925)
-  return { root, muzzle, parts: { bolt }, left: new THREE.Vector3(0, 0.012, -0.3), sightH: 0.125 }
+  return { root, muzzle, parts: { bolt, bell }, left: new THREE.Vector3(0, 0.012, -0.3), sightH: 0.125 }
 }
 
 function lanciafrico(): WeaponModel {
@@ -359,7 +401,7 @@ function mulin(): WeaponModel {
   put(root, C(0.016, 0.014, 0.1, 10), M.beech(), 0, y - 0.09, -0.26)
   put(root, B(0.1, 0.012, 0.012), M.darkSteel(), 0, y + 0.1, 0.05)
   put(root, B(0.004, 0.02, 0.004), M.brass(), 0, y + 0.115, -0.05)
-  const muzzle = marker(root, 0, y, -0.45)
+  const muzzle = marker(root, 0, y, -0.545)
   return { root, muzzle, parts: { spinner, mag }, left: new THREE.Vector3(0, y - 0.13, -0.26), sightH: 0.18 }
 }
 

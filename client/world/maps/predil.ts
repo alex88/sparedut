@@ -5,7 +5,7 @@
  */
 import * as THREE from "three"
 import { CAREI, GALARIE, MONT, P_LOW, P_MID, P_UP, POC, TRAMOGGE } from "../../../shared/maps/predil.ts"
-import { fbm, makeHeightfield, smooth } from "../backdrop.ts"
+import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
 import { boxAt, type V } from "../geo.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 
@@ -264,8 +264,8 @@ export const scenery: Scenery = {
       const dn = Math.max(minZ - z, 0)
       const ds = Math.max(z - maxZ, 0)
       // narrow valley: steep crags east and west, the mountain above the galarie to the north
-      const walls = smooth(0, 150, dx) ** 0.7 * (320 + 280 * fbm(x / 210 + 5, z / 210 + 2))
-      const north = smooth(0, 220, dn) ** 0.8 * (420 + 220 * fbm(x / 180, z / 180 + 9))
+      const walls = smooth(12, 405, dx) * (156 + 280 * fbm(x / 184 + 5, z / 155 + 2))
+      const north = smooth(14, 444, dn) * (181 + 298 * fbm(x / 176, z / 144 + 9))
       // to the south the valley slopes gently down to the lake
       const valley = -smooth(80, 420, ds) * 12
       return ground(Math.max(minZ, Math.min(maxZ, z))) + Math.max(walls, north) + valley
@@ -274,7 +274,7 @@ export const scenery: Scenery = {
     const lake = new THREE.Mesh(new THREE.PlaneGeometry(220, 520).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#3c6f80", roughness: 0.08, metalness: 0.25 }))
     lake.position.set(0, -11.5, maxZ + 560)
     lake.receiveShadow = true
-    return [terrain, lake]
+    return [terrain, lake, treeline(map.bounds,height,174)]
   },
 
   menu: {
@@ -297,6 +297,6 @@ export const scenery: Scenery = {
       [-27, 8, -55]
     ]
   },
-  light: { sun: [-0.45, 0.62, 0.62], fog: 0.0014 }
+  light: { sky: "alpine", sun: [-0.45, 0.62, 0.62], fog: 0.0014 }
 }
 

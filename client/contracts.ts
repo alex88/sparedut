@@ -4,6 +4,7 @@
  * Each presentation module exports its `create*` function with these signatures.
  */
 import type * as THREE from "three"
+import type { PhysicsWorld, RayHit } from "../shared/physics.ts"
 import type { PickupKind, Team } from "../shared/map.ts"
 import type { PickupView } from "../shared/sim/view.ts"
 import type { ProjectileKind, WeaponId } from "../shared/weapons.ts"
@@ -56,13 +57,20 @@ export interface TurretVisual {
   /** How far my last shot throws the gun back along its barrel (m); 0 when it is not mine. */
   readonly recoil: number
 }
+export interface Daylight {
+  readonly direction: THREE.Vector3
+  readonly sun: THREE.DirectionalLight
+  readonly hemisphere: THREE.HemisphereLight
+  readonly environment: THREE.Texture
+}
 export interface WorldScene {
+  readonly light: Daylight
   /** Call every frame. `t` in seconds since startup. */
   update(dt: number, t: number, frame: WorldFrame): void
   /** Shadows and lights according to quality; can be called again mid-match. */
   setQuality(q: Quality): void
-  /** The muzzle of turret `i`'s mitraie, in the world (for its gunner's tracers and flashes). */
-  turretMuzzle(i: number, target: THREE.Vector3): THREE.Vector3
+  /** The moving effect marker on turret `i`. */
+  turretMuzzle(i: number): THREE.Object3D | undefined
   /** Framing for the menu background: the camera slowly circles the map. */
   menuCamera(t: number, camera: THREE.PerspectiveCamera): void
   /** Removes the map from the scene and frees geometries, materials and textures. */
@@ -77,7 +85,9 @@ export interface AvatarPose {
   readonly yaw: number
   readonly pitch: number
   readonly vx: number
+  readonly vy?: number
   readonly vz: number
+  readonly surface?: PhysicsWorld["raycast"]
   readonly crouch: boolean
   readonly grounded: boolean
   readonly alive: boolean
@@ -88,10 +98,13 @@ export interface AvatarPose {
   readonly sgnape: boolean
 }
 export interface Avatar {
+  readonly fallenAt?: THREE.Vector3 | null
   readonly object: THREE.Object3D
   update(dt: number, pose: AvatarPose): void
   /** Muzzle flash (the core calls it on other players' shots). */
   flash(): void
+  /** Handheld effect marker after posing the avatar, absent when the model is hidden. */
+  muzzleWorld(target: THREE.Vector3): THREE.Vector3 | null
   setTeam(team: Team): void
   /** Name label above the head (only teammates or aimed-at players). */
   setLabelVisible(visible: boolean): void
@@ -125,6 +138,7 @@ export interface ViewmodelFrame {
   readonly reload: number | null
 }
 export interface Viewmodel {
+  illuminate(dt: number, light: Daylight, trace: PhysicsWorld["raycast"]): void
   readonly scene: THREE.Scene
   readonly camera: THREE.PerspectiveCamera
   setWeapon(id: WeaponId): void
@@ -144,9 +158,10 @@ export interface Fx {
   impact(at: P3): void
   /** A hit: polenta crumbs (no blood). */
   hitPuff(at: P3, head: boolean): void
-  muzzle(at: P3): void
+  /** World illumination. Handheld sprites live on their rigs. */
+  muzzle(at: P3, turret?: THREE.Object3D): void
   /** Explosion: fireball, shrapnel, shockwave. With `ground` (y of the floor below) it leaves fire and a scorch mark. */
-  explosion(at: P3, kind: ProjectileKind, ground: number | null): void
+  explosion(at: P3, kind: ProjectileKind, ground: number | null, normal?: RayHit["normal"]): void
   /** Projectiles in flight and planted mines: spinning frico wheels, sgnape bottles, blinking mines. Call every frame with the current list. */
   projectiles(list: readonly (readonly [ProjectileKind, number, number, number])[]): void
   /** Wood splinters: a door hit, or (`big`) broken down. */

@@ -1,11 +1,11 @@
 /**
  * Graphic looks over the same world. A look restyles the materials it finds in the scene
  * and owns the way a frame reaches the screen. `?look=ver` picks one (remembered in
- * localStorage); "cumo" is the game as it always was, drawn exactly as before.
+ * localStorage).
  *
- *  - cumo: the original graphics
+ *  - cumo: painted surfaces and lightweight models
  *  - ver:  realistic: photographed surfaces with relief, smooth models that reflect the
- *          sky, a harder sun, haze, a film grade and ambient occlusion
+ *          sky, soft sunlight, haze, a film grade and ambient occlusion
  *
  * "ver" is built to cost little more than "cumo": the world is still drawn once, straight
  * to the canvas. The grade lives in the tone mapping of every material (no extra pass),
@@ -15,6 +15,7 @@ import * as THREE from "three"
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js"
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js"
+import { finishFacade, finishJoinery } from "./world/facades.ts"
 import type { Quality } from "./contracts.ts"
 
 export const LOOKS = {
@@ -49,7 +50,7 @@ export function lookFromUrl(
     return q
   }
   const saved = storage.getItem(STORE)
-  return isLook(saved) ? saved : "cumo"
+  return isLook(saved) ? saved : "ver"
 }
 
 /** The address a look is chosen at: the same page, everything it carries kept, with `?look=`. */
@@ -156,7 +157,7 @@ const relieved: Restyle = (m) => {
     m.flatShading = false
     m.needsUpdate = true
   }
-  if (!(m instanceof THREE.MeshLambertMaterial) || !m.map || m.alphaTest > 0) return
+  if (!(m instanceof THREE.MeshLambertMaterial || m.name === "porfido" && m instanceof THREE.MeshStandardMaterial) || !m.map || m.alphaTest > 0) return
   const relief = reliefOf(m.map, RELIEF[m.name] ?? 2)
   if (!relief) return
   m.bumpMap = null
@@ -254,7 +255,7 @@ const MOUNTAIN_FRAGMENT = /* glsl */ `
     float macro = texture2D( hfMeadow, vHfPos.xz / 530.0 ).g / hfMeadowMean.g;
     rock *= 0.5 + 0.5 * macro;
     // strata and cracks read from far away only with more contrast than the photograph has
-    rock = hfRockMean * pow( rock / hfRockMean, vec3( 1.9 ) );
+    rock = hfRockMean * pow( rock / hfRockMean, vec3( 1.5 ) );
     vec3 meadow = texture2D( hfMeadow, vHfPos.xz / 70.0 ).rgb;
     meadow *= 0.5 + 0.5 * macro;
     // bare rock is limestone grey whatever the zone was painted: half its own colour
@@ -265,8 +266,8 @@ const MOUNTAIN_FRAGMENT = /* glsl */ `
 /** Distance cools a mountain: its haze leans to the blue of the air instead of the warm horizon. */
 const MOUNTAIN_FOG = /* glsl */ `
   #ifdef USE_FOG
-    float hfFog = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * 0.45 );
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * vec3( 0.84, 0.95, 1.14 ), hfFog );
+    float hfFog = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * 0.67 );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * vec3( 0.75, 1.0, 1.26 ), hfFog );
   #endif
 `
 function mountain(m: THREE.MeshLambertMaterial, meadow: Photo, rock: Photo) {
@@ -294,18 +295,18 @@ function nightOf(scene: THREE.Scene): number {
 // --- realistic look -----------------------------------------------------------------------
 
 /**
- * The film: ACES, then less colour, more contrast, cold shadows and warm lights. It runs
+ * Blend the ACES midtones with AgX highlight roll-off, with a cooler shadow tint. This runs
  * as the renderer's custom tone mapping, inside every material's own shader.
  */
 const FILM = /* glsl */ `
 vec3 CustomToneMapping( vec3 color ) {
-  vec3 c = ACESFilmicToneMapping( color );
+  vec3 c = mix( ACESFilmicToneMapping( color ), AgXToneMapping( color ), 0.32 );
   float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-  c = mix( vec3( l ), c, 0.82 );
-  c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.25 );
+  c = mix( vec3( l ), c, 1.025 );
+  c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.16 );
   // the cold goes in the half-shadows only: black stays black, and dark grass stays green
-  c += vec3( -0.002, 0.004, 0.011 ) * smoothstep( 0.0, 0.1, l ) * ( 1.0 - smoothstep( 0.12, 0.45, l ) );
-  c *= mix( vec3( 1.0 ), vec3( 1.05, 1.0, 0.92 ), smoothstep( 0.4, 1.0, l ) );
+  c += vec3( -0.002, 0.007, 0.014 ) * smoothstep( 0.0, 0.1, l ) * ( 1.0 - smoothstep( 0.12, 0.45, l ) );
+  c *= mix( vec3( 1.0 ), vec3( 1.022, 1.0, 0.975 ), smoothstep( 0.4, 1.0, l ) );
   return saturate( c );
 }
 `
@@ -318,7 +319,7 @@ varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
   float ao = mix( 1.0, texture2D( tAo, vUv ).r, uAo );
-  gl_FragColor = vec4( vec3( ao * ( 1.0 - dot( d, d ) * 0.5 ) ), 1.0 );
+  gl_FragColor = vec4( vec3( ao * ( 1.0 - dot( d, d ) * 0.32 ) ), 1.0 );
 }
 `
 const QUAD_VERTEX = /* glsl */ `
@@ -340,8 +341,8 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
 
   const ao = new GTAOPass(new THREE.Scene(), new THREE.PerspectiveCamera(), 4, 4)
   ao.output = GTAOPass.OUTPUT.Off
-  ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.2, thickness: 2, scale: 1, samples: 8, screenSpaceRadius: false })
-  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 9, rings: 2, samples: 8 })
+  ao.updateGtaoMaterial({ radius: 0.97, distanceExponent: 1.45, thickness: 0.48, scale: 1, samples: 12, screenSpaceRadius: false })
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 8 })
   // Only solid surfaces occlude: smoke, glows, sprites and cut-outs would leave dark boxes.
   const hidden: THREE.Object3D[] = []
   const gbuffer = ao as unknown as { _overrideVisibility(): void; _restoreVisibility(): void }
@@ -391,7 +392,9 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
         if (srgb) t.colorSpace = THREE.SRGBColorSpace
         return t
       }
-      p = Promise.all([load(`${name}_d`, true), relief ? load(`${name}_n`, false) : null]).then(([map, normal]) => ({ map, normal: normal ?? map, mean: meanOf(map.image as CanvasImageSource) }))
+      const desktop = renderer.capabilities.maxTextureSize >= 4096 && !matchMedia("(pointer: coarse)").matches
+      const colour = name === "calce" && desktop ? "calce4" : name
+      p = Promise.all([load(`${colour}_d`, true), relief ? load(`${name}_n`, false) : null]).then(([map, normal]) => ({ map, normal: normal ?? map, mean: meanOf(map.image as CanvasImageSource) }))
       photos.set(name, p)
     }
     return p
@@ -402,20 +405,29 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
    * wall, roof and street stays the one the maps were painted with.
    */
   const surfaced: Restyle = (m) => {
+    if (m instanceof THREE.MeshStandardMaterial) {
+      const wall = m.name === "duomo" || m.name === "facciata"
+      if (wall || m.name === "limestone" || m.name === "timber") {
+        const surface = m.name === "facciata" ? "calce" : m.name === "timber" ? "assi" : "pietraViva"
+        const finish = wall ? finishFacade : finishJoinery
+        void photoOf(surface).then(({ map, normal, mean }) => finish(m, map, normal, mean))
+        return
+      }
+    }
     relieved(m)
-    if (!(m instanceof THREE.MeshLambertMaterial) || !m.map || !(m.name in PHOTOS)) return
+    if (!(m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial) || !m.map || !(m.name in PHOTOS)) return
     const drawn = meanOf(m.map.image as CanvasImageSource)
-    void photoOf(m.name).then((photo) => {
+    void photoOf(m.name === "pietraChiara" ? "pietraViva" : m.name).then((photo) => {
       const k = (a: number, b: number) => THREE.MathUtils.clamp(a / Math.max(b, 1e-3), 0.3, 3)
       m.color.setRGB(m.color.r * k(drawn.r, photo.mean.r), m.color.g * k(drawn.g, photo.mean.g), m.color.b * k(drawn.b, photo.mean.b))
       m.map = photo.map
+      m.normalScale.setScalar(m.name === "porfido" ? 0.82 : 0.92)
       m.normalMap = photo.normal
       m.needsUpdate = true
     })
   }
 
   const seen = new WeakSet<THREE.Material>()
-  const lit = new WeakSet<THREE.Object3D>()
   const blended = new WeakSet<THREE.Object3D>()
   const hazed = new WeakSet<THREE.FogExp2>()
   const pmrem = new THREE.PMREMGenerator(renderer)
@@ -425,7 +437,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
   let aoW = 0, aoH = 0
   let occlusion = true
 
-  /** Relief, the sky reflected on models and metals, a harder sun, more haze. */
+  /** Relief, the sky reflected on models and metals, colour grading and haze. */
   const prepare = (scene: THREE.Scene, overlay?: Overlay | null) => {
     // The sky reflects on models and metals (a plain room where there is no sky).
     let env: THREE.Texture = fallback
@@ -434,15 +446,8 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
       if (m instanceof THREE.MeshStandardMaterial && m.envMap) env = m.envMap
     })
     const night = nightOf(scene)
-    if (env !== fallback && night < 0.5) scene.traverse((o) => {
-      if (lit.has(o)) return
-      if (o instanceof THREE.DirectionalLight) o.intensity *= 1.3
-      else if (o instanceof THREE.HemisphereLight) o.intensity *= 0.88
-      else return
-      lit.add(o)
-    })
     if (scene.fog instanceof THREE.FogExp2 && !hazed.has(scene.fog)) {
-      scene.fog.density *= 1.4
+      scene.fog.density *= night > 0.5 ? 1.24 : 1.85
       hazed.add(scene.fog)
     }
     restyle(scene, seen, surfaced)
@@ -454,14 +459,17 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
       if (m instanceof THREE.MeshLambertMaterial) void Promise.all([photoOf("montePrato", false), photoOf("monteRoccia", false)]).then(([meadow, rock]) => mountain(m, meadow, rock))
     })
     scene.environment = env
-    scene.environmentIntensity = env === fallback ? 0.2 : 0.3
+    scene.environmentIntensity = env === fallback ? 0.21 : 0.39
     if (overlay) {
       restyle(overlay.scene, seen, relieved)
-      overlay.scene.environment = env
-      overlay.scene.environmentIntensity = env === fallback ? 0.3 : 0.8
+      // Standalone model previews have no map lighting.
+      if (!overlay.scene.environment) {
+        overlay.scene.environment = env
+        overlay.scene.environmentIntensity = 0.42
+      }
     }
     // the night is exposed longer, or the grade leaves it black
-    renderer.toneMappingExposure = exposure * (1 + 0.9 * night)
+    renderer.toneMappingExposure = exposure * (1.04 + 0.89 * night)
   }
 
   return {
@@ -490,7 +498,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
         renderer.setRenderTarget(null)
       }
       // over an image already mapped for display the occlusion bites harder: it goes on at part strength
-      shade.uniforms.uAo.value = occlusion ? 0.6 : 0
+      shade.uniforms.uAo.value = occlusion ? 0.67 : 0
       quad.render(renderer)
 
       if (!overlay) return

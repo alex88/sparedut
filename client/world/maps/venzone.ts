@@ -10,7 +10,7 @@
  */
 import * as THREE from "three"
 import { CAMPANILE, CLOCK, COMUNE, DUOMO, GATE, SAN_MICHELE, WALL } from "../../../shared/maps/venzone.ts"
-import { fbm, makeHeightfield, smooth } from "../backdrop.ts"
+import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
 import { archPanel, archRing, boxAt, faceMatrix, rng, spandrel, type V } from "../geo.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 import { atlasDisc, atlasQuad, type Region } from "../tex.ts"
@@ -233,7 +233,7 @@ function backdrop(kit: SceneryKit): THREE.Object3D[] {
     const d = Math.max(dx, dz)
     // The Plauris to the east is higher and closer; to the west the Portis mountains.
     const east = x > 0 ? 1.15 : 0.9
-    const wall = smooth(25, 330, dx) * (420 + 420 * fbm(x / 310 + 5, z / 310)) * east
+    const wall = smooth(24, 538, dx) * (140 + 270 * fbm(x / 253 + 5, z / 185)) * east
     // The valley floor rises gently northwards (the Portis narrows) and drops southwards.
     const valley = z < 0 ? smooth(200, 1100, dz) * 90 : -smooth(300, 1200, dz) * 15
     return -0.3 + wall + valley * smooth(0, 60, d) + fbm(x / 90, z / 90) * 6 * smooth(0, 50, d)
@@ -247,7 +247,7 @@ function backdrop(kit: SceneryKit): THREE.Object3D[] {
   const r = rng(733)
   const crown = new THREE.MeshLambertMaterial({ color: "#4f7034" })
   const trunk = new THREE.MeshLambertMaterial({ color: "#5a4632" })
-  const crownGeo = new THREE.ConeGeometry(1.4, 9, 7).translate(0, 7.5, 0)
+  const crownGeo = new THREE.IcosahedronGeometry(1,1).scale(1.48,4.8,1.48).translate(0,7.3,0)
   const trunkGeo = new THREE.CylinderGeometry(0.18, 0.25, 3.2, 5).translate(0, 1.6, 0)
   const spots: [number, number][] = []
   for (let i = 0; i < 90; i++) {
@@ -272,12 +272,13 @@ function backdrop(kit: SceneryKit): THREE.Object3D[] {
     mesh.receiveShadow = true
   }
   trees.add(crowns, trunks)
-  return [terrain, trees]
+  return [terrain, trees, treeline(map.bounds,height,77,85)]
 }
 
 export const scenery: Scenery = {
   build,
   backdrop,
+  light: { sky: "dusk", sun: [-0.73, 0.34, 0.66], fog: 0.0017 },
   menu: {
     path: [
       [0, 26, -128],
