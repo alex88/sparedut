@@ -85,9 +85,15 @@ test("jump tucks the leading knee, extends on descent and absorbs impact before 
 
 test("the stance adapts to a ramp and safely resets after sideways and backwards movement", () => {
   const { step, hips, legs, sole } = rig()
-  const slope: AvatarPose["surface"] = (p) => ({ dist: p.y - p.x * 0.3, normal: { x: -0.287, y: 0.958, z: 0 }, door: null })
+  const slope: AvatarPose["surface"] = (p) => ({ dist: p.y - p.x * 0.3, normal: new THREE.Vector3(-0.3, 1, 0).normalize(), door: null })
   step(0, { ...idle, surface: slope }, 0, true)
-  expect(sole(1) - sole(0)).toBeCloseTo(0.264 * 0.3, 5)
+  const ankle = (i: number) => legs[i].ankle.getWorldPosition(new THREE.Vector3())
+  expect(ankle(1).y - ankle(0).y).toBeCloseTo(0.264 * 0.3, 5)
+  // Each corner lies on the actual plane, including the downhill edge.
+  for (const leg of legs) for (const x of [-0.06, 0.06]) for (const z of [-0.19, 0.063]) {
+    const point = leg.ankle.localToWorld(new THREE.Vector3(x, -0.116, z))
+    expect(point.y).toBeCloseTo(0.3 * point.x, 5)
+  }
   for (const [vx, vz] of [[6.4, 0], [0, 6.4], [-2.2, 2.2]]) {
     for (let frame = 0; frame < 50; frame++) {
       step(1 / 30, { ...idle, vx, vz, crouch: vx < 0 }, 0, false)
