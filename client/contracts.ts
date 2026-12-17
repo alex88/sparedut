@@ -70,6 +70,7 @@ export interface Daylight {
   readonly indirect?: (point: THREE.Vector3, result: THREE.Vector2) => boolean
 }
 export interface WorldScene {
+  readonly root: THREE.Group
   readonly light: Daylight
   impact(from: P3, at: P3, weapon: WeaponId): Strike | null
   underfoot(at: P3): Strike | null

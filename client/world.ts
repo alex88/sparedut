@@ -990,6 +990,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
 
   return {
     setQuality,
+    root,
     blast: damage.blast,
     impact(from, at, weapon) {
       const broken = damage.shot(from, at)
