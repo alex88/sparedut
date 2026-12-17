@@ -975,8 +975,7 @@ html.in-match[data-device="touch"] #perf { top: var(--free-t); left: var(--free-
 .install-by-hand { flex: 1 0 100%; font-size: 14px; margin: 0; }
 .home-tools .install[hidden], .install-by-hand[hidden] { display: none; }
 /* The version and commit: small and faint in the corner under everything, readable when looked for. */
-.home-version { grid-column: 1 / -1; align-self: end; justify-self: end; margin: 0; font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--muted); opacity: 0.75; user-select: text; }
+#home-version { justify-self: end; margin: 0; }
 .code-join { display: grid; grid-template-columns: 1fr 27% auto; align-items: center; gap: 6px; margin-top: 3px; }
 .code-join label { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; }
 .code-join .glyph, .home-rooms .glyph { width: 19px; color: var(--gold); }
@@ -996,6 +995,8 @@ html.in-match[data-device="touch"] #perf { top: var(--free-t); left: var(--free-
 .rooms-empty { background: transparent; padding: 0 0 0 29px; text-align: left; font-size: 14px; color: #c5d0c7; border: none; }
 .rooms-empty:hover { background: transparent; color: var(--gold); }
 .menu-foot { font-weight: 500; text-shadow: 0 1px 3px #000; gap: 8px; align-items: center; }
+#build-id { font: 600 12px/1.5 ui-monospace, monospace; letter-spacing: .035em; color: #ffdfa2; padding: 1px 6px; border-radius: 3px; background: #051d20d9; user-select: text; }
+#perf code { color: #ffdfa2; font-size: 12px; }
 .menu-foot .tip { font: 14px/1.35 var(--sans); max-width: min(760px,68%); color: #f6f1de; }
 .tip::before { content: "✦"; margin-right: 8px; }
 .status { font-size: 14px; color: #efead7; white-space: normal; }

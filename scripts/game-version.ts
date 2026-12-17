@@ -4,7 +4,7 @@
  * `HEAD`. The client's build (`vite.config.ts`) and the Worker's (`alchemy.run.ts`) both take
  * their values from `buildDefines`, so the two always agree.
  */
-import { execFileSync } from "node:child_process"
+import { revision } from "./revision.ts"
 import { readFileSync } from "node:fs"
 import type { Plugin } from "vite"
 import type { GameBuild } from "../shared/version.ts"
@@ -14,13 +14,10 @@ const PACKAGE_JSON = new URL("../package.json", import.meta.url)
 /** `MAJOR.MINOR.PATCH`, with an optional pre-release or build suffix. */
 const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/
 
-/** The commit's short SHA: git's, or CI's `GITHUB_SHA` without git, or `unknown`. */
+/** The same short SHA in local builds, GitHub Actions and Cloudflare. */
 export function shortCommit(env: Readonly<Record<string, string | undefined>> = process.env): string {
-  try {
-    return execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
-  } catch {
-    return env.GITHUB_SHA?.slice(0, 7) || "unknown"
-  }
+  const sha = revision(env)
+  return sha === "local" ? "unknown" : sha
 }
 
 /** The version in `package.json`; a missing or malformed one fails the build. */

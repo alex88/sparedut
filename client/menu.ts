@@ -373,7 +373,8 @@ export class Menu {
 
   /** Listeners only once: the room list is redrawn on every refresh and language change. */
   private bindHome() {
-    $("home-version").textContent = versionLabel(GAME_BUILD)
+    const build = $("build-id")
+    build.textContent = GAME_BUILD ? versionLabel(GAME_BUILD) : "dev · " + build.textContent
     const code = $<HTMLInputElement>("j-code")
     code.addEventListener("input", () => {
       this.model.typeCode(code.value)

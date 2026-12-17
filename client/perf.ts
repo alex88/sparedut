@@ -107,12 +107,13 @@ export class PerfMonitor {
     const L = t().perf
     const color = fps >= 58 ? "#9fe08a" : fps >= 40 ? "#f0c45d" : "#ff6b5a"
     this.el.innerHTML = `
-      <b style="color:${color}">${fps.toFixed(0)} FPS</b>
+      <b style="color:${color}">${fps.toFixed(0)} FPS <code></code></b>
       <span>frame ${avg.toFixed(1)} ms · 1% ${low.toFixed(1)} ms</span>
       <span>CPU ${cpu.toFixed(1)} ms</span>
       <span>${this.calls} draw call · ${(this.triangles / 1000).toFixed(0)}k tri</span>
       <span>${canvas.width}×${canvas.height} @ ${this.renderer.getPixelRatio().toFixed(2)}x · ${extra.quality}</span>
       ${n ? `<span>ping ${Math.round(n.ping)} ms · tick ${n.tick}</span><span>${L.snaps} ${n.snapEvery.toFixed(0)}±${n.snapJitter.toFixed(0)} ms · ${n.players} ${L.players}</span><span>${L.corrections} ${n.corrections}/60 · max ${(n.worstCorrection * 100).toFixed(0)} cm</span>` : `<span>${L.menu}</span>`}
       <small>${L.hide}</small>`
+    this.el.querySelector("code")!.textContent = document.getElementById("build-id")?.textContent ?? "local"
   }
 }
