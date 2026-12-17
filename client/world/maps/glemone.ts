@@ -47,9 +47,10 @@ export function foothills(sky: THREE.ShaderMaterial) {
     vec2 drift=uTime*uFlow*.011;
     vec2 q=d.xz/(d.y+.14)*vec2(2.6,4.2);
     float mass=billows(q-drift)+.13*(noise(q*4.-drift*2.)-.5);
-    float alpha=smoothstep(.48,.72,mass)*smoothstep(.26,.55,d.y);
-    landscape=mix(landscape,mix(vec3(.94,.92,.9),vec3(.46,.51,.59),mass),.44*alpha);
+    float alpha=smoothstep(.48,.72,mass+.38*uClimate.x)*smoothstep(.26,.55,d.y);
+    landscape=mix(landscape,mix(vec3(.94,.92,.9),vec3(.46,.51,.59),mass),(.44+.42*uClimate.x)*alpha);
   }
+  landscape=landscape*(1.-.38*uClimate.x)+vec3(.39,.5,.69)*uClimate.w;
   float haze=.28*(1.-smoothstep(-.05,.51,d.y))+.09*max(d.z,0.);
   float glare=pow(max(0.,dot(d,normalize(vec3(-.75,.61,.41)))),12.);
   gl_FragColor=vec4(mix(landscape,vec3(.75,.805,.89),haze)+vec3(1.,.84,.64)*glare*.37,1.);

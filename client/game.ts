@@ -2166,6 +2166,7 @@ export class Game {
         return { pos: carrier ? [carrier.x, carrier.y + 2.1, carrier.z] : bases[team], state: "carried" }
       }
       world.update(paused ? 0 : dt, t, {
+        weatherTime: s.tick * DT,
         pickups: pickupsOf(s.pickups),
         // The markers of the objective in force only: the mode's in a room, the current step's in a training.
         flags: s.objective === "frico" ? { benandanti: flagPos("benandanti"), malandanti: flagPos("malandanti") } : null,

@@ -4,7 +4,7 @@ import { animatePlants, WIND } from "./wind.ts"
 import { chimneySmoke, flock } from "./airborne.ts"
 import { reflection, reflectionShader } from "./reflection.ts"
 import { WATER } from "../../shared/maps/maran.ts"
-import { MONT } from "../../shared/maps/predil.ts"
+import { localWeather, weather } from "./weather.ts"
 import { terrainSurface } from "./streets.ts"
 import { rng } from "./geo.ts"
 import type { SceneryKit } from "./scenery.ts"
@@ -113,6 +113,19 @@ function surfaces(kit: SceneryKit, relief: { value: number }) {
             #include <roughnessmap_fragment>
             roughnessFactor = clamp(roughnessFactor + .17 * (patina.g - .5) - .21 * patina.r, .42, .94);`)
       }
+      if (key === "coppi" || key === "lamiera") {
+        sh.uniforms.uClimate = localWeather(kit.root,kit.map).uClimate
+        sh.vertexShader = "varying float roofSlope;\n" + sh.vertexShader.replace(
+          "#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n roofSlope = max(0., objectNormal.y);"
+        )
+        sh.fragmentShader = "varying float roofSlope; uniform vec4 uClimate;\n" + sh.fragmentShader.replace(
+          "#include <color_fragment>", `#include <color_fragment>
+            float slope = smoothstep(.22,.91,roofSlope);
+            diffuseColor.rgb *= 1.-slope*uClimate.y*.36;
+            float drift = slope*uClimate.z*smoothstep(.19,.62,texture2D(uDetail,vTown.xz*.19).r+.14*uClimate.z);
+            diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.69,.78,.9),drift);`
+        )
+      }
       sh.uniforms.uDetail = { value: detail }
       sh.uniforms.uContact = { value: mapTex }
       sh.uniforms.uRect = { value: bounds }
@@ -161,9 +174,10 @@ function surfaces(kit: SceneryKit, relief: { value: number }) {
   return { mapTex, bounds, detail }
 }
 
-/** A small volume around the eye, wrapped on the GPU. Bright flecks of snow, fireflies over the lagoon, pollen elsewhere. */
-export function atmosphere(kit: SceneryKit) {
+/** A small volume around the eye, wrapped on the GPU. Fireflies over the lagoon, pollen elsewhere. */
+export function atmosphere(kit: SceneryKit, sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight, fog: THREE.FogExp2) {
   const { map, root, MATS } = kit
+  const skyWeather = weather(root, map, sun, hemi, fog)
   const relief = { value: 0.0036 }
   const contact = surfaces(kit, relief)
   const time = { value: 0 }
@@ -183,7 +197,7 @@ export function atmosphere(kit: SceneryKit) {
   g.setAttribute(
     "position",
     new THREE.Float32BufferAttribute(
-      Float32Array.from({ length: 3 * (snow ? 720 : 220) }, () => r() * 32),
+      Float32Array.from({ length: 3 * 220 }, () => r() * 32),
       3
     )
   )
@@ -191,9 +205,9 @@ export function atmosphere(kit: SceneryKit) {
     uniforms: {
       time,
       flow: { value: flow },
-      gallery: { value: new THREE.Vector4(MONT.minX, MONT.minZ, MONT.maxX, MONT.maxZ) },
-      fall: { value: snow ? -1.5 : ash ? 0.6 : -0.18 },
-      tint: { value: new THREE.Color(snow ? "#ebf9ff" : marsh ? "#ffdf63" : ash ? "#eec092" : "#ffd47d") }
+      ...skyWeather.uniforms,
+      fall: { value: ash ? 0.6 : -0.18 },
+      tint: { value: new THREE.Color(marsh ? "#ffdf63" : ash ? "#eec092" : "#ffd47d") }
     },
     transparent: true,
     depthWrite: false,
@@ -201,7 +215,8 @@ export function atmosphere(kit: SceneryKit) {
     vertexShader: `
       uniform float time, fall;
       uniform vec2 flow;
-      uniform vec4 gallery;
+      uniform vec4 uCatchment;
+      uniform sampler2D uRoof;
       varying float opacity;
       void main() {
         vec3 p = position + vec3(sin(position.z+time)*.6, time*fall, cos(time*.73+position.x)*.42);
@@ -210,17 +225,15 @@ export function atmosphere(kit: SceneryKit) {
         gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition+local,1.);
         gl_PointSize = clamp(${marsh ? "68." : "27."}/max(.5,gl_Position.w),1.,12.);
         opacity = (.6 + .4*sin(position.x*73. + time)) * (1.-smoothstep(8.,16.,length(local))) * smoothstep(.6,2.,length(local));
-        if(fall < -1.) {
-          vec3 point = cameraPosition+local;
-          if(point.y < ${MONT.ceiling.toFixed(2)} && all(greaterThan(point.xz,gallery.xy)) && all(lessThan(point.xz,gallery.zw))) opacity = 0.;
-        }
+        vec3 point = cameraPosition+local;
+        if(point.y < texture2D(uRoof,(point.xz-uCatchment.xy)*uCatchment.zw).r) opacity = 0.;
       }`,
     fragmentShader: `
       uniform vec3 tint;
       varying float opacity;
       void main() {
         float glow = 1.-smoothstep(.0,.5,length(gl_PointCoord-.5));
-        gl_FragColor = vec4(tint,opacity*glow*${marsh || snow ? ".95" : ".54"});
+        gl_FragColor = vec4(tint,opacity*glow*${marsh ? ".95" : ".54"});
         #include <colorspace_fragment>
       }`
   })
@@ -270,6 +283,7 @@ export function atmosphere(kit: SceneryKit) {
   return {
     tiles: terrain.tiles,
     install(sky: THREE.ShaderMaterial) {
+      sky.uniforms.uClimate = skyWeather.uniforms.uClimate
       sky.uniforms.uFlow.value = flow
       sky.uniforms.uTime = time
       animatePlants(root, flow, time)
@@ -281,23 +295,27 @@ export function atmosphere(kit: SceneryKit) {
       }
       mirror?.install(root, MATS.acqua, viewTime)
     },
-    update(t: number, eye: THREE.Vector3) {
+    update(t: number, eye: THREE.Vector3, weatherTime: number) {
       // Reflections still follow the camera when decorative motion is disabled.
       viewTime.value = t
       time.value = reduced.matches ? 0 : t
       const moving = detailed && !reduced.matches
-      motes.visible = birds.birds.visible = moving
+      const current = skyWeather.update(weatherTime, reduced.matches)
+      motes.visible = moving && !snow && current.rain < .18
+      birds.birds.visible = moving && current.rain < .45
       if (smoke) smoke.visible = moving
       if (moving) birds.update(t)
       terrain.update(eye)
     },
     setQuality(q: Quality) {
       relief.value = q === "bassa" ? 0 : q === "media" ? 0.0028 : 0.0042
+      skyWeather.setQuality(q)
       terrain.setQuality(q)
       detailed = q !== "bassa"
       mirror?.setQuality(q)
     },
     dispose() {
+      skyWeather.dispose()
       mirror?.dispose()
       terrain.dispose()
       contact.mapTex.dispose()
