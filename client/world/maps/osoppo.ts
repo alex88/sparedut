@@ -36,8 +36,8 @@ function heightOf(b: SceneryKit["map"]["bounds"]) {
     const k = Math.min(1, o / 55) ** 0.7
     let h = top + (plain - top) * k
     h += fbm(x / 35 + 5, z / 35) * 6 * smooth(1, 12, o) * (1 - smooth(35, 60, o))
-    const north = smooth(-480, -1000, z) * (320 + 420 * fbm(x / 260 + 3, z / 260))
-    const east = smooth(450, 900, x) * (160 + 200 * fbm(x / 200, z / 200 + 2))
+    const north = smooth(-480, -1000, z) * (184 + 314 * fbm(x / 260 + 3, z / 260))
+    const east = smooth(450, 900, x) * (95 + 190 * fbm(x / 200, z / 200 + 2))
     return h + north + east
   }
 }
@@ -345,7 +345,7 @@ export const scenery: Scenery = {
     const height = heightOf(map.bounds)
     // Near the fort the fine escarpment from `build` draws the relief: here it sinks below it.
     const far = (x: number, z: number) => height(x, z) - 6 * (1 - smooth(NEAR - 20, NEAR, outside(map.bounds, x, z)))
-    return [makeHeightfield(far, map.bounds, 911), treeline(map.bounds,height,470,140)]
+    return [makeHeightfield(far, map.bounds, map.id), treeline(map.bounds,height,470,140)]
   },
 
   light: { sky: "alba", sun: [0.65, 0.33, -0.8], fog: 0.00165 },

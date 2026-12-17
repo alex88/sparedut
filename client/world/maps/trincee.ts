@@ -6,8 +6,9 @@
  */
 import * as THREE from "three"
 import { trackPoint, trackLength } from "../../../shared/map.ts"
-import { CUTS, NARROW_CUTS, T_FLOOR, T_TOP } from "../../../shared/maps/trincee.ts"
-import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
+import { craters } from "../ground-weather.ts"
+import { NARROW_CUTS, T_FLOOR, T_TOP } from "../../../shared/maps/trincee.ts"
+import { fbm, makeHeightfield, smooth } from "../backdrop.ts"
 import { ruins } from "../weathered.ts"
 import { workyard } from "../workyards.ts"
 import { elevation } from "../masonry.ts"
@@ -165,18 +166,17 @@ function barbedWire({ B, C, cylBetween }: SceneryKit, r: () => number) {
 }
 const m3 = (a: V, b: V, k: number): V => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 
-/** Shell craters: a dark disc and a rim of upturned earth (decor only, you walk over it). */
-function craters({ B, C, sphere }: SceneryKit, r: () => number) {
-  for (let i = 0; i < 26; i++) {
-    const x = -40 + r() * 80
-    const z = -33 + r() * 66
-    if (CUTS.some(([x0, z0, x1, z1]) => x > x0 - 3 && x < x1 + 3 && z > z0 - 3 && z < z1 + 3)) continue
-    const rad = 1.2 + r() * 2.2
-    B.add("terra", new THREE.CircleGeometry(rad, 18).rotateX(-Math.PI / 2).translate(x, T_TOP + 0.02, z), C("#5a4636"))
-    B.add("terra", new THREE.CircleGeometry(rad * 0.55, 14).rotateX(-Math.PI / 2).translate(x, T_TOP + 0.03, z), C("#3e3026"))
-    for (let k = 0; k < 9; k++) {
-      const a = (k / 9) * Math.PI * 2 + r() * 0.4
-      B.add("terra", sphere([x + Math.cos(a) * rad, T_TOP - 0.05, z + Math.sin(a) * rad], 0.35 + r() * 0.25, 0.4, 6), C("#6a5440"))
+/** The exposed lips follow the same blast sites as the eroded ground. */
+function ejecta({ B, C }: SceneryKit, r: () => number) {
+  for (const { x, z, radius } of craters) {
+    for (let k = 0; k < radius * 39; k++) {
+      const angle = k * 2.4
+      const d = radius * (0.87 + r() ** 2 * 0.56)
+      const size = 0.053 + r() ** 2 * 0.23
+      const earth = r() < 0.8
+      const rock = new THREE.IcosahedronGeometry(size).scale(1.2, 0.4 + r() * 0.34, 0.81)
+        .rotateY(r() * 3).translate(x + Math.cos(angle) * d, T_TOP + 0.013, z + Math.sin(angle) * d)
+      B.add(earth ? "terra" : "roccia", rock, C(earth ? "#8f7464" : "#b5b3ac").multiplyScalar(0.57 + r() * 0.64))
     }
   }
 }
@@ -211,29 +211,26 @@ function guns({ B, C, cylBetween }: SceneryKit) {
   }
 }
 
-/** The meadow around the map, at ground level: the relief rises further out. */
-function nearGround({ map, B, C, face }: SceneryKit) {
+/** Faulted limestone shelves just outside the firing line. */
+function nearGround({ map, B, C }: SceneryKit) {
   const { minX, maxX, minZ, maxZ } = map.bounds
-  const R = 70
-  const rings: [V, V][] = [
-    [[minX - R, T_TOP - 4, minZ - R], [minX, T_TOP, maxZ + R]],
-    [[maxX, T_TOP - 4, minZ - R], [maxX + R, T_TOP, maxZ + R]],
-    [[minX, T_TOP - 4, minZ - R], [maxX, T_TOP, minZ]],
-    [[minX, T_TOP - 4, maxZ], [maxX, T_TOP, maxZ + R]]
-  ]
-  for (const [a, b] of rings) {
-    B.add("erba", face(a, b, "top"), C("#a8b088"))
-    for (const s of ["east", "west", "south", "north"] as const) B.add("roccia", face(a, b, s), C("#b0aaa0"))
-  }
-  // rocks to the north and south, on the meadow: the ridge crumbles
   const r = rng(515)
-  for (let i = 0; i < 40; i++) {
-    const side = i % 4
-    const x = side < 2 ? minX - 8 - r() * 50 : side === 2 ? minX + r() * (maxX - minX) : maxX + 8 + r() * 50
-    const z = side === 0 ? minZ + r() * (maxZ - minZ) : side === 1 ? minZ - 8 - r() * 50 : side === 2 ? (r() < 0.5 ? minZ - 8 - r() * 50 : maxZ + 8 + r() * 50) : minZ + r() * (maxZ - minZ)
-    const s = 2 + r() * 5
-    B.add("roccia", new THREE.DodecahedronGeometry(s, 0).scale(1, 0.5 + r() * 0.8, 1).rotateY(r() * 3).translate(x, T_TOP + s * 0.2, z), C("#c0b8ac").offsetHSL(0, 0, (r() - 0.5) * 0.1))
+  for (let i = 0; i < 145; i++) {
+    const d = 8 + r() * 34
+    const x = i % 3 ? (r() < .5 ? minX - d : maxX + d) : minX + r() * (maxX - minX)
+    const z = i % 3 ? minZ + r() * (maxZ - minZ) : (r() < .5 ? minZ - d : maxZ + d)
+    const size = 1.2 + 5.3 * r()
+    for (let j = 0; j < 3; j++) {
+      const layer = new THREE.DodecahedronGeometry(size * (1 - 0.18 * j))
+        .scale(0.8, 0.25, 1.25).rotateZ(-0.31).rotateY(0.24 + r() * 0.24)
+        .translate(x - 0.16 * size * j, ridgeHeight(d, x, z) + (0.34 * j - 0.18) * size, z)
+      B.add("roccia", layer, C("#bbb7ab").multiplyScalar(0.62 + r() * 0.47))
+    }
   }
+}
+
+function ridgeHeight(d: number, x: number, z: number) {
+  return T_TOP - 0.05 + smooth(0, 52, d) * (fbm(x / 23, z / 32) * 15 - 9) - 42 * smooth(55, 190, d)
 }
 
 /** Separate the log revetment from the sawn boards on the two shelters.
@@ -276,7 +273,7 @@ export const scenery: Scenery = {
     duckboards(kit, r)
     railway(kit)
     barbedWire(kit, r)
-    craters(kit, r)
+    ejecta(kit, r)
     ruin(kit, r)
     for (const b of kit.map.blocks) if (b.mat === "pietra" && b.min[1] === T_TOP && b.min[0] >= -11 && b.max[0] <= -5) ruins(kit.B, b, r)
     for (const side of [-1, 1]) {
@@ -323,11 +320,11 @@ export const scenery: Scenery = {
     // The Carnic Alps: a long ridge east and west (the front line), higher peaks to the north.
     const height = (x: number, z: number) => {
       const d = out(x, z)
-      const ridge = 1 - smooth(0, 900, Math.abs(z)) * 0.3
-      const peaks = 125 + 256 * fbm(x / 210 + 7, z / 210 - 3) + 165 * smooth(-200, -900, z) * fbm(x / 90, z / 90)
-      return T_TOP - 1.5 + smooth(70, 520, d) * peaks * ridge
+      const ridge = 1 - smooth(0, 720, z) * 0.53
+      const peaks = 75 + 217 * fbm(x / 210 + 7, z / 210 - 3) + 165 * smooth(-200, -900, z) * fbm(x / 90, z / 90)
+      return ridgeHeight(d, x, z) + smooth(150, 618, d) * peaks * ridge
     }
-    return [makeHeightfield(height, { minX: minX - 70, maxX: maxX + 70, minZ: minZ - 70, maxZ: maxZ + 70 }, 1915), treeline(map.bounds, () => T_TOP, 1916, 48)]
+    return [makeHeightfield(height, map.bounds, map.id)]
   },
   menu: {
     path: [[-34, 9, 52], [-6, 7, 34], [30, 10, 26], [36, 13, -12], [12, 9, -46], [-26, 11, -52], [-38, 16, -4], [-20, 20, 30]],

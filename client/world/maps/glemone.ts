@@ -14,7 +14,7 @@ const sheets = new Map<string, THREE.Texture>()
 export function townElevation() {
   return plate("cjasis")
 }
-function plate(name: string) {
+export function plate(name: string) {
   let t = sheets.get(name)
   if (!t) {
     t = new THREE.TextureLoader().load("/glemone/" + name + ".webp")
@@ -545,10 +545,33 @@ function paving(B: Masonry) {
       for (let j = 1; j < path.length; j++) {
         const [a, y] = path[j - 1],
           [b, h] = path[j]
-        const point = (u: number, z: number): V => [x + u, y + 0.021 + ((h - y) * (z - a)) / (b - a), z]
+        const point = (u: number, z: number, dy: number): V => [x + u, y + dy + ((h - y) * (z - a)) / (b - a), z]
         for (let z = a; z < b; z++) {
-          const end = z + 0.983
-          B.add("pietra", quad(point(-r, z), point(-r, end), point(r, end), point(r, z)), pale)
+          if (Math.abs(offset) < 2 && z >= -2 && z < 6) continue // Fountain inlay
+          const end = z + 0.988
+          const rim = (w: number, inset: number, dy: number) => [
+            point(-w, z + inset, dy), point(-w, end - inset, dy), point(w, end - inset, dy), point(w, z + inset, dy)
+          ] as const
+          const top = rim(r - 0.018, 0.013, 0.034), base = rim(r, 0, -0.011)
+          const tint = C("#c7c0b4").multiplyScalar(0.82 + 0.18 * Math.sin(z * 64.8 + x))
+          B.add("pietraChiara", quad(...top), tint)
+          for (let i = 0; i < 4; i++) {
+            const j = (i + 1) % 4
+            B.add("pietraChiara", quad(base[i], base[j], top[j], top[i]), tint)
+          }
+        }
+        // Slotted iron storm drains set into the inner edge of the outer kerbs.
+        if (y !== h || Math.abs(offset) < 2) continue
+        for (const z of [-18, -5, 6, 20, 31, 43]) {
+          if (z < a || z >= b) continue
+          const centre = x - Math.sign(offset) * (r + 0.22)
+          const bar = (u: number, v: number, w: number, d: number, height: number, color: THREE.Color) => {
+            B.add("ferro", boxAt([centre + u - w / 2, y - 0.01, z + v - d / 2], [centre + u + w / 2, y + height, z + v + d / 2]), color)
+          }
+          bar(0, 0, 0.4, 0.63, 0.016, C("#121312"))
+          for (const side of [-1, 1]) bar(0.183 * side, 0, 0.032, 0.63, 0.026, iron)
+          for (let i = -5; i <= 5; i++) bar(0, i * 0.059, 0.334, 0.023, 0.027, iron)
+          bar(0, 0, 0.018, 0.63, 0.029, copper)
         }
       }
     }

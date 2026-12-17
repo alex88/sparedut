@@ -1,6 +1,7 @@
 /** Local colour, ground contact and weather. Everything here belongs to the current map. */
 import * as THREE from "three"
-import { DUOMO } from "../../shared/maps/glemone.ts"
+import { MONT } from "../../shared/maps/predil.ts"
+import { terrainSurface } from "./streets.ts"
 import { rng } from "./geo.ts"
 import type { SceneryKit } from "./scenery.ts"
 import type { Quality } from "../contracts.ts"
@@ -54,7 +55,9 @@ function footprints({ map, groundAt }: SceneryKit) {
   g.fillStyle = g.shadowColor = "white"
   g.shadowBlur = 7
   for (const { min, max, look, mat } of map.blocks) {
-    if (look === "terreno" || mat === "invisibile" || look === "copertura") continue
+    // The lagoon's huts and tree trunks have invisible collision boxes.
+    const onBank = map.id === "maran" && min[1] === 0
+    if (look === "terreno" || (mat === "invisibile" && !onBank) || look === "copertura") continue
     const base = groundAt((min[0] + max[0]) / 2, (min[2] + max[2]) / 2)
     if (min[1] > base + 0.3 || max[1] < base + 0.18) continue
     g.fillRect((min[0] - minX) * scale, (min[2] - minZ) * scale, (max[0] - min[0]) * scale, (max[2] - min[2]) * scale)
@@ -90,6 +93,7 @@ function surfaces(kit: SceneryKit, relief: { value: number }) {
   const detail = weathering()
   const alpine = kit.map.id === "predil"
   for (const key of ["porfido", "terra", "erba", "intonaco", "pietra", "pietraChiara", "legno", "coppi", "roccia", "sacs", "cassa", "mattoni", "canne", "ruderi", "lamiera"] as const) {
+    if (key === "porfido" && kit.map.id === "glemone") continue
     const mat = kit.MATS[key]
     const ground = key === "porfido" || key === "terra" || key === "erba"
     const plaster = key === "intonaco"
@@ -150,58 +154,7 @@ function surfaces(kit: SceneryKit, relief: { value: number }) {
         )
     }
   }
-  return mapTex
-}
-
-/** A single batch of tapering blades and little flower heads, kept low at the edges of cover. */
-function verge({ map, groundAt, root }: SceneryKit) {
-  const meadow = map.id === "osoppo" || map.id === "trincee" || map.id === "maran"
-  const cold = map.id === "predil"
-  const r = rng(736)
-  const pos: number[] = [],
-    rgb: number[] = []
-  const green = new THREE.Color(cold ? "#977744" : "#54753a")
-  const light = new THREE.Color(cold ? "#fff3c8" : "#c5c458")
-  const tip = new THREE.Color()
-  const tuft = (x: number, z: number) => {
-    if(map.id === "glemone" && x > DUOMO.minX && x < DUOMO.maxX && z > DUOMO.minZ && z < DUOMO.maxZ) return
-    const y = groundAt(x, z)
-    const h = (meadow ? 0.28 : 0.16) * (0.25 + 0.85 * r())
-    const flower = r() < 0.14
-    for (let j = 0; j < 8; j++) {
-      const a = r() * 6.28,
-        u = Math.cos(a),
-        v = Math.sin(a)
-      const dx = x + (r() - 0.5) * 0.14,
-        dz = z + (r() - 0.5) * 0.14
-      const w = 0.014 + 0.014 * r()
-      pos.push(dx - v * w, y - 0.018, dz + u * w, dx + v * w, y - 0.018, dz - u * w, dx + u * h * 0.69, y + h * (0.6 + r()), dz + v * h * 0.69)
-      tip.copy(green).lerp(light, 0.18 + 0.82 * r())
-      if (flower && j < 3) tip.set(j === 1 ? "#ff8c35" : "#ffe67e")
-      rgb.push(green.r * 0.4, green.g * 0.4, green.b * 0.4, green.r, green.g, green.b, tip.r, tip.g, tip.b)
-    }
-  }
-  for (const { min, max, look, mat } of map.blocks) {
-    const hut = map.id === "maran" && mat === "invisibile" && max[0] - min[0] >= 6
-    if (look === "terreno" || look === "copertura" || (mat === "invisibile" && !hut)) continue
-    if (min[1] > groundAt(min[0], min[2]) + 0.25) continue
-    const dx = max[0] - min[0],
-      dz = max[2] - min[2]
-    for (let i = 0; i < (dx + dz) * (meadow ? 1.5 : 0.55); i++) {
-      const side = r() < 0.5,
-        margin = r() * 0.28 + 0.035
-      if (r() < dx / (dx + dz)) tuft(min[0] + dx * r(), side ? min[2] - margin : max[2] + margin)
-      else tuft(side ? min[0] - margin : max[0] + margin, min[2] + dz * r())
-    }
-  }
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
-  geo.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3))
-  geo.computeVertexNormals()
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }))
-  mesh.receiveShadow = true
-  root.add(mesh)
-  return mesh
+  return { mapTex, bounds, detail }
 }
 
 /** A small volume around the eye, wrapped on the GPU. Bright flecks of snow, fireflies over the lagoon, pollen elsewhere. */
@@ -209,7 +162,8 @@ export function atmosphere(kit: SceneryKit) {
   const { map, root, MATS } = kit
   const relief = { value: 0.0036 }
   const contact = surfaces(kit, relief)
-  const plants = map.id === "maran" ? null : verge(kit)
+  const time = { value: 0 }
+  const terrain = terrainSurface(kit, contact, time)
   const r = rng(2026)
   const snow = map.id === "predil",
     marsh = map.id === "maran",
@@ -222,10 +176,10 @@ export function atmosphere(kit: SceneryKit) {
       3
     )
   )
-  const time = { value: 0 }
   const material = new THREE.ShaderMaterial({
     uniforms: {
       time,
+      gallery: { value: new THREE.Vector4(MONT.minX, MONT.minZ, MONT.maxX, MONT.maxZ) },
       fall: { value: snow ? -1.5 : ash ? 0.6 : -0.18 },
       tint: { value: new THREE.Color(snow ? "#ebf9ff" : marsh ? "#ffdf63" : ash ? "#eec092" : "#ffd47d") }
     },
@@ -234,6 +188,7 @@ export function atmosphere(kit: SceneryKit) {
     blending: THREE.AdditiveBlending,
     vertexShader: `
       uniform float time, fall;
+      uniform vec4 gallery;
       varying float opacity;
       void main() {
         vec3 p = position + vec3(time*.39 + sin(position.z+time)*.6, time*fall, cos(time*.73+position.x)*.42);
@@ -241,6 +196,10 @@ export function atmosphere(kit: SceneryKit) {
         gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition+local,1.);
         gl_PointSize = clamp(${marsh ? "68." : "27."}/max(.5,gl_Position.w),1.,12.);
         opacity = (.6 + .4*sin(position.x*73. + time)) * (1.-smoothstep(8.,16.,length(local))) * smoothstep(.6,2.,length(local));
+        if(fall < -1.) {
+          vec3 point = cameraPosition+local;
+          if(point.y < ${MONT.ceiling.toFixed(2)} && all(greaterThan(point.xz,gallery.xy)) && all(lessThan(point.xz,gallery.zw))) opacity = 0.;
+        }
       }`,
     fragmentShader: `
       uniform vec3 tint;
@@ -289,16 +248,18 @@ export function atmosphere(kit: SceneryKit) {
     }
   }
   return {
-    update(t: number) {
+    update(t: number, eye: THREE.Vector3) {
       time.value = t
+      terrain.update(eye)
     },
     setQuality(q: Quality) {
       relief.value = q === "bassa" ? 0 : q === "media" ? 0.0028 : 0.0042
-      if (plants) plants.visible = q !== "bassa"
+      terrain.setQuality(q)
       motes.visible = q !== "bassa" && !matchMedia("(prefers-reduced-motion: reduce)").matches
     },
     dispose() {
-      contact.dispose()
+      terrain.dispose()
+      contact.mapTex.dispose()
     }
   }
 }

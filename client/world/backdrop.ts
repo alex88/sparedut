@@ -4,7 +4,9 @@
  * plain to the south. The other maps use `makeHeightfield` with their own relief.
  */
 import * as THREE from "three"
-import type { Bounds } from "../../shared/map.ts"
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
+import { firCrown } from "./foliage.ts"
+import type { Bounds, MapId } from "../../shared/map.ts"
 import { G_DUOMO, G_LOW, G_MID, GLEMONE } from "../../shared/maps/glemone.ts"
 import { boxAt, Inst, rng } from "./geo.ts"
 
@@ -233,16 +235,16 @@ const castleHill = (x: number, z: number) => {
 
 function height(x: number, z: number): number {
   const near = terrace(z) - 0.4
-  const north = smooth(-290, -620, z)
-  const east = smooth(250, 540, x) * smooth(420, 40, z)
-  const west = smooth(-500, -1000, x) * 0.55
-  const m = Math.max(north, east, west)
-  const spur = 1 - Math.abs(2 * fbm(x / 255, z / 265) - 1)
-  const ridge = 65 + 136 * fbm(x / 230 + 3, z / 260) + 50 * spur + 255 * smooth(-510, -870, z) * spur ** 2
-  const plain = z > 120 ? -Math.min(30, (z - 120) * 0.06) + fbm(x / 200, z / 200) * 3 : near
-  const far = m * ridge + (1 - m) * plain
-  const b = smooth(0, 90, outside(x, z))
-  return near + (far - near) * b + (z < -100 ? castleHill(x, z) : 0)
+  // The saddle behind the Duomo leaves the high skyline open. The wooded
+  // spurs are closer on the east side and fall away into the plain southward.
+  const north = smooth(-168, -337, z) * (0.54 + 0.39 * smooth(20, 180, Math.abs(x)))
+  const east = smooth(142, 318, x) * smooth(234, -62, z)
+  const west = smooth(-151, -309, x) * smooth(225, -99, z) * 0.66
+  const ridge = Math.max(north, east, west)
+  const fold = 1 - Math.abs(2 * fbm(x / 91, z / 127) - 1)
+  const rock = 1 - Math.abs(2 * fbm(x / 31, z / 46) - 1)
+  const peaks = 49 + 51 * fbm(x / 145 + 3, z / 156) + 35 * fold ** 3 + 15 * rock
+  return near + ridge * peaks + castleHill(x, z)
 }
 
 /** A whorl of drooping, ridged boughs catches light along the spine and
@@ -323,82 +325,131 @@ export function treeline(hole: Bounds, height: (x: number, z: number) => number,
   return firStand(trees)
 }
 
-/** Prealps, hills and plain around Gemona. */
-export const makeTerrain = () => makeHeightfield(height, BOUNDS)
+/** A denser, indexed foreground range in front of the photographic peaks. */
+export function makeTerrain() {
+  const geo = new THREE.PlaneGeometry(840, 696, 168, 139).rotateX(-Math.PI / 2).translate(0, 0, -72)
+  const pos = geo.getAttribute("position")
+  const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3)
+  const woods = new THREE.Color("#274634"), field = new THREE.Color("#829255"), cliff = new THREE.Color("#b1afa1")
+  const tint = new THREE.Color()
+  const r = rng(548)
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i)
+    // Keep the entire mesh below the flat terraces and ramp undersides.
+    const y = Math.abs(x) < 70 && Math.abs(z) < 120 ? -6 : height(x, z)
+    pos.setY(i, y)
+    const exposure = fbm(x / 44, z / 58)
+    const stone = smooth(88, 140, y + 23 * (exposure - 0.5))
+    tint.copy(woods).lerp(field, smooth(0.35, 0.93, exposure)).lerp(cliff, stone)
+    tint.multiplyScalar(0.77 + 0.43 * r())
+    colors.setXYZ(i, tint.r, tint.g, tint.b)
+  }
+  geo.setAttribute("color", colors)
+  geo.computeVertexNormals()
+  const slopes = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }))
+  slopes.name = "prealpi"
+  slopes.userData.heightfield = true
+  // Cooler than the town, darker than the distant limestone peaks in the sky.
+  slopes.material.userData.haze = new THREE.Vector3(0.53, 0.57, 0.61)
+  slopes.add(hillsideForest(geo, r, "glemone"))
+  return slopes
+}
 
-/**
- * Relief around the map: a 2.6 km flat-shaded grid, coloured by height
- * (fields low down, woods above 14 m, rock up high or on steep slopes). Cells
- * inside `hole` (the map bounds) stay empty: the playable terrain is there.
- */
-export function makeHeightfield(height: (x: number, z: number) => number, hole: Bounds, seed = 301): THREE.Mesh {
-  const BOUNDS = hole
-  const N = 154,
-    SIZE = 2600,
-    step = SIZE / N
-  const pos: number[] = []
-  const col: number[] = []
-  const r = rng(seed)
-  const c = new THREE.Color()
-  const field = [new THREE.Color("#8e9a4a"), new THREE.Color("#b3a85a"), new THREE.Color("#6f8a3e"), new THREE.Color("#c2a463"), new THREE.Color("#7b8f52")]
-  const forest = new THREE.Color("#214e42")
-  const forest2 = new THREE.Color("#3b6950")
-  const rock = new THREE.Color("#a59d8e")
-  const snow = new THREE.Color("#f6f7ff")
-  const rock2 = new THREE.Color("#c4bcae")
-  const P = (i: number, j: number): [number, number, number] => {
-    const x = -SIZE / 2 + i * step,
-      z = -SIZE / 2 + j * step
-    const y = height(x, z)
-    return [x, y + smooth(65, 230, y) * (hash2(i, j) - 0.5) * 18, z]
+function hillsideForest(geo: THREE.PlaneGeometry, r: () => number, id: MapId) {
+  const pos = geo.getAttribute("position"), tint = new THREE.Color()
+  const ceiling = id === "glemone" ? 88 : id === "predil" ? 132 : 174
+  // Distant firs use three crossed sprays. Scatter in patches, interpolating the
+  // grid's triangular faces so even the trees on steep spurs are rooted.
+  const trees = new Inst()
+  const matrix = new THREE.Matrix4()
+  const pale = new THREE.Color("#9cb379"), dark = new THREE.Color("#51726b")
+  const stride = geo.parameters.widthSegments + 1
+  for (let i = 0; i < pos.count - stride; i++) {
+    if ((i + 1) % stride === 0) continue
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)
+    if (y < 12 || y > ceiling || (id === "glemone" && castleHill(x, z) > 12) || fbm(x / 39, z / 53) + r() * 0.21 > 0.6) continue
+    const dx = r(), dz = r() * (1 - dx)
+    const base = y + dx * (pos.getY(i + 1) - y) + dz * (pos.getY(i + stride) - y)
+    const scale = 0.44 + r() * 0.68
+    matrix.makeRotationY(r() * 6.28).scale(new THREE.Vector3(scale, scale * (0.8 + r() * 0.48), scale))
+    matrix.setPosition(x + dx * (pos.getX(i + 1) - x), base - 0.65, z + dz * (pos.getZ(i + stride) - z))
+    trees.push(matrix, tint.copy(dark).lerp(pale, r() * 0.65))
   }
-  for (let i = 0; i < N; i++)
-    for (let j = 0; j < N; j++) {
-      const a = P(i, j),
-        b = P(i + 1, j),
-        d = P(i, j + 1),
-        e = P(i + 1, j + 1)
-      // cells under the town stay hidden: skip them
-      const cx = (a[0] + e[0]) / 2,
-        cz = (a[2] + e[2]) / 2
-      if (cx > BOUNDS.minX && cx < BOUNDS.maxX && cz > BOUNDS.minZ && cz < BOUNDS.maxZ) continue
-      for (const t of [
-        [a, d, b],
-        [b, d, e]
-      ]) {
-        const y = (t[0][1] + t[1][1] + t[2][1]) / 3
-        const slope = Math.max(Math.abs(t[0][1] - t[1][1]), Math.abs(t[1][1] - t[2][1]), Math.abs(t[0][1] - t[2][1])) / step
-        if (y > 210 || slope > 1.5) c.copy(r() < 0.5 ? rock : rock2).lerp(forest, smooth(260, 120, y) * 0.7)
-        else if (y > 14) c.copy(r() < 0.5 ? forest : forest2)
-        else c.copy(field[Math.floor(hash2(Math.floor(cx / 60), Math.floor(cz / 45)) * field.length)])
-        c.lerp(snow, smooth(268, 366, y) * smooth(2.2, 0.6, slope))
-        c.offsetHSL(0, 0, (r() - 0.5) * 0.04)
-        for (const p of t) {
-          pos.push(...p)
-          col.push(c.r, c.g, c.b)
-        }
-      }
-    }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
-  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3))
-  // smooth normals from the heightfield: soft relief, tiled colours
-  const nor: number[] = []
-  const e = 6
-  for (let i = 0; i < pos.length; i += 3) {
-    const x = pos[i],
-      z = pos[i + 2]
-    const n = new THREE.Vector3(height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e)).normalize()
-    nor.push(n.x, n.y, n.z)
+  const boughs = mergeGeometries([0, 1, 2].map(i =>
+    new THREE.PlaneGeometry(6.7, 11).translate(0, 5.5, 0).rotateY(i * Math.PI / 3)
+  ))
+  const canopy = new THREE.MeshLambertMaterial({ map: firCrown(), side: THREE.DoubleSide, alphaTest: 0.39 })
+  canopy.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("fogColor", "fogColor * 0.51"))
   }
-  g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3))
-  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }))
-  m.name = "prealpi"
-  // a look can tell the relief from the rest, whatever a map renames it
-  m.userData.heightfield = true
-  m.receiveShadow = true
-  m.matrixAutoUpdate = false
-  return m
+  return trees.build(boughs, canopy)
+}
+
+/** Sample more closely near the player. Include the four exact map edges
+ * so the distant surface can meet the playable one without overlapping it. */
+function reliefAxis(min: number, max: number) {
+  const axis = []
+  const n = Math.ceil((max - min) / 5)
+  for (let i = 0; i <= n; i++) axis.push(min + (max - min) * i / n)
+  for (let i = 1; i <= 94; i++) {
+    const t = i / 94
+    const f = t * (0.26 + 0.74 * t)
+    axis.unshift(min + (-1300 - min) * f)
+    axis.push(max + (1300 - max) * f)
+  }
+  return axis
+}
+
+export function makeHeightfield(height: (x: number, z: number) => number, hole: Bounds, id: MapId): THREE.Mesh {
+  const xs = reliefAxis(hole.minX, hole.maxX), zs = reliefAxis(hole.minZ, hole.maxZ)
+  const geo = new THREE.PlaneGeometry(1, 1, xs.length - 1, zs.length - 1)
+  const pos = geo.getAttribute("position")
+  const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3)
+  const indices: number[] = []
+  for (let i = 0; i < pos.count; i++) {
+    const col = i % xs.length, row = Math.floor(i / xs.length)
+    const x = xs[col], z = zs[row], y = height(x, z)
+    const spurs = (fbm(x / 54, z / 45) - 0.5) * 55 + (hash2(col, row) - 0.5) * 12
+    pos.setXYZ(i, x, y + smooth(32, 219, y) * spurs, z)
+    if (col + 1 === xs.length || row + 1 === zs.length) continue
+    if (x >= hole.minX && x < hole.maxX && z >= hole.minZ && z < hole.maxZ) continue
+    const next = i + xs.length
+    indices.push(i, next, i + 1, i + 1, next, next + 1)
+  }
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  const normal = geo.getAttribute("normal")
+  const exposed = id === "trincee", cold = id === "predil"
+  const floor = new THREE.Color(id === "maran" ? "#3d5340" : exposed ? "#887b5a" : "#949350")
+  const forest = new THREE.Color(cold ? "#263e39" : "#274832")
+  const rock = new THREE.Color(exposed ? "#a69f95" : "#948f85")
+  const snow = new THREE.Color("#e5e9f1")
+  const tint = new THREE.Color()
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)
+    const up = normal.getY(i)
+    const patch = fbm(x / 62, z / 87)
+    // Elevations here belong to the compressed scenery, relative to each map.
+    const level = y + (patch - 0.5) * 76
+    const cliff = Math.max(smooth(.83, .51, up), exposed ? smooth(-23, 58, level) : smooth(cold ? 97 : 156, cold ? 187 : 244, level))
+    tint.copy(floor)
+    if (!exposed) tint.lerp(forest, smooth(-4, 27, y + (patch - .5) * 28))
+    tint.lerp(rock, cliff)
+    tint.lerp(snow, smooth(cold ? 136 : 318, cold ? 243 : 426, level) * smooth(.48, .92, up))
+    tint.multiplyScalar(.72 + .51 * patch)
+    colors.setXYZ(i, tint.r, tint.g, tint.b)
+  }
+  geo.setAttribute("color", colors)
+  const slopes = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }))
+  slopes.name = "prealpi"
+  slopes.userData.heightfield = true
+  slopes.material.userData.haze = new THREE.Vector3(.57, .64, .75)
+  // Osoppo and the fair look across open country to far more distant peaks.
+  if (id === "osoppo" || id === "sagre") slopes.material.userData.hazeDensity = .15
+  slopes.receiveShadow = true
+  slopes.matrixAutoUpdate = false
+  if (cold || id === "venzone") slopes.add(hillsideForest(geo, rng(311), id))
+  return slopes
 }
 
 /** The rest of Gemona: simple instanced houses beyond the BOUNDS and the castle. */
@@ -445,12 +496,7 @@ export function makeTown(tex: { facciata: THREE.Texture; coppi: THREE.Texture; p
     return g
   })()
   root.add(roofs.build(roofGeo, new THREE.MeshLambertMaterial({ map: tex.coppi }), true))
-  // The sky already includes the distant ridges. Keep only the castle's foothill.
-  const hill = new THREE.PlaneGeometry(185,170,54,50).rotateX(-Math.PI/2).translate(CASTLE.x,G_DUOMO-.55,CASTLE.z)
-  const pos=hill.getAttribute("position")
-  for(let i=0;i<pos.count;i++) pos.setY(i,pos.getY(i)+castleHill(pos.getX(i),pos.getZ(i)))
-  hill.computeVertexNormals()
-  root.add(new THREE.Mesh(hill,new THREE.MeshLambertMaterial({color:"#626c40"})))
+  root.add(makeTerrain())
   root.add(makeCastle(tex.pietra))
   return root
 }

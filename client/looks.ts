@@ -16,6 +16,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js"
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js"
 import { finishFacade, finishJoinery } from "./world/facades.ts"
+import { scans } from "./world/ground.ts"
 import type { Quality } from "./contracts.ts"
 
 export const LOOKS = {
@@ -203,34 +204,8 @@ function meanOf(image: CanvasImageSource): THREE.Color {
 interface Photo {
   readonly map: THREE.Texture
   readonly normal: THREE.Texture
+  readonly height?: THREE.Texture
   readonly mean: THREE.Color
-}
-
-/**
- * The relief around the map is coloured one triangle at a time: the facets are what makes
- * it read as low-poly. Averaging the colours that meet at each grid point leaves woods,
- * fields and rock shading into each other over the same smooth normals.
- */
-function blendFacets(mesh: THREE.Mesh) {
-  const pos = mesh.geometry.getAttribute("position")
-  const col = mesh.geometry.getAttribute("color")
-  if (!pos || !col || mesh.geometry.index) return
-  const sums = new Map<string, [number, number, number, number]>()
-  const key = (i: number) => `${Math.round(pos.getX(i))},${Math.round(pos.getZ(i))}`
-  for (let i = 0; i < pos.count; i++) {
-    const k = key(i)
-    const s = sums.get(k) ?? [0, 0, 0, 0]
-    s[0] += col.getX(i)
-    s[1] += col.getY(i)
-    s[2] += col.getZ(i)
-    s[3]++
-    sums.set(k, s)
-  }
-  for (let i = 0; i < pos.count; i++) {
-    const s = sums.get(key(i))!
-    col.setXYZ(i, s[0] / s[3], s[1] / s[3], s[2] / s[3])
-  }
-  col.needsUpdate = true
 }
 
 /**
@@ -272,20 +247,22 @@ const MOUNTAIN_FRAGMENT = /* glsl */ `
 /** Distance cools a mountain: its haze leans to the blue of the air instead of the warm horizon. */
 const MOUNTAIN_FOG = /* glsl */ `
   #ifdef USE_FOG
-    float hfFog = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * 0.67 );
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * vec3( 0.75, 1.0, 1.26 ), hfFog );
+    float hfFog = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * hfDensity );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * hfHaze, hfFog );
   #endif
 `
 function mountain(m: THREE.MeshLambertMaterial, meadow: Photo, rock: Photo) {
   // seen from below and from far: more filtering only costs
   meadow.map.anisotropy = rock.map.anisotropy = 2
   m.onBeforeCompile = (shader) => {
+    shader.uniforms.hfDensity = { value: m.userData.hazeDensity ?? 0.67 }
+    shader.uniforms.hfHaze = { value: m.userData.haze ?? new THREE.Vector3(0.75, 1, 1.26) }
     shader.uniforms.hfMeadow = { value: meadow.map }
     shader.uniforms.hfRock = { value: rock.map }
     shader.uniforms.hfMeadowMean = { value: meadow.mean }
     shader.uniforms.hfRockMean = { value: rock.mean }
     shader.vertexShader = "varying vec3 vHfPos;\nvarying vec3 vHfNormal;\n" + shader.vertexShader.replace("#include <begin_vertex>", MOUNTAIN_VERTEX)
-    shader.fragmentShader = "uniform sampler2D hfMeadow;\nuniform sampler2D hfRock;\nuniform vec3 hfMeadowMean;\nuniform vec3 hfRockMean;\nvarying vec3 vHfPos;\nvarying vec3 vHfNormal;\n" + shader.fragmentShader.replace("#include <color_fragment>", MOUNTAIN_FRAGMENT).replace("#include <fog_fragment>", MOUNTAIN_FOG)
+    shader.fragmentShader = "uniform float hfDensity;\nuniform vec3 hfHaze;\nuniform sampler2D hfMeadow;\nuniform sampler2D hfRock;\nuniform vec3 hfMeadowMean;\nuniform vec3 hfRockMean;\nvarying vec3 vHfPos;\nvarying vec3 vHfNormal;\n" + shader.fragmentShader.replace("#include <color_fragment>", MOUNTAIN_FRAGMENT).replace("#include <fog_fragment>", MOUNTAIN_FOG)
   }
   m.customProgramCacheKey = () => "mountain"
   m.needsUpdate = true
@@ -400,7 +377,10 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
       }
       const desktop = renderer.capabilities.maxTextureSize >= 4096 && !matchMedia("(pointer: coarse)").matches
       const colour = name === "calce" && desktop ? "calce4" : name
-      p = Promise.all([load(`${colour}_d`, true), relief ? load(`${name}_n`, false) : null]).then(([map, normal]) => ({ map, normal: normal ?? map, mean: meanOf(map.image as CanvasImageSource) }))
+      const height = name in scans ? load(`${name}_h`, false) : undefined
+      p = Promise.all([load(`${colour}_d`, true), relief ? load(`${name}_n`, false) : null, height]).then(([map, normal, height]) => ({
+        map, normal: normal ?? map, height, mean: meanOf(map.image as CanvasImageSource)
+      }))
       photos.set(name, p)
     }
     return p
@@ -424,12 +404,17 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
     if (!(m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial) || !m.map || !(m.name in PHOTOS)) return
     const drawn = meanOf(m.map.image as CanvasImageSource)
     const file = m.userData.finish ?? (m.name === "pietraChiara" ? "pietraViva" : m.name)
-    void photoOf(file).then((photo) => {
+    const layer = m.userData.overlay
+    void Promise.all([photoOf(file), layer ? photoOf(layer) : null]).then(([photo, overlay]) => {
       const k = (a: number, b: number) => THREE.MathUtils.clamp(a / Math.max(b, 1e-3), 0.3, 3)
       m.color.setRGB(m.color.r * k(drawn.r, photo.mean.r), m.color.g * k(drawn.g, photo.mean.g), m.color.b * k(drawn.b, photo.mean.b))
       m.map = photo.map
       m.bumpMap = null
       m.normalScale.setScalar(m.name === "porfido" ? 0.82 : 0.92)
+      if (m.userData.ground && photo.height && m instanceof THREE.MeshStandardMaterial) {
+        m.displacementMap = photo.height
+        m.userData.layer = overlay
+      }
       m.normalMap = photo.normal
       m.needsUpdate = true
     })
@@ -462,7 +447,6 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
     scene.traverse((o) => {
       if (!o.userData.heightfield || blended.has(o)) return
       blended.add(o)
-      blendFacets(o as THREE.Mesh)
       const m = (o as THREE.Mesh).material
       if (m instanceof THREE.MeshLambertMaterial) void Promise.all([photoOf("montePrato", false), photoOf("monteRoccia", false)]).then(([meadow, rock]) => mountain(m, meadow, rock))
     })
