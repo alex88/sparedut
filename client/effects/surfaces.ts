@@ -37,6 +37,7 @@ const names: Record<string, Surface> = {
 // One small run of faces in a merged mesh, or one complete instance. Keep the
 // world's buffers in place, without a second copy of the town's triangles.
 interface Patch {
+  missing?: () => boolean
   geometry: THREE.BufferGeometry
   start: number
   end: number
@@ -97,7 +98,9 @@ export function surfaceIndex(root: THREE.Object3D, tiles: readonly GroundTile[],
       for (let i = 0; i < mesh.count; i++) {
         const transform = new THREE.Matrix4()
         mesh.getMatrixAt(i, transform)
-        put(meshPatch(mesh, surface, transform.premultiply(mesh.matrixWorld)))
+        const patch = meshPatch(mesh, surface, transform.premultiply(mesh.matrixWorld))
+        if (mesh.userData.leaves || surface === "glass") patch.missing = () => mesh.userData.removed?.has(i)
+        put(patch)
       }
     } else {
       const matrix = mesh.matrixWorld.equals(new THREE.Matrix4()) ? undefined : mesh.matrixWorld.clone()
@@ -130,7 +133,7 @@ export function surfaceIndex(root: THREE.Object3D, tiles: readonly GroundTile[],
     const patches = new Set<Patch>()
     cells(box, (id) => {
       const bucket = grid.get(id)
-      if (bucket) for (const p of bucket) if (p.bounds.intersectsBox(box)) patches.add(p)
+      if (bucket) for (const p of bucket) if (!p.missing?.() && p.bounds.intersectsBox(box)) patches.add(p)
     })
     for (const group of moving) {
       if (!group.visible || group.userData.broken) continue

@@ -717,6 +717,7 @@ export class Game {
         return
       case "boom": {
         const down = this.physics.raycast({ x: e.p[0], y: e.p[1] + 0.3, z: e.p[2] }, { x: 0, y: -1, z: 0 }, 4)
+        this.world.blast(e.p, e.k === "gjaline" ? 4 : 6, this.physics.raycast)
         fx.explosion(e.p, e.k, down ? e.p[1] + 0.3 - down.dist : null, down?.normal)
         const hen = e.k === "gjaline"
         audio.play(hen ? "boom_gjaline" : "boom", { at: e.p })
@@ -752,7 +753,7 @@ export class Game {
         const weapon = this.snap?.players.find((p) => p.id === e.s)?.w
         if (broken || weapon === "mescul" || weapon === "motosee" || weapon === "panel") fx.splinters(at, broken, door.min[1])
         audio.play(broken ? "door_break" : "door_hit", { at })
-        if (broken) this.hud.announce(t().game.doorBroken(this.names.get(e.s) ?? "?"), t().game.doorSub)
+        if (broken && !door.furniture) this.hud.announce(t().game.doorBroken(this.names.get(e.s) ?? "?"), t().game.doorSub)
         return
       }
       case "panel": {
@@ -2121,6 +2122,7 @@ export class Game {
         return { pos: carrier ? [carrier.x, carrier.y + 2.1, carrier.z] : bases[team], state: "carried" }
       }
       world.update(paused ? 0 : dt, t, {
+        trace: this.physics.raycast,
         weatherTime: s.tick * DT,
         pickups: pickupsOf(s.pickups),
         // The markers of the objective in force only: the mode's in a room, the current step's in a training.

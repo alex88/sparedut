@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import type { Building } from "../../shared/map.ts"
 import { bay, roomPlan, storey, type Interior } from "../../shared/interior.ts"
-import { boxAt, cylBetween, quad, rng, type Batch, type V } from "./geo.ts"
+import { Inst, boxAt, cylBetween, quad, rng, type Batch, type V } from "./geo.ts"
 import type { K } from "./scenery.ts"
 
 const oak = "#986540",
@@ -12,13 +12,14 @@ const oak = "#986540",
 const accents = { weaver: "#9c3336", kitchen: "#4c6c56", study: "#345975", inn: "#794233" }
 
 /** Inset street bay and two storeys, batched with the surrounding architecture. */
-export function furnish(B: Batch<K>, b: Building, room: Interior) {
-  const { at, bounds, blocks, shell, furniture, half, height } = roomPlan(b)
+export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Group) {
+  let batch = B
+  const { at, bounds, blocks, shell, furniture, half, height, props } = roomPlan(b)
   const accent = accents[room.use],
     plaster = room.use === "weaver" ? "#d39b84" : room.use === "kitchen" ? "#e6d9c9" : "#ddbd86"
   const random = rng(9812)
   function put(k: K, c: string, g: THREE.BufferGeometry) {
-    B.add(k, g, new THREE.Color(c))
+    batch.add(k, g, new THREE.Color(c))
   }
   function box(k: K, c: string, start: V, end: V) {
     const { min, max } = bounds(start, end)
@@ -84,16 +85,25 @@ export function furnish(B: Batch<K>, b: Building, room: Interior) {
   rail([8.46, 0.92, -3.85], [8.46, storey + 0.92, 3.55], 0.052, walnut, "legno")
   for (const z of [-3.85, -0.15, 3.55]) rail([8.46, 0.92 + ((z + 3.85) * storey) / 7.4, z], [8.6, 0.92 + ((z + 3.85) * storey) / 7.4, z], 0.024)
   // Closed panes on each side of the open doors, deep sills and plank shutters.
+  const glass = new Inst(),
+    shutters = new Inst(),
+    leaves: number[] = []
+  const forward = new THREE.Vector3(...at(0, 0, 0)).sub(new THREE.Vector3(...at(1, 0, 0))).normalize()
+  const swing = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), forward)
+  function leaf(u: number, x: number, h: number, w: number, height: number, d: number) {
+    shutters.push(new THREE.Matrix4().compose(new THREE.Vector3(...at(x, h, u)), swing, new THREE.Vector3(w, height, d)), new THREE.Color(accent))
+  }
   function sash(y: number, z: number) {
     box("pietraChiara", stone, [-0.12, y - 0.1, z - 0.84], [0.06, y + 1.79, z + 0.84])
     box("pietraChiara", "#ebd9c1", [-0.3, y - 0.17, z - 0.95], [0.02, y, z + 0.95])
     for (const side of [-1, 1]) {
       const u = z + side * 1.14
-      board([-0.18, y, u - 0.32], [-0.07, y + 1.66, u + 0.32], accent)
-      for (let i = 0; i < 8; i++) board([-0.212, y + i * 0.202 + 0.04, u - 0.31], [-0.18, y + i * 0.202 + 0.13, u + 0.31], accent)
+      leaves.push(shutters.mats.length)
+      leaf(u, -0.125, y + 0.83, 0.64, 1.66, 0.11)
+      for (let i = 0; i < 8; i++) leaf(u, -0.196, y + i * 0.202 + 0.085, 0.62, 0.09, 0.032)
     }
     for (const d of [-0.135, 0.51]) {
-      box("vetro", "#aad4e6", [d - 0.01, y, z - 0.7], [d + 0.01, y + 1.63, z + 0.7])
+      glass.push(new THREE.Matrix4().compose(new THREE.Vector3(...at(d, y + 0.815, z)), swing, new THREE.Vector3(1.4, 1.63, 0.02)))
       for (const u of [-0.7, 0, 0.7]) board([d - 0.05, y, z + u - 0.036], [d + 0.05, y + 1.69, z + u + 0.036], walnut)
       for (const h of [0, 0.83, 1.66]) board([d - 0.04, y + h, z - 0.72], [d + 0.04, y + h + 0.056, z + 0.72], oak)
     }
@@ -134,18 +144,24 @@ export function furnish(B: Batch<K>, b: Building, room: Interior) {
     }
     box("pietraChiara", stone, [-0.26, y + 2.87, -1.6], [0.51, y + 3.12, 1.6])
     // A trestle table and bench, with a woven runner and a copper pendant.
+    const index = y ? 3 : 0
+    batch = B.prop(props[index].name)
     for (const d of [1.52, 3.46]) {
-      for (const z of [2.67, 3.57, 4.27]) board([d - 0.071, y + 0.02, z - 0.071], [d + 0.071, y + (z > 4 ? 0.42 : 0.78), z + 0.071], walnut)
+      for (const z of [2.67, 3.57]) board([d - 0.071, y + 0.02, z - 0.071], [d + 0.071, y + 0.78, z + 0.071], walnut)
       board([d - 0.085, y + 0.19, 2.6], [d + 0.085, y + 0.3, 3.64], walnut)
     }
     board([1.44, y + 0.03, 2.7], [3.54, y + 0.75, 3.54], walnut)
     board([1.3, y + 0.744, 2.52], [3.68, y + 0.84, 3.72])
-    board([1.36, y + 0.4, 4.04], [3.62, y + 0.48, 4.52])
     cloth([2.11, y + 0.842, 2.49], [2.87, y + 0.85, 3.75])
     for (const d of [2.18, 2.24, 2.74, 2.8]) cloth([d, y + 0.85, 2.49], [d + 0.024, y + 0.855, 3.75], accent)
+    batch = B.prop(props[index + 1].name)
+    for (const d of [1.52, 3.46]) board([d - 0.071, y + 0.02, 4.14], [d + 0.071, y + 0.42, 4.4], walnut)
+    board([1.36, y + 0.4, 4.04], [3.62, y + 0.48, 4.52])
+    batch = B
     rail([2.49, y + 2.25, 3.12], [2.49, y + 3.25, 3.12], 0.018)
     put("ferro", "#ba7339", cylBetween(at(2.49, y + 2.18, 3.12), at(2.49, y + 2.42, 3.12), 0.34, 0.08, 16))
     B.add("luce", new THREE.SphereGeometry(0.112, 10, 8).translate(...at(2.49, y + 2.15, 3.12)), new THREE.Color(3, 1.75, 0.72))
+    batch = B.prop(props[index + 2].name)
     // Wall cupboard. The osteria stores green bottles, the study bound
     // volumes, the kitchen terracotta and the weaver dyed spools of wool.
     for (const d of [1.72, 3, 4.28]) board([d - 0.04, y, d === 3 ? -5.93 : -5.94], [d + 0.04, y + 2.18, -5.5], walnut)
@@ -175,6 +191,7 @@ export function furnish(B: Batch<K>, b: Building, room: Interior) {
         }
       }
     }
+    batch = B
     // Friulian blue and gold wall hanging with an embroidered spread eagle.
     cloth([2, y + 1.03, 5.86], [4.14, y + 2.76, 5.91], "#224676")
     rail([1.87, y + 2.78, 5.86], [4.27, y + 2.78, 5.86], 0.042, oak, "legno")
@@ -187,4 +204,12 @@ export function furnish(B: Batch<K>, b: Building, room: Interior) {
         cloth([d - 0.053, y + 1.82 + i * 0.028, 5.815], [d + 0.053, y + 2.04 + i * 0.096, 5.86], gold)
       }
   }
+  const panes = glass.build(
+    new THREE.BoxGeometry(),
+    new THREE.MeshStandardMaterial({ name: "vetro", color: "#638c9c", roughness: 0.14, metalness: 0.6 })
+  )
+  const slats = shutters.build(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial({ name: "legno" }), true)
+  slats.userData.leaves = leaves
+  slats.userData.parts = 9
+  root.add(panes, slats)
 }

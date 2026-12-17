@@ -13,6 +13,7 @@ import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/
 import type { WorldFrame, WorldScene, Quality } from "./contracts.ts"
 import { makeSky, makeTown, nearGround, SKIES } from "./world/backdrop.ts"
 import { isGround } from "./world/ground.ts"
+import { destruction } from "./effects/destruction.ts"
 import { createScars } from "./effects/scars.ts"
 import { registerSun } from "./world/daylight.ts"
 import { visibility } from "./world/visibility.ts"
@@ -915,6 +916,8 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   // Dynamic parts.
   const dyn = createDynamic(root, envMap, map)
   const scars = createScars(root, air.tiles, dyn.barriers)
+  const damage = destruction(root, groundAt, () => { renderer.shadowMap.needsUpdate = true })
+  let received = false
   const cull = visibility(root, map)
   let detailQuality: Quality = "media"
   const closed = map.doors.map(() => true)
@@ -974,6 +977,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     lamp.visible = q !== "bassa"
     choirLight.visible = altarLight.visible = naveLight.visible = q !== "bassa"
     scars.quality(q)
+    damage.quality(q)
     air.setQuality(q)
     live.setQuality?.(q)
     if (changed) root.traverse((o) => {
@@ -984,10 +988,21 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
 
   return {
     setQuality,
-    impact: scars.impact,
+    blast: damage.blast,
+    impact(from, at, weapon) {
+      const broken = damage.shot(from, at)
+      if (broken) return broken
+      const hit = scars.impact(from, at, weapon)
+      if (hit && ["plaster", "brick", "stone"].includes(hit.surface) && hit.scale >= 1)
+        damage.rubble(hit.point, hit.normal, hit.scale > 1 ? 5 : 2)
+      return hit
+    },
     underfoot: scars.underfoot,
     resetDamage() {
       scars.clear()
+      damage.reset()
+      closed.fill(true)
+      received = false
       dyn.resetDoors()
     },
     light: { sun, hemisphere: hemi, direction: sunDir, environment: envMap, indirect: indirect.sample },
@@ -1021,9 +1036,12 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
       for (let i = 0; i < closed.length; i++) {
         const standing = (frame.doors[i] ?? 1) > 0
         if (closed[i] === standing) continue
+        if (!standing && received && map.doors[i].furniture) damage.furniture(map.doors[i])
         closed[i] = standing
         renderer.shadowMap.needsUpdate = true
       }
+      if (frame.doors.length) received = true
+      damage.update(dt, frame.trace)
       scars.update()
     },
     turretMuzzle: dyn.turretMuzzle,

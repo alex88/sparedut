@@ -97,6 +97,8 @@ export interface TurretSpot {
 
 /** A breakable door: it collides while it has health, then it's gone. */
 export interface DoorDef {
+  /** Furniture uses the same authoritative damage and collision state. */
+  readonly furniture?: "table" | "bench" | "cupboard"
   readonly name: string
   readonly min: V3
   readonly max: V3
@@ -176,7 +178,10 @@ export interface MapDef {
 
 /** Breaks a building (porticoes included) down into the blocks that collide. */
 export function buildingBlocks(b: Building): Block[] {
-  if (b.room) return roomPlan(b).blocks
+  if (b.room) {
+    const plan = roomPlan(b)
+    return plan.blocks.slice(0, plan.furniture)
+  }
   const out: Block[] = []
   const [x0, y0, z0] = b.min
   const [x1, y1, z1] = b.max
@@ -236,6 +241,7 @@ export function defineMap(input: MapInput): MapDef {
   return {
     ...rest,
     blocks: [...blocks, ...edge, ...input.buildings.flatMap(buildingBlocks)],
+    doors: [...input.doors, ...rooms.flatMap(r => r.props)],
     wedges: [...input.wedges, ...rooms.map(r => r.stair)],
     navPoints: [...input.navPoints, ...rooms.flatMap(r => r.path)]
   }
