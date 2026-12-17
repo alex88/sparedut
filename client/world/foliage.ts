@@ -34,6 +34,7 @@ export function sprays() {
     ctx.restore()
   }
   foliage = new THREE.CanvasTexture(canvas)
+  foliage.userData.wind = "leaves"
   foliage.colorSpace = THREE.SRGBColorSpace
   return foliage
 }

@@ -1,5 +1,9 @@
 /** Local colour, ground contact and weather. Everything here belongs to the current map. */
 import * as THREE from "three"
+import { animatePlants, WIND } from "./wind.ts"
+import { chimneySmoke, flock } from "./airborne.ts"
+import { reflection, reflectionShader } from "./reflection.ts"
+import { WATER } from "../../shared/maps/maran.ts"
 import { MONT } from "../../shared/maps/predil.ts"
 import { terrainSurface } from "./streets.ts"
 import { rng } from "./geo.ts"
@@ -163,6 +167,13 @@ export function atmosphere(kit: SceneryKit) {
   const relief = { value: 0.0036 }
   const contact = surfaces(kit, relief)
   const time = { value: 0 }
+  const viewTime = { value: 0 }
+  const flow = new THREE.Vector2(...WIND[map.id])
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)")
+  const birds = flock(map, time)
+  const mirror = map.id === "maran" ? reflection(WATER) : map.id === "predil" ? reflection(-11.5) : null
+  let smoke: THREE.InstancedMesh | undefined
+  let detailed = true
   const terrain = terrainSurface(kit, contact, time)
   const r = rng(2026)
   const snow = map.id === "predil",
@@ -179,6 +190,7 @@ export function atmosphere(kit: SceneryKit) {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       time,
+      flow: { value: flow },
       gallery: { value: new THREE.Vector4(MONT.minX, MONT.minZ, MONT.maxX, MONT.maxZ) },
       fall: { value: snow ? -1.5 : ash ? 0.6 : -0.18 },
       tint: { value: new THREE.Color(snow ? "#ebf9ff" : marsh ? "#ffdf63" : ash ? "#eec092" : "#ffd47d") }
@@ -188,10 +200,12 @@ export function atmosphere(kit: SceneryKit) {
     blending: THREE.AdditiveBlending,
     vertexShader: `
       uniform float time, fall;
+      uniform vec2 flow;
       uniform vec4 gallery;
       varying float opacity;
       void main() {
-        vec3 p = position + vec3(time*.39 + sin(position.z+time)*.6, time*fall, cos(time*.73+position.x)*.42);
+        vec3 p = position + vec3(sin(position.z+time)*.6, time*fall, cos(time*.73+position.x)*.42);
+        p.xz += flow*time*.33;
         vec3 local = mod(p - cameraPosition, 32.) - 16.;
         gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition+local,1.);
         gl_PointSize = clamp(${marsh ? "68." : "27."}/max(.5,gl_Position.w),1.,12.);
@@ -214,7 +228,7 @@ export function atmosphere(kit: SceneryKit) {
   motes.frustumCulled = false
   root.add(motes)
   // Two travelling ripples catch the sky on the lagoon, lake and fountains.
-  MATS.acqua.customProgramCacheKey = () => marsh ? "lagoon" : "ripples"
+  MATS.acqua.customProgramCacheKey = () => marsh ? "lagoon" : mirror ? "lake" : "ripples"
   MATS.acqua.onBeforeCompile = (sh) => {
     sh.uniforms.uT = time
     sh.vertexShader =
@@ -229,6 +243,12 @@ export function atmosphere(kit: SceneryKit) {
       vec2 ripple = vec2(sin(w.x*5.7 + sin(w.y*4.) + uT*1.7), cos(w.y*9. - w.x*2.7 + uT*2.));
       normal = normalize(normal + mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*.046);`
       )
+    if (mirror) {
+      Object.assign(sh.uniforms, mirror.uniforms)
+      sh.fragmentShader =
+        "uniform bool uMirror; uniform sampler2D uReflected; uniform mat4 uProjection;\n" +
+        sh.fragmentShader.replace("#include <opaque_fragment>", reflectionShader)
+    }
     if (marsh) {
       // The visible disc and the reflected path share the same direction.
       // Break up that path with shorter capillary waves close to the eye.
@@ -249,16 +269,36 @@ export function atmosphere(kit: SceneryKit) {
   }
   return {
     tiles: terrain.tiles,
+    install(sky: THREE.ShaderMaterial) {
+      sky.uniforms.uFlow.value = flow
+      sky.uniforms.uTime = time
+      animatePlants(root, flow, time)
+      root.add(birds.birds)
+      const lit = (kit.flues ?? []).filter((_, i) => i % (snow ? 3 : map.id === "sagre" ? 11 : 6) === 0)
+      if (lit.length) {
+        smoke = chimneySmoke(lit, flow, time)
+        root.add(smoke)
+      }
+      mirror?.install(root, MATS.acqua, viewTime)
+    },
     update(t: number, eye: THREE.Vector3) {
-      time.value = t
+      // Reflections still follow the camera when decorative motion is disabled.
+      viewTime.value = t
+      time.value = reduced.matches ? 0 : t
+      const moving = detailed && !reduced.matches
+      motes.visible = birds.birds.visible = moving
+      if (smoke) smoke.visible = moving
+      if (moving) birds.update(t)
       terrain.update(eye)
     },
     setQuality(q: Quality) {
       relief.value = q === "bassa" ? 0 : q === "media" ? 0.0028 : 0.0042
       terrain.setQuality(q)
-      motes.visible = q !== "bassa" && !matchMedia("(prefers-reduced-motion: reduce)").matches
+      detailed = q !== "bassa"
+      mirror?.setQuality(q)
     },
     dispose() {
+      mirror?.dispose()
       terrain.dispose()
       contact.mapTex.dispose()
     }

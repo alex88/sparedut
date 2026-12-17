@@ -352,6 +352,7 @@ function backdrop(kit: SceneryKit): THREE.Object3D[] {
     if (height(x, z) > 6) continue
     spots.push([x, z])
   }
+  crown.userData.wind = "crown"
   const crowns = new THREE.InstancedMesh(crownGeo, crown, spots.length)
   const trunks = new THREE.InstancedMesh(trunkGeo, trunk, spots.length)
   const m = new THREE.Matrix4()

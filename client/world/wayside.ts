@@ -208,13 +208,15 @@ export function wayside({ root, map, groundAt }: SceneryKit, tiles: GroundTile[]
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
   const plants = grass.build(rosette("grass"), mat, true)
   const blooms = flowers.build(rosette("flower", lagoon || map.id === "osoppo"), mat, true)
-  const fallen = leaves.build(rosette("litter"), mat)
+  const fallen = leaves.build(rosette("litter"), mat.clone())
+  mat.userData.wind = "grass"
   const gravel = chips.build(new THREE.IcosahedronGeometry(1), new THREE.MeshLambertMaterial({}))
   const fine = new THREE.Group()
   fine.add(plants, gravel)
   if (beds.mats.length) {
-    const blades = mergeGeometries([0, Math.PI / 2].map((angle) => new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0).rotateY(angle)))
+    const blades = mergeGeometries([0, Math.PI / 2].map((angle) => new THREE.PlaneGeometry(1, 1, 1, 2).translate(0, 0.5, 0).rotateY(angle)))
     const turf = new THREE.MeshLambertMaterial({ map: tussock(), alphaTest: 0.32, side: THREE.DoubleSide })
+    turf.userData.wind = "grass"
     fine.add(beds.build(blades, turf))
   }
   root.add(fine, blooms, fallen)

@@ -5,6 +5,7 @@ import { buildingBlocks, type Block, type Building } from "../../../shared/map.t
 import { SAGRE } from "../../../shared/maps/sagre.ts"
 import { COMUNE, DUOMO, LINDENS } from "../../../shared/maps/glemone.ts"
 import { archPanel, archRing, boxAt, cylBetween, faceMatrix, orient, quad, rng, tri, type Batch, type V } from "../geo.ts"
+import { cloudField } from "../backdrop.ts"
 import { sprays } from "../foliage.ts"
 import { joinery, streetBays } from "../facades.ts"
 import type { K } from "../scenery.ts"
@@ -32,11 +33,21 @@ export function foothills(sky: THREE.ShaderMaterial) {
   sky.fragmentShader = `
  varying vec3 vDir;
  uniform sampler2D uPeaks;
+ uniform float uTime;
+ ${cloudField}
  void main(){
   vec3 d=normalize(vDir);
   vec2 uv=vec2(0.5+atan(d.x,-d.z)/3.14159265,0.562+asin(d.y)*.45+.13*max(d.z,0.));
   vec3 landscape=texture2D(uPeaks,uv).rgb;
   landscape=mix(landscape,vec3(.143,.288,.50),smoothstep(.88,1.055,uv.y));
+  // Keep the mountain panorama fixed beneath a shearing layer of high cloud.
+  if (d.y > .26) {
+    vec2 drift=uTime*uFlow*.011;
+    vec2 q=d.xz/(d.y+.14)*vec2(2.6,4.2);
+    float mass=billows(q-drift)+.13*(noise(q*4.-drift*2.)-.5);
+    float alpha=smoothstep(.48,.72,mass)*smoothstep(.26,.55,d.y);
+    landscape=mix(landscape,mix(vec3(.94,.92,.9),vec3(.46,.51,.59),mass),.44*alpha);
+  }
   float haze=.28*(1.-smoothstep(-.05,.51,d.y))+.09*max(d.z,0.);
   float glare=pow(max(0.,dot(d,normalize(vec3(-.75,.61,.41)))),12.);
   gl_FragColor=vec4(mix(landscape,vec3(.75,.805,.89),haze)+vec3(1.,.84,.64)*glare*.37,1.);
@@ -85,7 +96,7 @@ type Masonry = Batch<K>
 const lime = C("#decdb5"),
   iron = C("#494741"),
   copper = C("#6f5446")
-function roof(B: Masonry, b: Building, random: () => number) {
+function roof(B: Masonry, b: Building, random: () => number, flues?: V[]) {
   const [x0, , z0] = b.min,
     [x1, y, z1] = b.max
   const w = x1 - x0,
@@ -127,6 +138,7 @@ function roof(B: Masonry, b: Building, random: () => number) {
     for (const a of [-0.24, 0.24])
       for (const c of [-0.24, 0.24]) B.add("pietra", boxAt([x + a - 0.08, top, z + c - 0.08], [x + a + 0.08, top + 0.51, z + c + 0.08]), lime)
     slab(0.48, 0.47, "coppi")
+    flues?.push([x, top + .58, z])
   }
 }
 
@@ -168,14 +180,14 @@ export function councilFront() {
 
 /** Town elevations share the same bay coordinates and fittings. The street
  * frontage and roofline follow the buildings in the selected map. */
-export function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[], district: "glemone" | "sagre" | "venzone" | "predil" = "glemone") {
+export function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[], district: "glemone" | "sagre" | "venzone" | "predil" = "glemone", flues?: V[]) {
   const fittings = joinery(root, plate("prealpi"), sprays())
   const shop = new Elevation(),
     house = new Elevation(),
     random = rng({ glemone: 521, venzone: 891, sagre: 625, predil: 777 }[district])
   const palette = ["#ffffff", "#eed3bb", "#e4dfd5", "#ecd6c9", "#dbd3bc", "#e4e6df"].map(C)
   for (const building of buildings) {
-    roof(B, building, random)
+    roof(B, building, random, flues)
     for (const solid of buildingBlocks(building)) {
       if (solid.look !== "muro") continue
       const [x0, y0, z0] = solid.min,
@@ -612,8 +624,8 @@ function paving(B: Masonry) {
   }
 }
 
-export function buildGlemone(B: Masonry, root: THREE.Group, buildings: readonly Building[]) {
-  houses(B, root, buildings)
+export function buildGlemone(B: Masonry, root: THREE.Group, buildings: readonly Building[], flues?: V[]) {
+  houses(B, root, buildings, "glemone", flues)
   cathedral(B, root)
   trees(B, root)
   paving(B)
