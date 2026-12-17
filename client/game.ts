@@ -681,6 +681,13 @@ export class Game {
       }
       case "hit": {
         const at = this.posOf(e.v)
+        const victim = this.avatars.get(e.v)?.avatar
+        if (victim && at && !e.kill && e.v !== me) {
+          const from = e.a ? this.posOf(e.a) : null
+          const yaw = victim.object.rotation.y
+          const side = from ? (from[0] - at[0]) * Math.cos(yaw) - (from[2] - at[2]) * Math.sin(yaw) : 0
+          victim.hit(e.d, side, e.h)
+        }
         if (at) fx.hitPuff([at[0], at[1] + (e.h ? 0.6 : 0.1), at[2]], e.h)
         if (e.a === me && e.v !== me) {
           this.hud.hitmarker(e.kill ? "kill" : e.h ? "head" : "hit")

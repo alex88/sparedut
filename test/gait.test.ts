@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import * as THREE from "three"
 import { locomotion, SHANK, THIGH } from "../client/models/gait.ts"
+import { stance } from "../client/models/stance.ts"
 import { partsOf } from "../client/models/people.ts"
 import type { AvatarPose } from "../client/contracts.ts"
 import { MOVE } from "../shared/movement.ts"
@@ -121,4 +122,22 @@ test("both outfits keep the boot around the ankle and its sole on the ground", (
       expect(bootBox.min.y).toBeCloseTo(0, 4)
     }
   }
+})
+
+test("turning in place lifts a boot and the wounded strafe keeps both soles above ground", () => {
+  const { step, hips, sole } = rig()
+  const motion = stance()
+  let pivot = 0, limp = 0
+  for (let frame = 0; frame < 180; frame++) {
+    const vx = frame < 35 ? 0 : frame < 112 ? 5 : -5
+    const pose = { ...idle, yaw: frame < 4 ? 0 : 1.15, vx, vz: frame < 120 ? 0 : 3 }
+    if (frame === 49) motion.hit(55, -1, false)
+    const facing = motion.step(1 / 60, pose, pose.weapon, frame === 0, false)
+    step(1 / 60, pose, facing.yaw, frame === 0, facing)
+    if (frame < 35) pivot = Math.max(pivot, sole(0), sole(1))
+    if (frame > 49 && frame < 95) limp = Math.max(limp, Math.abs(hips.position.x))
+    expect(Math.min(sole(0), sole(1))).toBeGreaterThan(-.002)
+  }
+  expect(pivot).toBeGreaterThan(.035)
+  expect(limp).toBeGreaterThan(.041)
 })

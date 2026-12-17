@@ -3,6 +3,7 @@
  * recovery. Solve from those ankle targets back to the two hip sockets. */
 import * as THREE from "three"
 import type { AvatarPose } from "../contracts.ts"
+import type { Stance } from "./stance.ts"
 import { damp } from "./kit.ts"
 
 export const THIGH = 0.44
@@ -54,7 +55,10 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
     ankle.rotateX(pitch)
   }
 
-  return function step(dt: number, p: AvatarPose, yaw: number, reset: boolean) {
+  return function step(dt: number, p: AvatarPose, yaw: number, reset: boolean, stance?: Stance) {
+    const injury = stance?.wound ?? 0, injuredSide = stance?.leg ?? 1
+    const retreat = stance?.back ?? 0
+    const turning = stance?.turn ?? 0
     const speed = Math.hypot(p.vx, p.vz)
     const sy = Math.sin(yaw), cy = Math.cos(yaw)
     const blend = reset ? 1 : 1 - Math.exp(-14 * dt)
@@ -100,17 +104,21 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
     const stride = Math.max(1.21, speed / Math.max(hz, 0.01))
     const range = (0.338 + 0.041 * run - 0.098 * crouch) * (1 - 0.43 * Math.abs(side))
     const contact = Math.min(0.59, 2 * range / stride)
-    if (p.grounded) phase = (phase + dt * hz) % 1
+    // Spend less of the cycle on the affected leg. In a standing pivot
+    // alternate the supporting foot instead of sliding both boots at once.
+    const unload = injury * injuredSide * Math.cos(TAU * phase)
+    if (p.grounded) phase = (phase + dt * (hz * (1 - .22 * unload + .07 * retreat) + 1.65 * Math.abs(turning))) % 1
     const moving = weight * (1 - flight)
     const beat = Math.sin(TAU * phase) * moving
     const support = Math.cos(TAU * phase) * moving
-    const sway = -support * (0.036 - 0.021 * run)
+    const sway = -support * (0.036 - 0.021 * run) - injury * injuredSide * .037
     const twist = beat * forward * (0.092 + run * 0.067)
     const roll = -support * 0.042
-    pelvis.rotation.set(0, twist, roll, "YXZ")
+    pelvis.rotation.set(0, twist + .14 * turning + .078 * side * moving, roll + .073 * unload, "YXZ")
     const bob = Math.cos(2 * TAU * phase) * (0.022 - 0.052 * run)
     let height = 0.909 - 0.345 * crouch + moving * (bob - 0.044 - 0.034 * run) - flight * 0.038 - compress * 0.145
-    const sit = 0.103 * crouch + 0.067 * compress
+    height -= .084 * Math.max(0, -unload) + .032 * Math.abs(turning)
+    const sit = 0.103 * crouch + 0.067 * compress + .058 * retreat
 
     for (let i = 0; i < legs.length; i++) {
       const socket = legs[i].thighP.position
@@ -119,7 +127,7 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
       const t = (phase + 0.5 * i + contact / 2) % 1
       const liftOff = t > contact
       const swing = clamp((t - contact) / (1 - contact), 0, 1)
-      const stance = Math.min(1, t / contact)
+      const plantedPhase = Math.min(1, t / contact)
       const half = stride * contact / 2
       const carry = Math.sin(Math.PI * swing)
       // Late extension lets the shin fold behind the thigh on the way up.
@@ -129,22 +137,32 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
       const push = 0.39 + 0.2 * run
       let pitch = liftOff
         ? -push + (push + 0.19) * smoothstep(swing, 0.25, 0.86) - carry * (1 - swing) * (0.37 + 0.45 * run)
-        : 0.19 * (1 - smoothstep(stance, 0, 0.31)) - push * smoothstep(stance, 0.53, 1)
+        : 0.19 * (1 - smoothstep(plantedPhase, 0, 0.31)) - push * smoothstep(plantedPhase, 0.53, 1)
       pitch *= weight * forward * (1 - 0.74 * crouch)
       let lift = carry * carry * (0.094 + 0.159 * run - 0.045 * crouch) * (1.39 - 0.78 * swing) * weight
       let z = -s * 0.08 * (1 - weight) - sweep * forward * weight + s * 0.11 * side * weight
+      const pivotStep = Math.max(0, -s * Math.cos(TAU * phase)) * Math.abs(turning)
+      if (stance) {
+        const shuffle = Math.abs(stance.side)
+        lift *= (1 - .37 * shuffle) * (1 - .26 * retreat)
+        lift *= s === injuredSide ? 1 - .56 * injury : 1 + .21 * injury
+        lift += .103 * pivotStep
+        z += .094 * s * turning * (1 - 2 * pivotStep) - .073 * shuffle * carry * s
+        pitch *= 1 - .62 * shuffle - .4 * injury
+      }
       const leading = i === lead
       z = lerp(z, leading ? -0.205 - 0.069 * ascent : 0.194 + 0.119 * tuck, flight)
       lift = lerp(lift, (leading ? 0.315 : 0.196) * tuck + 0.039 * (1 - falling), flight)
       pitch = lerp(pitch, leading ? 0.09 - tuck * 0.34 : -0.09 - tuck * 0.7, flight)
       let x = s * (0.132 + 0.071 * crouch + 0.064 * Math.abs(side)) + side * sweep * moving * 0.73
       foot.yaw = -s * (0.094 + crouch * 0.28) - side * moving * 0.26
+      foot.yaw += turning * (.55 * pivotStep - .17) + .085 * s * retreat
       // Hold the foot in world space through turns and changes in speed.
       // Release a stale contact on a network correction or a long stride.
       origin.set(p.x + x * cy + z * sy, p.y + 0.28, p.z + z * cy - x * sy)
       const plant = p.grounded && !liftOff && weight > 0.6
       if (plant && foot.planted && Math.hypot(origin.x - foot.anchor.x, origin.z - foot.anchor.z) < 0.105) {
-        const lock = 1 - smoothstep(stance, 0.65, 1)
+        const lock = 1 - smoothstep(plantedPhase, 0.65, 1)
         origin.x = lerp(origin.x, foot.anchor.x, lock)
         origin.z = lerp(origin.z, foot.anchor.z, lock)
         x = (origin.x - p.x) * cy - (origin.z - p.z) * sy
@@ -191,7 +209,7 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
     pose.crouch = crouch
     pose.lean = 0.052 + crouch * 0.35 + moving * (0.087 + run * 0.16) * forward + compress * 0.23 + flight * tuck * 0.108
     pose.twist = -twist * 0.87
-    pose.roll = -roll * 0.7 + side * moving * 0.11
+    pose.roll = -roll * 0.7 - .09 * unload
     pose.swing = beat * forward
     pose.drive = run * weight + flight * 0.57
     return pose
