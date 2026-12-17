@@ -16,6 +16,7 @@ import { fbm, makeHeightfield, smooth } from "../backdrop.ts"
 import { archPanel, archRing, Batch, Inst, rng, boxAt, faceMatrix, tri, type V } from "../geo.ts"
 import { sprays } from "../foliage.ts"
 import { inlays } from "../inlays.ts"
+import { stove } from "../places.ts"
 import { elevation } from "../masonry.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 import { atlasDisc, atlasQuad, type Region, type SignSpec } from "../tex.ts"
@@ -268,10 +269,12 @@ function dress(kit: SceneryKit) {
       counter.add("stoffa", new THREE.BoxGeometry(0.5, 0.079, 2.503).rotateX(0.043).translate(x + 0.25, 2.423, -0.46), palette[i % 2])
       counter.block("stoffa", palette[i % 2], x + 0.25, 2.286, 0.761, 0.499, 0.268, 0.044)
       const u = x + 0.25
+      if (!st && Math.abs(Math.abs(u) - 1.4) < 0.82) continue
       for (let j = 0; j <= i % 3; j++) {
         counter.add("marmo", new THREE.CylinderGeometry(0.194, 0.191, 0.107, 12).translate(u, 1.037 + j * 0.109, 0.357), i % 2 ? "#edb75a" : "#ffdc83")
       }
     }
+    if (!st) stove(counter)
     for (let j = -12; j <= 12; j++) {
       counter.block("legno", j % 3 ? "#c59f74" : "#dab481", j * 0.236, 0.49, 0.621, 0.222, 0.967, 0.079)
     }
