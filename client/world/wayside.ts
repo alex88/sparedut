@@ -77,7 +77,10 @@ export function wayside({ root, map, groundAt }: SceneryKit, tiles: GroundTile[]
         : map.id === "venzone"
           ? [CATHEDRAL]
           : []
-  const indoors = (x: number, z: number) => interiors.some((b) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ)
+  const furnished = map.buildings.filter(b => b.room)
+  const indoors = (x: number, z: number) =>
+    furnished.some(b => x > b.min[0] && x < b.max[0] && z > b.min[2] && z < b.max[2]) ||
+    interiors.some((b) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ)
   const r = rng(1732)
   const grass = new Inst(),
     flowers = new Inst(),

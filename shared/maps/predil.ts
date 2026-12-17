@@ -79,7 +79,7 @@ const buildings: Building[] = [
   { name: "Magazin dai minadôrs", min: [-45, P_MID, -14], max: [-30, P_MID + 9, 14], mat: "intonacoBianco", roof: "falde" },
   { name: "Cjasis dai minadôrs (nord)", min: [-45, P_LOW, 44], max: [-12, P_LOW + 10, 60], mat: "intonacoBianco", roof: "falde" },
   { name: "Cjasis dai minadôrs (sud)", min: [-45, P_LOW, 68], max: [-12, P_LOW + 10, 84], mat: "intonacoOcra", roof: "falde" },
-  { name: "Ostarie di Raibl", min: [10, P_LOW, 78], max: [22, P_LOW + 9, 92], mat: "intonacoOcra", roof: "falde" },
+  { name: "Ostarie di Raibl", room: { side: "west", use: "inn" }, min: [10, P_LOW, 78], max: [22, P_LOW + 9, 92], mat: "intonacoOcra", roof: "falde" },
   { name: "Cjase dal diretôr", min: [28, P_LOW, 80], max: [45, P_LOW + 10, 96], mat: "intonacoBianco", roof: "falde" },
   { name: "Glesie di Sante Barbare", min: [-7, P_LOW, 100], max: [7, P_LOW + 11, 110], mat: "pietra", roof: "falde" }
 ]

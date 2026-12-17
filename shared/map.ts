@@ -5,6 +5,7 @@
  *
  * Axes: x east, y up, z south. Metres.
  */
+import { roomPlan, type Interior } from "./interior.ts"
 import { Ops } from "@typeonce/ritmo"
 import { PANEL_REACH, TURRET } from "./weapons.ts"
 
@@ -70,6 +71,7 @@ export interface Building {
   readonly mat: Mat
   readonly roof: "falde" | "piano"
   readonly portico?: Portico
+  readonly room?: Interior
 }
 
 export interface JumpPad {
@@ -174,6 +176,7 @@ export interface MapDef {
 
 /** Breaks a building (porticoes included) down into the blocks that collide. */
 export function buildingBlocks(b: Building): Block[] {
+  if (b.room) return roomPlan(b).blocks
   const out: Block[] = []
   const [x0, y0, z0] = b.min
   const [x1, y1, z1] = b.max
@@ -229,7 +232,13 @@ export function defineMap(input: MapInput): MapDef {
     { min: [minX, bottom, maxZ], max: [maxX, top, maxZ + 1], mat: "invisibile" },
     { min: [minX, top, minZ], max: [maxX, top + 1, maxZ], mat: "invisibile" }
   ]
-  return { ...rest, blocks: [...blocks, ...edge, ...input.buildings.flatMap(buildingBlocks)] }
+  const rooms = input.buildings.filter(b => b.room).map(roomPlan)
+  return {
+    ...rest,
+    blocks: [...blocks, ...edge, ...input.buildings.flatMap(buildingBlocks)],
+    wedges: [...input.wedges, ...rooms.map(r => r.stair)],
+    navPoints: [...input.navPoints, ...rooms.flatMap(r => r.path)]
+  }
 }
 
 /** A look's yaw turned as far as the gun can follow it: inside the turret's arc. */
