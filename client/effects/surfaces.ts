@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { DecalGeometry } from "three/addons/geometries/DecalGeometry.js"
 import type { P3 } from "../contracts.ts"
-import { scans, type GroundTile } from "../world/ground.ts"
+import { scans, type GroundTile, type Scan } from "../world/ground.ts"
 
 export type Surface = "stone" | "plaster" | "wood" | "metal" | "glass" | "soil" | "fibre" | "brick"
 export interface Strike {
@@ -9,6 +9,7 @@ export interface Strike {
   normal: THREE.Vector3
   direction: THREE.Vector3
   surface: Surface
+  scan?: Scan
   scale: number
 }
 
@@ -42,6 +43,7 @@ interface Patch {
   bounds: THREE.Box3
   matrix?: THREE.Matrix4
   surface: Surface
+  scan?: Scan
   road?: boolean
   owner?: THREE.Mesh
 }
@@ -121,7 +123,7 @@ export function surfaceIndex(root: THREE.Object3D, tiles: readonly GroundTile[],
     const X = x + shift, Y = y + rise, Z = z + length
     coords.set([x,y,z, X,Y,Z, x+width,y,z, x+width,y,z, X,Y,Z, X+endWidth,Y,Z], i * 18)
     const bounds = new THREE.Box3().setFromArray(coords.subarray(i * 18, i * 18 + 18))
-    put({ geometry: road, bounds, start: i * 6, end: i * 6 + 6, surface: names[scans[tile.stone].base], road: true })
+    put({ geometry: road, bounds, start: i * 6, end: i * 6 + 6, surface: names[scans[tile.stone].base], scan: tile.stone, road: true })
   }
 
   function nearby(box: THREE.Box3) {
@@ -169,7 +171,7 @@ export function surfaceIndex(root: THREE.Object3D, tiles: readonly GroundTile[],
     }
     if (!hit) return null
     const target: Patch = hit
-    const strike: Strike = { point, normal, direction, surface: target.surface, scale: 1 }
+    const strike: Strike = { point, normal, direction, surface: target.surface, scan: target.scan, scale: 1 }
 
     // Clip to matching front faces. A hole at a window edge must stop at
     // the jamb. Moving pieces take their own clipped triangles with them.

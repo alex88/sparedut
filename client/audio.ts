@@ -1,9 +1,10 @@
 /**
  * Game audio: every sound is synthesized here (no files), encoded as WAV
- * and played with Howler. Positional in 3D when they have a point in the world.
+ * or mixed in the shared Howler context with 3D positioning and room responses.
  */
 import { Howl, Howler } from "howler"
 import type { GameAudio, MotoseeEngine, P3, SoundName } from "./contracts.ts"
+import { acoustics, spatialEffect } from "./audio/acoustics.ts"
 import { SR, wav } from "./audio/dsp.ts"
 import { renderTechno } from "./audio/techno.ts"
 import { renderVillotta } from "./audio/music.ts"
@@ -116,8 +117,16 @@ const tick = () => new Promise(r => setTimeout(r, 0))
 
 export function createAudio(): GameAudio {
   const urls = new Map<SoundName, string[]>()
+  const spatial = new Map<SoundName, Float32Array[]>()
+  let field: ReturnType<typeof acoustics> | null = null
+  let ambientOn = false
+  const scene = () => field ??= acoustics(Howler.ctx, Howler.masterGain)
   const t0 = performance.now()
-  for (const name of NAMES) if (!LATE.includes(name)) urls.set(name, renderSound(name).map(toUrl))
+  for (const name of NAMES) if (!LATE.includes(name)) {
+    const samples = renderSound(name)
+    if (spatialEffect(name)) spatial.set(name, samples)
+    else urls.set(name, samples.map(toUrl))
+  }
   console.info(`[audio] effects synthesized in ${(performance.now() - t0).toFixed(0)} ms`)
 
   // Howls are created on first use, so the AudioContext is born after a gesture
@@ -145,7 +154,7 @@ export function createAudio(): GameAudio {
   /** Synthesizes a late sound if it isn't ready yet (immediately too, if needed now). */
   const renderLate = (name: SoundName) => {
     if (urls.has(name)) return
-    urls.set(name, renderSound(name).map(toUrl))
+    urls.set(name, (spatial.get(name) ?? renderSound(name)).map(toUrl))
     if (howls) makeHowls(name)
   }
   const howlsOf = (name: SoundName) => {
@@ -351,10 +360,33 @@ export function createAudio(): GameAudio {
       startMusic()
     },
 
+    environment(map, enclosed) {
+      if (!map && !field) return
+      ensure()
+      if (!Howler.usingWebAudio || !Howler.ctx) return
+      // Howler cannot count sources scheduled on our Web Audio bus.
+      if (ambientOn !== !!map) {
+        ambientOn = !!map
+        Howler.autoSuspend = !ambientOn
+        if (ambientOn && Howler.ctx.state === "suspended") void Howler.ctx.resume()
+      }
+      scene().environment(map, enclosed)
+    },
+
     play(name, opts) {
+      const s = SPECS[name]
+      const samples = spatial.get(name)
+      const rate = (opts?.rate ?? 1) * (1 + (Math.random() * 2 - 1) * s.jitter)
+      const gain = s.gain * (opts?.volume ?? 1)
+      if (samples) {
+        ensure()
+        if (Howler.usingWebAudio && Howler.ctx) {
+          scene().play(name, samples, listener[0], { at: opts?.at, floor: opts?.floor, gain, rate, limit: s.voices, range: RANGES[s.range] })
+          return
+        }
+      }
       const variants = howlsOf(name)
       if (!variants) return
-      const s = SPECS[name]
       // voice limit: the oldest one is silenced
       const list = (active.get(name) ?? []).filter(([h, id]) => h.playing(id))
       while (list.length >= s.voices) {
@@ -363,8 +395,7 @@ export function createAudio(): GameAudio {
       }
       const howl = variants[Math.floor(Math.random() * variants.length)]
       const id = howl.play()
-      howl.volume(s.gain * (opts?.volume ?? 1), id)
-      const rate = (opts?.rate ?? 1) * (1 + (Math.random() * 2 - 1) * s.jitter)
+      howl.volume(gain, id)
       if (rate !== 1) howl.rate(rate, id)
       if (opts?.at) howl.pos(opts.at[0], opts.at[1], opts.at[2], id)
       list.push([howl, id])

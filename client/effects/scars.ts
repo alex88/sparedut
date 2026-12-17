@@ -206,5 +206,8 @@ export function createScars(root: THREE.Object3D, tiles: readonly GroundTile[], 
     cursor = Math.min(cursor, limit)
     geometry.setDrawRange(0, cursor * stride)
   }
-  return { impact, quality, update, clear }
+  function underfoot([x, y, z]: P3) {
+    return find([x, y + 0.24, z], [x, y, z])?.strike ?? null
+  }
+  return { impact, quality, update, clear, underfoot }
 }
