@@ -13,6 +13,7 @@ import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/
 import type { WorldFrame, WorldScene, Quality } from "./contracts.ts"
 import { makeSky, makeTown, nearGround, SKIES } from "./world/backdrop.ts"
 import { isGround } from "./world/ground.ts"
+import { landmarks } from "./world/places.ts"
 import { destruction } from "./effects/destruction.ts"
 import { createScars } from "./effects/scars.ts"
 import { registerSun } from "./world/daylight.ts"
@@ -784,6 +785,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   const kit: SceneryKit = { map, B, I, root, flues, MATS, tex, atlas, R, C, groundAt, face, orient, cylBetween, sphere, roof, win, door, paint }
   const air = atmosphere(kit, sun, hemi, scene.fog)
   const live: SceneryLive = scenery?.build(kit) ?? {}
+  landmarks(kit)
 
   // --- 10. assembly --------------------------------------------------------------------
   const statics = B.build(MATS, { cast: (k) => k !== "luce" && k !== "acqua" && k !== "atlas" && k !== "vetro" && k !== "erba" })
