@@ -195,7 +195,7 @@ const portico = (side: "east" | "west" | "north" | "south") => ({ side, depth: 3
 const buildings: Building[] = [
   { name: "Cjasis di Vençon (nord, ovest)", min: [-30, 0, -86], max: [-16, 10, -70], mat: "pietraChiara", roof: "falde" },
   { name: "Cjasis de Contrade (nord)", min: [-13, 0, -86], max: [-5, 10, -70], mat: "intonacoBianco", roof: "falde", portico: portico("east") },
-  { name: "Palaç Orgnani", min: [-30, 0, -64], max: [-16, 11, -44], mat: "intonacoOcra", roof: "falde" },
+  { name: "Palaç Orgnani", room: { side: "east", use: "study" }, min: [-30, 0, -64], max: [-16, 11, -44], mat: "intonacoOcra", roof: "falde" },
   { name: "Cjasis de Contrade (mieç)", min: [-13, 0, -64], max: [-5, 10, -44], mat: "pietra", roof: "falde", portico: portico("east") },
   { name: "Palaç Radiussi", min: [-30, 0, -38], max: [-5, 11, -28], mat: "pietraChiara", roof: "falde", portico: portico("south") },
   { name: "Cjasis di Porte di Sot (ovest)", min: [-30, 0, 30], max: [-6, 10, 52], mat: "intonacoGiallo", roof: "falde", portico: portico("north") },

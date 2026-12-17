@@ -50,9 +50,9 @@ const buildings: Building[] = [
     roof: "falde",
     portico: { side: "west", depth: 3.5, height: 3.8, spacing: 3.5 }
   },
-  { name: "Cjasis de Rive", min: [28, G_MID, -28], max: [40, G_MID + 10, 10], mat: "intonacoBianco", roof: "falde" },
+  { name: "Cjasis de Rive", room: { side: "west", use: "kitchen" }, min: [28, G_MID, -28], max: [40, G_MID + 10, 10], mat: "intonacoBianco", roof: "falde" },
   // Lower Via Bini
-  { name: "Cjasis dal Borc (ovest)", min: [-40, G_LOW, 10], max: [-26, G_LOW + 10, 45], mat: "intonacoRosa", roof: "falde" },
+  { name: "Cjasis dal Borc (ovest)", room: { side: "east", use: "weaver" }, min: [-40, G_LOW, 10], max: [-26, G_LOW + 10, 45], mat: "intonacoRosa", roof: "falde" },
   {
     name: "Cjasis di Vie Bini (bas, ovest)",
     min: [-20, G_LOW, 20],

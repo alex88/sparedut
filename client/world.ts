@@ -7,6 +7,7 @@
  * Static geometry merged by material, instanced repeats, canvas textures.
  */
 import * as THREE from "three"
+import { roomPlan, storey } from "../shared/interior.ts"
 import { buildingBlocks, type Block, type MapDef, type Mat } from "../shared/map.ts"
 import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/glemone.ts"
 import type { WorldFrame, WorldScene, Quality } from "./contracts.ts"
@@ -386,6 +387,14 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   const altarLight = new THREE.PointLight("#ffad5a", 37, 19, 1.36)
   const naveLight = new THREE.PointLight("#ffca85", 44, 18, 1.46)
   const choirLight = new THREE.PointLight("#ffd6a4", 41, 17, 1.45)
+  // Only the nearest pendant needs a light. Fade it before handing the
+  // same light to another floor, avoiding shader changes on every landing.
+  const pendants = BUILDINGS.filter(b => b.room).flatMap(b => {
+    const { at } = roomPlan(b)
+    return [0, storey].map(y => new THREE.Vector3(...at(2.49, y + 2.03, 3.12)))
+  })
+  const lamp = new THREE.PointLight("#ffce89", 0, 4.65, 1.65)
+  if (pendants.length) root.add(lamp)
   const clockHands: THREE.Mesh[] = []
   if (gemona) {
   // --- 4. Duomo of Santa Maria Assunta ----------------------------------------------------
@@ -962,6 +971,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
       sun.shadow.map?.dispose()
       sun.shadow.map = null
     }
+    lamp.visible = q !== "bassa"
     choirLight.visible = altarLight.visible = naveLight.visible = q !== "bassa"
     scars.quality(q)
     air.setQuality(q)
@@ -987,6 +997,14 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
         h.scale.set(1 - b * 0.015, 1 + b * 0.05, 1 - b * 0.015)
       }
       altarLight.intensity = 37 * (0.9 + 0.06 * Math.sin(t * 13) + 0.04 * Math.sin(t * 29 + 1))
+      if (lamp.visible && pendants.length) {
+        const eye = frame.camera.position
+        const score = (p: THREE.Vector3) => eye.distanceToSquared(p) + 8 * (p.y - eye.y) ** 2
+        const nearest = pendants.reduce((a, b) => score(a) < score(b) ? a : b)
+        lamp.position.copy(nearest)
+        lamp.intensity = 9.5 * (1 - THREE.MathUtils.smoothstep(eye.distanceTo(nearest), 7, 11)) *
+          (1 - THREE.MathUtils.smoothstep(Math.abs(eye.y - nearest.y), 1.1, 1.8))
+      }
       // the clock shows the real time
       const d = new Date()
       const min = d.getMinutes() + d.getSeconds() / 60

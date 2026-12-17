@@ -17,7 +17,7 @@ import { INTERFACE_ACTIONS } from "./training/interface.ts"
 import { isStepId, isStepOf, STATION_IDS, type StepId } from "./training/index.ts"
 import { DEVICES } from "./devices.ts"
 
-export const PROTOCOL_VERSION = 16
+export const PROTOCOL_VERSION = 17
 export const MAX_PLAYERS = 16
 export const SNAPSHOT_EVERY = 2 // ticks: 30 snapshots per second
 /** The longest round trip a client reports, in milliseconds. */

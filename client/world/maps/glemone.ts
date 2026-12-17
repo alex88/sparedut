@@ -2,6 +2,8 @@
  * including the returns underneath the porticoes. One indexed mesh per elevation sheet. */
 import * as THREE from "three"
 import { buildingBlocks, type Block, type Building } from "../../../shared/map.ts"
+import { bay } from "../../../shared/interior.ts"
+import { furnish } from "../interior.ts"
 import { SAGRE } from "../../../shared/maps/sagre.ts"
 import { COMUNE, DUOMO, LINDENS } from "../../../shared/maps/glemone.ts"
 import { archPanel, archRing, boxAt, cylBetween, faceMatrix, orient, quad, rng, tri, type Batch, type V } from "../geo.ts"
@@ -188,7 +190,9 @@ export function houses(B: Masonry, root: THREE.Group, buildings: readonly Buildi
   const palette = ["#ffffff", "#eed3bb", "#e4dfd5", "#ecd6c9", "#dbd3bc", "#e4e6df"].map(C)
   for (const building of buildings) {
     roof(B, building, random, flues)
-    for (const solid of buildingBlocks(building)) {
+    const room = building.room
+    if (room) furnish(B, building, room)
+    for (const solid of buildingBlocks(room ? { ...building, room: undefined } : building)) {
       if (solid.look !== "muro") continue
       const [x0, y0, z0] = solid.min,
         [x1, y1, z1] = solid.max
@@ -197,6 +201,15 @@ export function houses(B: Masonry, root: THREE.Group, buildings: readonly Buildi
       const middle = upper ? (lower ? y0 + Math.min(3.82, (y1 - y0) * 0.39) : y0) : y1
       if (!lower) B.add("intonaco", boxAt([x0, y0, z0], [x1, y0 + 0.11, z1]), C("#948065"))
       function row(normal: V, origin: V, length: number) {
+        // Preserve the rest of the terrace around the open, furnished bay.
+        if (room && normal[0] === (room.side === "east" ? 1 : -1) && length === z1 - z0) {
+          const end = length / 2 - bay
+          if (end > 5) {
+            row(normal, origin, end)
+            row(normal, [origin[0], 0, origin[2] - normal[0] * (length - end)], end)
+          }
+          return
+        }
         // Long terraced rows have hidden party walls. Close them with a
         // single plane. Never spawn shop interiors behind the neighbouring bay.
         const fair = district === "sagre"
