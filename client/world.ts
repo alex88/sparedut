@@ -12,6 +12,7 @@ import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/
 import type { WorldFrame, WorldScene, Quality } from "./contracts.ts"
 import { makeSky, makeTown, nearGround, SKIES } from "./world/backdrop.ts"
 import { isGround } from "./world/ground.ts"
+import { createScars } from "./effects/scars.ts"
 import { registerSun } from "./world/daylight.ts"
 import { atmosphere } from "./world/atmosphere.ts"
 import { createDynamic } from "./world/dynamic.ts"
@@ -860,10 +861,10 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     b.add("x", boxAt([-0.4, 2.85, -0.4], [0.4, 2.95, 0.4]), C("#8a4a36"), true)
     return b.build({ x: MATS.intonaco })[0].geometry
   })()
-  const shutterMat = new THREE.MeshLambertMaterial({ map: tex.dipinto, vertexColors: true })
-  const doorMat = new THREE.MeshLambertMaterial({ map: tex.legno, vertexColors: true })
-  const vaseMat = new THREE.MeshLambertMaterial({ vertexColors: true })
-  const glassMat = new THREE.MeshStandardMaterial({ color: "#455769", roughness: 0.19, metalness: 0.35, envMap, envMapIntensity: 1.35 })
+  const shutterMat = new THREE.MeshLambertMaterial({ name: "wood", map: tex.dipinto, vertexColors: true })
+  const doorMat = new THREE.MeshLambertMaterial({ name: "wood", map: tex.legno, vertexColors: true })
+  const vaseMat = new THREE.MeshLambertMaterial({ name: "brick", vertexColors: true })
+  const glassMat = new THREE.MeshStandardMaterial({ name: "vetro", color: "#455769", roughness: 0.19, metalness: 0.35, envMap, envMapIntensity: 1.35 })
   // A pale reflected sky over a dark interior, with fine warm curtains at the edges.
   glassMat.onBeforeCompile = (sh) => {
     sh.vertexShader = "varying vec2 vPane;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vPane = uv;")
@@ -885,7 +886,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   }
   root.add(
     I.vetro.build(glassGeo, glassMat),
-    I.cornice.build(frameGeo, new THREE.MeshLambertMaterial({ map: tex.pietraChiara, vertexColors: true }), true),
+    I.cornice.build(frameGeo, new THREE.MeshLambertMaterial({ name: "stone", map: tex.pietraChiara, vertexColors: true }), true),
     I.scuri.build(shutterGeo, shutterMat, true),
     I.porta.build(doorGeo, doorMat),
     I.vaso.build(vaseGeo, vaseMat),
@@ -900,6 +901,8 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
 
   // Dynamic parts.
   const dyn = createDynamic(root, envMap, map)
+  const scars = createScars(root, air.tiles, dyn.barriers)
+  const closed = map.doors.map(() => true)
 
   // --- menu camera: a slow tour around Duomo, bell tower and Via Bini -------------------------
   const v3 = (p: V) => new THREE.Vector3(...p)
@@ -953,6 +956,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
       sun.shadow.map = null
     }
     choirLight.visible = altarLight.visible = naveLight.visible = q !== "bassa"
+    scars.quality(q)
     air.setQuality(q)
     live.setQuality?.(q)
     if (changed) root.traverse((o) => {
@@ -963,6 +967,11 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
 
   return {
     setQuality,
+    impact: scars.impact,
+    resetDamage() {
+      scars.clear()
+      dyn.resetDoors()
+    },
     light: { sun, hemisphere: hemi, direction: sunDir, environment: envMap, indirect: indirect.sample },
     update(dt: number, t: number, frame: WorldFrame) {
       ;(sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t
@@ -982,6 +991,14 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
       air.update(t, frame.camera.position)
       live.update?.(t)
       dyn.update(dt, t, frame)
+      // Refresh the cached town shadow once when the doorway opens or closes.
+      for (let i = 0; i < closed.length; i++) {
+        const standing = (frame.doors[i] ?? 1) > 0
+        if (closed[i] === standing) continue
+        closed[i] = standing
+        renderer.shadowMap.needsUpdate = true
+      }
+      scars.update()
     },
     turretMuzzle: dyn.turretMuzzle,
     dispose() {

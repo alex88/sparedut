@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import type { P3, Quality } from "../contracts.ts"
 import type { ProjectileKind } from "../../shared/weapons.ts"
+import { finishes, type Strike } from "./surfaces.ts"
 import { turbulence } from "./turbulence.ts"
 
 const up = new THREE.Vector3(0, 1, 0)
@@ -111,7 +112,9 @@ function pool(scene: THREE.Scene, name: string, count: number, geometry: THREE.B
     blue: false,
     delay: 0,
     floating: false,
-    turn: 0
+    turn: 0,
+    stretch: 1,
+    hot: false
   }))
   let cursor = 0
   function spawn(at: P3, normal: THREE.Vector3, floor: number | null, angle: number, speed: number, vertical: number, life: number, radius: number) {
@@ -124,7 +127,8 @@ function pool(scene: THREE.Scene, name: string, count: number, geometry: THREE.B
     item.life = life
     item.radius = radius
     item.spin = random(0, tau)
-    item.floating = false
+    item.stretch = 1
+    item.hot = item.blue = item.floating = false
     item.turn = item.delay = item.t = 0
     return item
   }
@@ -226,6 +230,38 @@ export function fragments(scene: THREE.Scene) {
     }
   }
 
+  // Bias the spray out of the hit face. Glancing strikes carry more motion
+  // along the surface. The floor plane belongs to the street below the hit.
+  function strike(hit: Strike, floor: number | null, slope: THREE.Vector3, quality: Quality) {
+    const { surface, normal, direction, scale, point } = hit
+    const at = point.toArray()
+    const detail = (quality === "bassa" ? 0.42 : quality === "media" ? 0.72 : 1) * scale
+    const steel = surface === "metal", glass = surface === "glass", grain = surface === "wood" || surface === "fibre"
+    const palette = finishes[surface]
+    const reflection = direction.clone().reflect(normal)
+    const toss = (p: Particle, speed: number, carry: number) => {
+      p.v.randomDirection()
+      p.v.addScaledVector(normal, random(0.18, 0.83) - p.v.dot(normal)).addScaledVector(reflection, carry)
+      p.v.normalize().multiplyScalar(speed)
+      p.p.addScaledVector(normal, 0.012)
+    }
+    const count = steel ? 4 : glass ? 16 : grain ? 15 : 12
+    for (let i = 0; i < count * detail; i++) {
+      const size = (grain ? random(0.003, 0.009) : random(0.0045, 0.017)) * scale
+      const f = chips.spawn(at, slope, floor, 0, 0, 0, random(0.62, 1.65), size)
+      toss(f, random(1.3, 5.2), 0.39)
+      f.stretch = grain ? random(3, 7) : glass ? random(1.2, 2.1) : 1
+      f.tint.set(i % 3 ? palette.rim : palette.shade).multiplyScalar(random(0.51, glass ? 2 : 1.1))
+    }
+    if (!steel) return
+    for (let i = 0; i < 29 * detail; i++) {
+      const f = sparks.spawn(at, slope, floor, 0, 0, 0, random(0.09, 0.37), random(0.004, 0.012))
+      toss(f, random(3.5, 15), 0.76)
+      f.delay = random(0, 0.024)
+      f.hot = true
+    }
+  }
+
   function update(dt: number) {
     for (const group of pools) {
       const { mesh, items } = group
@@ -258,7 +294,8 @@ export function fragments(scene: THREE.Scene) {
           const r = size * (0.66 + heat)
           q.setFromUnitVectors(up, dir.copy(f.v).normalize())
           scale.set(r, 0.024 + speed * (0.016 + 0.008 * Math.sin(f.spin)), r)
-          if (f.blue) colour.setRGB(0.07 * heat * heat, 0.61 * heat, 2)
+          if (f.hot) colour.setRGB(6.7, 3.9 * heat, 1.93 * heat * heat)
+          else if (f.blue) colour.setRGB(0.07 * heat * heat, 0.61 * heat, 2)
           else colour.setRGB(2.4, 0.28 * heat * heat, 0.011 * heat)
           colour.multiplyScalar(heat)
         } else if (group === feathers) {
@@ -273,7 +310,7 @@ export function fragments(scene: THREE.Scene) {
           f.turn += time * Math.min(1, f.v.length()) * (4 + f.spin * 2)
           const spin = f.spin + f.turn
           q.setFromEuler(euler.set(spin, spin * 0.31, spin * 1.7))
-          scale.set(size, size * 0.48, size * 1.31)
+          scale.set(size, size * 0.48, size * 1.31 * f.stretch)
           colour.copy(f.tint)
         }
         mesh.setMatrixAt(n, matrix.compose(f.p, q, scale))
@@ -287,5 +324,5 @@ export function fragments(scene: THREE.Scene) {
       }
     }
   }
-  return { start, update }
+  return { start, update, strike }
 }

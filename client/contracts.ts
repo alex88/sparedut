@@ -3,6 +3,7 @@
  * presentation modules: world, avatars, first-person weapon, effects, audio.
  * Each presentation module exports its `create*` function with these signatures.
  */
+import type { Strike } from "./effects/surfaces.ts"
 import type * as THREE from "three"
 import type { PhysicsWorld, RayHit } from "../shared/physics.ts"
 import type { PickupKind, Team } from "../shared/map.ts"
@@ -66,6 +67,8 @@ export interface Daylight {
 }
 export interface WorldScene {
   readonly light: Daylight
+  impact(from: P3, at: P3, weapon: WeaponId): Strike | null
+  resetDamage(): void
   /** Call every frame. `t` in seconds since startup. */
   update(dt: number, t: number, frame: WorldFrame): void
   /** Shadows and lights according to quality; can be called again mid-match. */
@@ -164,7 +167,7 @@ export interface Viewmodel {
 // --- client/fx.ts: export function createFx(scene): Fx -----------------------------------
 export interface Fx {
   tracer(from: P3, to: P3, weapon: WeaponId): void
-  impact(at: P3): void
+  impact(at: P3, hit?: Strike, trace?: PhysicsWorld["raycast"]): void
   /** A hit: polenta crumbs (no blood). */
   hitPuff(at: P3, head: boolean): void
   /** World illumination. Handheld sprites live on their rigs. */
@@ -174,7 +177,7 @@ export interface Fx {
   /** Projectiles in flight and planted mines: spinning frico wheels, sgnape bottles, blinking mines. Call every frame with the current list. */
   projectiles(list: readonly (readonly [ProjectileKind, number, number, number])[]): void
   /** Wood splinters: a door hit, or (`big`) broken down. */
-  splinters(at: P3, big: boolean): void
+  splinters(at: P3, big: boolean, floor?: number): void
   /** Rings/puffs of hay when someone uses a cjar di fen. */
   padBurst(at: P3): void
   pickupBurst(at: P3, kind: PickupKind): void

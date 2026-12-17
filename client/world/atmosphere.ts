@@ -248,6 +248,7 @@ export function atmosphere(kit: SceneryKit) {
     }
   }
   return {
+    tiles: terrain.tiles,
     update(t: number, eye: THREE.Vector3) {
       time.value = t
       terrain.update(eye)

@@ -324,6 +324,7 @@ export function terrainSurface(
     return { surface, cells, near: grid(kit.map.id === "glemone" ? 48 : 36), far: grid(1) }
   })
   return {
+    tiles,
     update(eye: THREE.Vector3) {
       // A dense tile must cover its entire diagonal plus the camera's travel
       // before the next rebuild. Repartition also when the scans finish loading.
