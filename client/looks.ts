@@ -7,15 +7,15 @@
  *  - ver:  realistic: photographed surfaces with relief, smooth models that reflect the
  *          sky, soft sunlight, haze, a film grade and ambient occlusion
  *
- * "ver" is built to cost little more than "cumo": the world is still drawn once, straight
- * to the canvas. The grade lives in the tone mapping of every material (no extra pass),
- * and the occlusion is computed at half resolution and multiplied over the image.
+ * Medium and low draw directly to the canvas. High quality resolves a jittered
+ * HDR frame before drawing the weapon, with occlusion at half resolution.
  */
 import * as THREE from "three"
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js"
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js"
 import { finishFacade, finishJoinery } from "./world/facades.ts"
+import { optics } from "./world/optics.ts"
 import { daylight } from "./world/daylight.ts"
 import { stoneTextures } from "./world/compressed.ts"
 import { scans } from "./world/ground.ts"
@@ -484,6 +484,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
   const size = new THREE.Vector2()
   let aoW = 0, aoH = 0
   let occlusion = true
+  const cameraEffects = renderer.extensions.has("EXT_color_buffer_float") ? optics(renderer) : null
 
   /** Relief, the sky reflected on models and metals, colour grading and haze. */
   const prepare = (scene: THREE.Scene, overlay?: Overlay | null) => {
@@ -524,6 +525,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
     id: "ver",
     setQuality(q) {
       // the one part that costs frames (a second, small drawing of the scene): high quality only
+      if (occlusion && q !== "alta") cameraEffects?.reset()
       occlusion = q === "alta"
       sunlight.setQuality(q)
     },
@@ -531,7 +533,8 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
       prepare(scene, overlay)
       renderer.autoClear = false
       renderer.clear()
-      renderer.render(scene, camera)
+      if (occlusion && cameraEffects && scene.fog) cameraEffects.draw(scene, camera)
+      else renderer.render(scene, camera)
 
       if (occlusion) {
         renderer.getDrawingBufferSize(size)

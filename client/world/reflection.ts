@@ -38,7 +38,8 @@ export function reflection(height: number) {
       for (const mesh of waves) {
         mesh.onBeforeRender = (renderer, scene, camera, geometry, mat, group) => {
           // Skip AO, cube captures and the reflection pass itself.
-          if (!enabled || renderer.getRenderTarget() || scene.overrideMaterial) return
+          const target = renderer.getRenderTarget()
+          if (!enabled || (target && target.texture?.name !== "world-hdr") || scene.overrideMaterial) return
           if (camera.position.y <= height) {
             active.value = false
             return

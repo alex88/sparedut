@@ -3,6 +3,7 @@ import * as THREE from "three"
 import { groundTiles, scans, type Scan } from "./ground.ts"
 import { streetMap } from "./ground-weather.ts"
 import type { Quality } from "../contracts.ts"
+import { reflections } from "./optics.ts"
 import { wayside } from "./wayside.ts"
 import { plate } from "./maps/glemone.ts"
 import type { SceneryKit } from "./scenery.ts"
@@ -66,6 +67,32 @@ const STONE_FRAGMENT = /* glsl */ `
   #ifdef SCANNED_STONE
     uniform sampler2D uHeight;
   #endif
+
+  uniform bool hasFrame;
+  uniform sampler2D lastFrame;
+  uniform mat4 lastProjection;
+  // Trace just the puddle pixels against the previous HDR view. The ray
+  // must hit a surface at nearly the expected depth. At a screen edge,
+  // blend back into the static roofline and sky.
+  vec3 reflectedObjects(vec3 origin, vec3 ray, vec3 fallback) {
+    if(!hasFrame || distance(origin,cameraPosition)>26.) return fallback;
+    vec4 start=lastProjection*vec4(origin,1.);
+    vec4 stepRay=lastProjection*vec4(ray,0.);
+    for(int i=1;i<=16;i++) {
+      float n=float(i);
+      vec4 clip=start+stepRay*(.19*n+.048*n*n);
+      vec2 uv=clip.xy/max(.01,clip.w)*.5+.5;
+      vec2 edge=min(uv,1.-uv);
+      if(clip.w<=0.||min(edge.x,edge.y)<.002)break;
+      vec4 hit=textureLod(lastFrame,uv,0.);
+      float gap=clip.w-hit.a;
+      if(gap>0.) {
+        float confidence=(1.-smoothstep(.07,.22+.08*n,gap))*smoothstep(.01,.13,min(edge.x,edge.y));
+        return mix(fallback,hit.rgb,confidence*.78);
+      }
+    }
+    return fallback;
+  }
 
   // Trace only wet pixels against a small map of actual roof heights. Reuse the
   // elevation sheet and sky, so reflections never need a second world render.
@@ -174,7 +201,7 @@ const WATER = /* glsl */ `
     vec3 wave = normalize(vec3(.007*ripple.x,1.,.007*ripple.y));
     vec3 ray = reflect(-eye,wave);
     float fresnel = .12+.86*pow(1.-clamp(dot(eye,wave),0.,1.),3.);
-    vec3 reflection = reflectedTown(ray);
+    vec3 reflection = reflectedObjects(vRoad+vec3(0.,.04,0.),ray,reflectedTown(ray));
     outgoingLight = mix(outgoingLight, reflection, water*fresnel);
   }
   #include <opaque_fragment>
@@ -214,7 +241,7 @@ function materialFor(
       .filter(Boolean)
       .map((k) => "#define " + k + "\n")
       .join("")
-    Object.assign(sh.uniforms, {
+    Object.assign(sh.uniforms, reflections(kit.root.parent ?? kit.root), {
       uRadius: radius,
       uTime: time,
       uStreet: { value: street },
