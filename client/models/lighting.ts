@@ -18,6 +18,8 @@ export function handLighting(scene: THREE.Scene, eye: THREE.PerspectiveCamera) {
   const up = new THREE.Vector3(0, 1, 0)
   const inverse = new THREE.Quaternion()
   let sunlight = 1
+  const local = new THREE.Vector2()
+  let reflected = 0
   let openSky = 1
   let previous: Daylight | undefined
   return (dt: number, light: Daylight, trace: PhysicsWorld["raycast"]) => {
@@ -31,11 +33,13 @@ export function handLighting(scene: THREE.Scene, eye: THREE.PerspectiveCamera) {
       if (!trace(point, direction, 124)) visible += 1 / 3
     }
     const ceiling = trace(eye.position, up, 28)
-    const exposure = ceiling ? THREE.MathUtils.smoothstep(ceiling.dist, 1.4, 25) * 0.38 + 0.39 : 1
+    const baked = light.indirect?.(eye.position, local)
+    const exposure = baked ? .27 + .73 * local.x : ceiling ? THREE.MathUtils.smoothstep(ceiling.dist, 1.4, 25) * 0.38 + 0.39 : 1
     const blend = previous === light ? 1 - Math.exp(-dt * 14) : 1
     previous = light
     sunlight += (visible - sunlight) * blend
     openSky += (exposure - openSky) * blend
+    reflected += ((baked ? local.y : 0) - reflected) * blend
 
     key.position.copy(direction).applyQuaternion(inverse)
     key.color.copy(sun.color)
@@ -45,7 +49,7 @@ export function handLighting(scene: THREE.Scene, eye: THREE.PerspectiveCamera) {
     sky.groundColor.copy(hemisphere.groundColor)
     sky.intensity = hemisphere.intensity * (0.32 + openSky * 0.74)
     bounce.color.copy(hemisphere.groundColor)
-    bounce.intensity = 0.34 * sky.intensity
+    bounce.intensity = 0.34 * sky.intensity + reflected * 0.31 * sun.intensity
     rim.color.copy(hemisphere.color)
     rim.intensity = 0.47 * openSky
     scene.environment = environment

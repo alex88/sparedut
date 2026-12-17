@@ -7,10 +7,11 @@ import type { Avatar, AvatarPose } from "./contracts.ts"
 import type { Team } from "../shared/map.ts"
 import { TEAM_INFO } from "../shared/folklore.ts"
 import { WEAPONS, type WeaponId } from "../shared/weapons.ts"
-import { Baker, bakedMaterial, canvasTexture, clamp, damp, flashTex, rng } from "./models/kit.ts"
+import { Baker, bakedMaterial, canvasTexture, clamp, damp, flashTex, ramp, rng } from "./models/kit.ts"
 import { partsOf, travellerFabric } from "./models/people.ts"
-import { locomotion, SHANK, THIGH } from "./models/gait.ts"
+import { locomotion, SHANK, SOLE, THIGH } from "./models/gait.ts"
 import { collapse } from "./models/ragdoll.ts"
+import { drawWeapon, recoil } from "./models/handling.ts"
 import { hangingBell } from "./models/bell.ts"
 import { distantWeapon } from "./models/detailed.ts"
 import { bakedWeapon } from "./models/weapons.ts"
@@ -193,7 +194,11 @@ export function createAvatar(team: Team, name: string): Avatar {
   let leftGrip: THREE.Vector3 | null = null
   let labelOn = false
   let t = Math.random() * 10
-  let rec = 0
+  const kick = recoil()
+  const draw = drawWeapon(0)
+  let loading: WeaponId | null = null
+  let progress = 0
+  const toPart = new THREE.Vector3()
   let flashT = 9
   let deadT = -1
   let fall: ReturnType<typeof collapse> | null = null
@@ -204,6 +209,11 @@ export function createAvatar(team: Team, name: string): Avatar {
   let ready = 0
 
   function setWeapon(id: WeaponId) {
+    if (curWeapon !== id) {
+      kick.clear()
+      flashT = 9
+      if (loading !== id) loading = null
+    }
     curWeapon = id
     const b = bakedWeapon(id)
     plain = b.geometry
@@ -306,7 +316,9 @@ export function createAvatar(team: Team, name: string): Avatar {
         lastLive = null
         object.visible = aim.visible = true
         flashT = 9
-        rec = 0
+        kick.clear()
+        loading = null
+        draw.reset()
         setFade(1)
       }
       const reset = !lastLive
@@ -316,7 +328,19 @@ export function createAvatar(team: Team, name: string): Avatar {
       }
       lastLive = pose
       t += dt
-      if (pose.weapon !== curWeapon || detailOf !== distantWeapon(pose.weapon)) setWeapon(pose.weapon)
+      if (reset || curWeapon === "mitraie" || pose.weapon === "mitraie") {
+        draw.reset()
+        if (pose.weapon !== curWeapon) setWeapon(pose.weapon)
+      }
+      draw.select(pose.weapon)
+      const lower = draw.step(dt, curWeapon ?? undefined, setWeapon)
+      if (curWeapon && detailOf !== distantWeapon(curWeapon)) setWeapon(curWeapon)
+      if (loading && loading === curWeapon) {
+        progress += dt * 60 / WEAPONS[loading].reloadTicks
+        if (progress >= 1) loading = null
+      }
+      const p = loading === curWeapon && loading ? progress : 0
+      const handling = ramp(p, 0, .185) - ramp(p, .81, 1)
       object.position.set(pose.x, pose.y, pose.z)
 
       // body turns towards the view, the shortest way round
@@ -332,23 +356,48 @@ export function createAvatar(team: Team, name: string): Avatar {
       neck.rotation.set(pitch * 0.55 - spine.rotation.x * 0.5, -twist, -roll * 0.8)
 
       // weapon and arms follow the pitch; recoil on the flash
-      rec = damp(rec, 0, 14, dt)
+      kick.step(dt)
       flashT += dt
       const low = (1 - ready) * 0.45
-      aim.rotation.x = pitch - spine.rotation.x - low + rec * 0.25
-      aim.rotation.y = -twist
-      aim.rotation.z = -roll * 0.8
-      aim.position.z = rec * 0.08
+      aim.rotation.x = pitch - spine.rotation.x - low + kick.pitch - lower * .82 + handling * .16
+      aim.rotation.y = -twist + .31 * handling - .28 * lower
+      aim.rotation.z = -roll * .8 + kick.roll - .45 * handling + .36 * lower
+      aim.position.z = kick.back + .054 * handling
       muzzleFlash.visible = flashT < 0.06
       if (muzzleFlash.visible) muzzleFlash.material.rotation = t * 41
 
       aim.updateMatrix()
       tmpV.copy(weapon.position).applyMatrix4(aim.matrix)
+      if (loading === "mulin") {
+        toPart.set(.162, .01, -.037).add(weapon.position).applyMatrix4(aim.matrix)
+        toPart.y -= .23 * (ramp(p, .21, .415) - ramp(p, .52, .754))
+        tmpV.lerp(toPart, handling)
+      }
       reach(arms[0], tmpV)
       if (leftGrip) {
         tmpV.copy(leftGrip).applyEuler(weapon.rotation).add(weapon.position).applyMatrix4(aim.matrix)
       } else {
         tmpV.set(-0.27, crouch * 0.05 + drive * 0.144 + Math.abs(swing) * 0.054, -swing * (0.238 + 0.152 * drive) - 0.086 * drive + 0.02)
+      }
+      // Distant models share one baked mesh. Reach its loading point
+      // with the same elbow solver as the normal two-handed grip.
+      if (loading && loading !== "mulin" && handling > 0) {
+        switch (loading) {
+          case "miedi": toPart.set(0, .19 + .041 * Math.sin(p * 34), .06); break
+          case "gjalinis": toPart.set(-.054, .18, -.12); break
+          case "lanciafrico": toPart.set(-.072, .13, -.43); break
+          case "cjampanili": toPart.set(-.05, .081, -.02); break
+          case "mandi": toPart.set(0, -.09, .024); break
+          case "doplete": toPart.set(-.03, .053, -.08); break
+          default: toPart.set(-.035, -.065, -.13)
+        }
+        const fetch = ramp(p, .2, .37) - ramp(p, .409, .635)
+        toPart.add(weapon.position).applyMatrix4(aim.matrix)
+        if (loading !== "miedi") {
+          toPart.y -= .237 * fetch
+          toPart.x -= .131 * fetch
+        }
+        tmpV.lerp(toPart, handling)
       }
       reach(arms[1], tmpV)
 
@@ -373,15 +422,25 @@ export function createAvatar(team: Team, name: string): Avatar {
       label.visible = labelOn
       label.position.y = 2.29 - crouch * 0.6
     },
+    soles(left, right) {
+      legs[0].ankle.localToWorld(left.set(0, -SOLE, -0.062))
+      legs[1].ankle.localToWorld(right.set(0, -SOLE, -0.062))
+    },
     muzzleWorld(target) {
       if (!curWeapon || !weapon.visible || fall || !object.visible) return null
       return muzzleFlash.getWorldPosition(target)
+    },
+    reload(id) {
+      if (fall || WEAPONS[id].reloadTicks <= 0) return
+      loading = id
+      progress = 0
     },
     flash() {
       if (!curWeapon || fall || !weapon.visible) return
       const mode = WEAPONS[curWeapon].mode
       if (mode === "melee" || mode === "beam" || mode === "held") return
-      rec = 1
+      loading = null
+      kick.fire(curWeapon)
       flashT = 0
       muzzleFlash.visible = true
     },
