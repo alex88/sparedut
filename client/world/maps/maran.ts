@@ -326,21 +326,15 @@ export const scenery: Scenery = {
 
     // Wind moves the plume but leaves its foot in the bed. Fade out at the
     // eye on the climb out of the channel so the stalks never fill the view.
-    const wind = { value: 0 }
     const rush = new THREE.MeshLambertMaterial({ map: tussock(true), alphaTest: 0.35, side: THREE.DoubleSide })
+    rush.userData.wind = "reed"
     rush.onBeforeCompile = (sh) => {
-      sh.uniforms.uWind = wind
-      sh.vertexShader = "uniform float uWind;\n" + sh.vertexShader.replace("#include <begin_vertex>", `
-        #include <begin_vertex>
-        vec2 drift = vec2(0.063,0.038)*sin(uWind*1.6+dot(instanceMatrix[3].xz, vec2(.44,.55)));
-        transformed.xz += position.y*position.y * (drift * mat2(instanceMatrix[0].xz,instanceMatrix[2].xz));
-      `)
       sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `
         #include <map_fragment>
         diffuseColor.a *= smoothstep(.72,1.22,length(vViewPosition));
       `)
     }
-    const stems = mergeGeometries([0, 1, 2].map(i => new THREE.PlaneGeometry(1, 1).translate(0, .5, 0).rotateY(i * Math.PI / 3)))
+    const stems = mergeGeometries([0, 1, 2].map(i => new THREE.PlaneGeometry(1, 1, 1, 4).translate(0, .5, 0).rotateY(i * Math.PI / 3)))
     root.add(thickets.build(stems, rush, true))
 
     // --- bricole and boats ----------------------------------------------------------------
@@ -777,7 +771,6 @@ export const scenery: Scenery = {
           w.neck.rotation.x = Math.sin(t * 0.3 + w.i) * 0.15
           w.head.rotation.y = Math.sin(t * 0.5 + w.i * 2) * 0.4
         }
-        wind.value = t
         drunk.update(t)
       },
       setQuality(q) {

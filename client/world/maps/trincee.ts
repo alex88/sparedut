@@ -190,7 +190,7 @@ function ruin({ B, C, cylBetween, sphere }: SceneryKit, r: () => number) {
 }
 
 /** The cannon (a small Austrian 305) in the cave and the stove in the Italian dugout. */
-function guns({ B, C, cylBetween }: SceneryKit) {
+function guns({ B, C, cylBetween, flues }: SceneryKit) {
   B.add("ferro", cylBetween([13, 1.45, -96.4], [13, 1.75, -90.6], 0.26, 0.17, 12), C("#4c5040"))
   B.add("ferro", cylBetween([13, 1.4, -97.2], [13, 1.45, -96.3], 0.38, 0.36, 12), C("#3c4034"))
   for (const x of [10.8, 15.2]) {
@@ -201,6 +201,7 @@ function guns({ B, C, cylBetween }: SceneryKit) {
   for (let i = 0; i < 5; i++) B.add("ferro", cylBetween([9.3 + i * 0.28, 0.9, -97.8], [9.3 + i * 0.28, 1.5, -97.8], 0.11, 0.08, 8), C("#8a7040"))
   // Stove and pipe poking out of the dugout roof.
   B.add("ferro", cylBetween([-4.6, 0, 94], [-4.6, 0.8, 94], 0.3, 0.3, 10), C("#2e2a26"))
+  flues?.push([-4.6, 4.6, 94])
   B.add("ferro", cylBetween([-4.6, 0.8, 94], [-4.6, 4.6, 94], 0.07, 0.07, 6), C(RUST))
   // Wooden cushions and a map on the table.
   B.add("stoffa", boxAt([-5.4, 0.9, 97.2], [-3.6, 0.92, 98.4]), C("#d8cfae"))

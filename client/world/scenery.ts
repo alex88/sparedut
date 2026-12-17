@@ -58,6 +58,8 @@ export interface SceneryKit {
   readonly I: Instances
   /** The map's group: lights and animated objects go here (discarded on map change). */
   readonly root: THREE.Group
+  /** Mouths of chimneys and stove pipes, in world space. */
+  readonly flues?: V[]
   readonly MATS: Readonly<Record<K, THREE.Material>>
   readonly tex: WorldTextures
   readonly atlas: Atlas

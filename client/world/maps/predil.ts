@@ -106,7 +106,7 @@ export const scenery: Scenery = {
         for(const h of [10.45,10.88])f.block("pietraChiara","#d6c6b0",0,h,.14,14.4,.24,.39)
       } else homes.push(b)
     }
-    houses(B,root,homes,"predil")
+    houses(B, root, homes, "predil", kit.flues)
     const rust = new THREE.MeshStandardMaterial({ color: "#7a3a24", roughness: 0.85, metalness: 0.35 })
     const red = new THREE.MeshStandardMaterial({ color: "#8a2e22", roughness: 0.6, metalness: 0.5 })
 
@@ -349,7 +349,7 @@ export const scenery: Scenery = {
     }
   },
 
-  backdrop({ map }) {
+  backdrop({ map, MATS }) {
     const { minX, maxX, minZ, maxZ } = map.bounds
     const ground = (z: number) => (z < -30 ? P_UP : z < 30 ? P_MID : P_LOW) - 0.4
     const height = (x: number, z: number) => {
@@ -365,6 +365,8 @@ export const scenery: Scenery = {
     }
     const terrain = makeHeightfield(height, map.bounds, map.id)
     const lake = new THREE.Mesh(new THREE.PlaneGeometry(220, 520).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#3c6f80", roughness: 0.08, metalness: 0.25 }))
+    lake.material.onBeforeCompile = MATS.acqua.onBeforeCompile
+    lake.material.customProgramCacheKey = MATS.acqua.customProgramCacheKey
     lake.position.set(0, -11.5, maxZ + 560)
     lake.receiveShadow = true
     return [terrain, lake, treeline(map.bounds,height,174)]

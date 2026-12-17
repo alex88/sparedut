@@ -99,6 +99,26 @@ export const SKIES: Record<Sky, SkyPalette> = {
   }
 }
 
+export const cloudField = `
+      uniform vec2 uFlow;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+      }
+      float billows(vec2 q) {
+        mat2 r = mat2(1.64, -1.32, 1.32, 1.64);
+        float n = 0.0, a = 0.53;
+        for (int i = 0; i < 5; i++) {
+          n += a * noise(q);
+          q = r * q + 2.7;
+          a *= 0.5;
+        }
+        return n;
+      }
+`
+
 /** Sky on a unit sphere drawn at the far plane (no need to make it big). */
 export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
   const p = SKIES[sky]
@@ -110,6 +130,7 @@ export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
       uHorizon: { value: new THREE.Color(p.horizon) },
       uSun: { value: sunDir.clone().normalize() },
       uTime: { value: 0 },
+      uFlow: { value: new THREE.Vector2() },
       uGlow: { value: v(p.glow) },
       uHalo: { value: v(p.halo) },
       uDisc: { value: v(p.disc) },
@@ -131,22 +152,7 @@ export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
       uniform vec3 uZenith, uMid, uHorizon, uSun, uGlow, uHalo, uDisc, uCloudDark, uCloudLit;
       uniform float uTime, uDiscCos, uCloudAlpha, uStars;
       varying vec3 vDir;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
-      }
-      float billows(vec2 q) {
-        mat2 r = mat2(1.64, -1.32, 1.32, 1.64);
-        float n = 0.0, a = 0.53;
-        for (int i = 0; i < 5; i++) {
-          n += a * noise(q);
-          q = r * q + 2.7;
-          a *= 0.5;
-        }
-        return n;
-      }
+      ${cloudField}
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
@@ -168,8 +174,9 @@ export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
         col += uDisc * disc * (1.0 - uStars * 0.3 * noise(d.xy * 1400.0 + d.z * 700.0));
         // streaky clouds, denser towards the horizon
         if (h > 0.0) {
-          vec2 q = d.xz / (h + 0.105) * vec2(2.1, 3.5) + vec2(uTime * 0.008, 0.);
-          float n = billows(q) + ${sky === "storm" ? "0.12" : "0.0"};
+          vec2 drift = uFlow * uTime * .009;
+          vec2 q = d.xz / (h + 0.105) * vec2(2.1, 3.5);
+          float n = billows(q - drift) + (noise(q * 3.4 - drift * 1.52)-.5)*.11 + ${sky === "storm" ? "0.12" : "0.0"};
           float cover = smoothstep(0.51, 0.72, n) * smoothstep(0.0, 0.105, h);
           float rim = smoothstep(0.46, 0.56, n) * (1.0 - smoothstep(0.53, 0.67, n));
           float light = clamp(0.32 + 0.52 * s * s + 0.23 * rim - 1.2 * (n - 0.55), 0.0, 1.0);
@@ -298,6 +305,7 @@ export function firStand(trees: Inst, near = false) {
   geo.computeVertexNormals()
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
   mat.name = "fir"
+  mat.userData.wind = "crown"
   return trees.build(geo, mat, near)
 }
 
@@ -376,9 +384,10 @@ function hillsideForest(geo: THREE.PlaneGeometry, r: () => number, id: MapId) {
     trees.push(matrix, tint.copy(dark).lerp(pale, r() * 0.65))
   }
   const boughs = mergeGeometries([0, 1, 2].map(i =>
-    new THREE.PlaneGeometry(6.7, 11).translate(0, 5.5, 0).rotateY(i * Math.PI / 3)
+    new THREE.PlaneGeometry(6.7, 11, 1, 3).translate(0, 5.5, 0).rotateY(i * Math.PI / 3)
   ))
   const canopy = new THREE.MeshLambertMaterial({ map: firCrown(), side: THREE.DoubleSide, alphaTest: 0.39 })
+  canopy.userData.wind = "crown"
   canopy.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("fogColor", "fogColor * 0.51"))
   }

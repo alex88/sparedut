@@ -242,10 +242,11 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   for (const b of BUILDINGS) {
     for (const blk of buildingBlocks(b)) if (blk.look === "muro") buildingKeys.add(key(blk))
   }
-  if (gemona) buildGlemone(B, root, BUILDINGS)
-  if (map.id === "venzone") houses(B, root, BUILDINGS, map.id)
+  const flues: V[] = []
+  if (gemona) buildGlemone(B, root, BUILDINGS, flues)
+  if (map.id === "venzone") houses(B, root, BUILDINGS, map.id, flues)
   // Sagre's stone church is dressed separately by its map scenery.
-  if (map.id === "sagre") houses(B, root, BUILDINGS.filter(b => b.mat !== "pietraChiara"), map.id)
+  if (map.id === "sagre") houses(B, root, BUILDINGS.filter(b => b.mat !== "pietraChiara"), map.id, flues)
 
   /** Pitched roof (ridge along the long side): tiles, gables, eaves soffit, ridge. */
   function roof(x0: number, z0: number, x1: number, z1: number, yTop: number, gable: THREE.Color, rise0?: number, gableKey: K = "intonaco") {
@@ -769,7 +770,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     material.name = "insegnis"
     return { material, regions }
   }
-  const kit: SceneryKit = { map, B, I, root, MATS, tex, atlas, R, C, groundAt, face, orient, cylBetween, sphere, roof, win, door, paint }
+  const kit: SceneryKit = { map, B, I, root, flues, MATS, tex, atlas, R, C, groundAt, face, orient, cylBetween, sphere, roof, win, door, paint }
   const air = atmosphere(kit)
   const live: SceneryLive = scenery?.build(kit) ?? {}
 
@@ -899,6 +900,8 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   if (scenery) root.add(...scenery.backdrop(kit))
   else root.add(makeTown({ ...tex, facciata:townElevation() }))
 
+  air.install(sky.material as THREE.ShaderMaterial)
+
   // Dynamic parts.
   const dyn = createDynamic(root, envMap, map)
   const scars = createScars(root, air.tiles, dyn.barriers)
@@ -974,7 +977,6 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     },
     light: { sun, hemisphere: hemi, direction: sunDir, environment: envMap, indirect: indirect.sample },
     update(dt: number, t: number, frame: WorldFrame) {
-      ;(sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t
       for (const [i, h] of hay.entries()) {
         const b = Math.sin(t * 2.1 + i * 1.3)
         h.scale.set(1 - b * 0.015, 1 + b * 0.05, 1 - b * 0.015)
