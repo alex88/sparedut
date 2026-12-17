@@ -1,6 +1,7 @@
 {
   "name": "sparedut",
   "private": true,
+  "packageManager": "pnpm@12.10.1",
   "type": "module",
   "license": "MIT",
   "dependencies": {
