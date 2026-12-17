@@ -1152,3 +1152,31 @@ html.in-match[data-device="touch"] #perf { top: var(--free-t); left: var(--free-
   .pw-dialog:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 8px; }
   .pw-scrim:is([data-starting-style], [data-ending-style]) { opacity: 0; }
 }
+
+/* The camera gets the middle of the frame. Put the existing lobby and
+   results actions in a bottom bar, still in their own focus-trapped dialogs. */
+#cinema { position: absolute; inset: 0; z-index: 4; pointer-events: none; background: linear-gradient(180deg,#07131373, transparent 25% 72%,#06111180);
+  box-shadow: inset 0 3.8vh #071011, inset 0 -3.8vh #071011; }
+#cinema[hidden], #film-skip[hidden], .film-action[hidden] { display: none; }
+.film-title { position: absolute; top: max(8vh,env(safe-area-inset-top)); left: max(5vw,env(safe-area-inset-left)); padding: 11px 20px 14px;
+  max-width: 88vw; background: linear-gradient(100deg,#071a1cef,#091e20bd 86%,transparent); border-left: 3px solid var(--gold); }
+.film-title small { font: 700 clamp(10px,1vw,13px)/1.4 var(--sans); text-transform: uppercase; letter-spacing: .19em; color: var(--gold); }
+.film-title strong { display: block; font: 700 clamp(19px,2.7vw,38px)/1.17 var(--serif); color: #fff2d6; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.film-title i { display: block; margin-top: 9px; height: 2px; background: #e8ca8745; }
+.film-title b { display: block; height: 100%; background: var(--gold); transform-origin: left center; }
+#film-skip { pointer-events: auto; position: absolute; bottom: max(7vh,env(safe-area-inset-bottom)); right: max(5vw,env(safe-area-inset-right)); min-height: 44px; }
+html[data-film] #hud { background: transparent; }
+html[data-film] #hud > :not(.match-dialog, #cinema) { visibility: hidden; }
+html[data-film="tour"] #hud #muster.overlay, html[data-film="best"] #hud #endscreen.overlay {
+  display: block; position: fixed; inset: auto var(--right) max(5dvh,env(safe-area-inset-bottom)) var(--left);
+  margin: 0 auto; width: fit-content; min-width: 0; max-width: 92vw; max-height: 38dvh;
+  overflow: auto; padding: 7px; background: #051819de; container-type: normal; }
+html[data-film="tour"] #muster :is(.mu-head,.mu-leave,.mu-body,ui-dialog-title),
+html[data-film="best"] #endscreen :is(.overlay-body,ui-dialog-title) { display:none; }
+html[data-film] #hud :is(#muster .mu-foot,#endscreen .overlay-actions) {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; border: 0; padding: 0; gap: 7px; }
+html[data-film="tour"] #muster .mu-foot > :not(#m-tour,#m-countdown,#m-cancel) { display:none; }
+html[data-film="tour"] #muster .mu-countdown { flex: 0 1 auto; }
+html[data-film="tour"] #muster .mu-countdown small { display: none; }
+html[data-film] .film-action { color: var(--gold); border-color: var(--gold); }
+html[data-film] #hud :is(#muster,#endscreen)::backdrop { background: transparent; backdrop-filter: none; }
