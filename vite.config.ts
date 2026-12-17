@@ -1,3 +1,4 @@
+import { revisionInPage } from "./scripts/revision.ts"
 import { defineConfig } from "vite"
 import { rapierWithWasmFile } from "./scripts/rapier-wasm.ts"
 import { deployOriginInPage } from "./scripts/deploy-origin.ts"
@@ -10,7 +11,7 @@ export default defineConfig({
   root: "client",
   // The public address in the page's link previews, in every build; `dist/sw.js` and its
   // precache list, made from the build output: production only.
-  plugins: [deployOriginInPage(), serviceWorker()],
+  plugins: [revisionInPage(), deployOriginInPage(), serviceWorker()],
   // Rapier's WASM as its own file, not 4 MB of base64 in both the page's and the host worker's bundle.
   resolve: { alias: { "@dimforge/rapier3d-compat": rapierWithWasmFile("url") } },
   build: { outDir: "../dist", emptyOutDir: true, chunkSizeWarningLimit: 4000 },
