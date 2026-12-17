@@ -48,6 +48,8 @@ const SWING = 0.42
 /** The panel's strike: drawn back to the right, swept across in an arc, then back. */
 const BASH = 0.5
 const TOSS = 0.6
+const PICK_UP = 0.13
+const RELEASE = 0.52
 /** How far the sight stays below the line of sight when aiming (m). */
 const AIM_DROP = 0.035
 const BOLT_CYCLE = 0.65
@@ -201,16 +203,15 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
   flash.visible = false
   flash.renderOrder = 10
 
-  // left arm for throwing the boce of sgnape
-  const toss = new THREE.Group()
-  scene.add(toss)
-  arm(toss, new THREE.Vector3(), new THREE.Vector3(-0.2, -0.6, 0.75), [0, 0, 0])
+  // The bottle travels with the active weapon's support hand.
   const bottle = sgnapeBottle()
-  bottle.position.set(0.0, 0.0, -0.02)
-  bottle.rotation.set(-0.3, 0, 0.2)
+  bottle.position.set(0, -0.04, -0.02)
+  bottle.rotation.set(-0.3, 0, 0.24)
   bottle.scale.setScalar(0.8)
-  toss.add(bottle)
-  toss.visible = false
+  bottle.visible = false
+  const inverseRig = new THREE.Quaternion()
+  const throwRotation = new THREE.Quaternion()
+  const throwAngles = new THREE.Euler()
 
   let cur: Slot | null = null
   let swingBell: ReturnType<typeof hangingBell> | undefined
@@ -222,7 +223,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
   let swingT = -1
   let bashT = -1
   let boltT = -1
-  let tossT = -1
+  let tossT = TOSS
   let loaded = true
   let reloadHens = 0
   /** Whether a hen sat at the mouth when the cannon's reload began. */
@@ -255,6 +256,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
     const bell = cur.model.parts.bell
     swingBell = bell && hangingBell(bell, worldCamera)
     cur.model.root.visible = true
+    cur.leftArm.add(bottle)
     cur.model.muzzle.add(flash)
     flash.scale.setScalar(cur.hold.flash)
     swingT = -1
@@ -590,24 +592,11 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
     if (reload !== null) handW = clamp(animateReload(s, reload), 0, 1)
     else if (f.reload !== null && s.id === "lanciafrico") loaded = true
     if (handW > 0.001) s.leftArm.position.lerp(hand, handW)
-    s.leftArm.visible = s.model.left !== null || handW > 0.01
-
-    // throwing the bomb with the left hand
-    if (tossT >= 0) {
-      tossT += dt
-      const p = tossT / TOSS
-      toss.visible = p < 1
-      bottle.visible = p < 0.52
-      const up = ramp(p, 0, 0.35)
-      const fw = ramp(p, 0.35, 0.52)
-      const back = ramp(p, 0.55, 1)
-      toss.position.set(-0.26 + 0.08 * up + 0.1 * fw - 0.05 * back, -0.36 + 0.24 * up + 0.12 * fw - 0.4 * back, -0.34 - 0.06 * up - 0.3 * fw + 0.3 * back)
-      toss.rotation.set(0.3 * up - 0.9 * fw, 0.2, 0.3 * up)
-      bottle.rotation.z = 0.2 + p * 4
-      A.py -= 0.04 * bump(p, 0, 1)
-      A.rz -= 0.12 * bump(p, 0, 1)
-      if (p >= 1) tossT = -1
-    }
+    const supporting = s.model.left !== null || handW > 0.01
+    tossT = Math.min(tossT + dt, TOSS)
+    const toss = tossT / TOSS
+    A.py -= 0.04 * bump(toss, 0, 1)
+    A.rz -= 0.12 * bump(toss, 0, 1)
 
     // pendulum of the cramâr's pouch (the medic's `pouch` is a pump rod: it does not swing)
     if (s.id === "cramar" && s.model.parts.pouch) {
@@ -635,6 +624,24 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
     const ka = 1 - aimB
     rig.rotation.set(h.rot[0] * ka + A.rx - sw * 0.9, h.rot[1] * ka + A.ry, h.rot[2] * ka + A.rz)
     swingBell?.(dt)
+
+    // Blend from the current grip or reload pose into a camera-space throw.
+    // The wrist stays above the elbow through release, keeping the cuff below the eye.
+    s.leftArm.visible = supporting || toss < 1
+    s.leftArm.quaternion.identity()
+    bottle.visible = toss >= PICK_UP && toss < RELEASE
+    if (toss < 1) {
+      const up = ramp(toss, PICK_UP, 0.35)
+      const forward = ramp(toss, 0.35, RELEASE)
+      const back = ramp(toss, 0.55, 0.86)
+      const weight = supporting ? ramp(toss, 0, PICK_UP) - ramp(toss, 0.72, 1) : 1
+      inverseRig.copy(rig.quaternion).invert()
+      tmp.set(-0.26 + 0.08 * up + 0.1 * forward - 0.1 * back, -0.38 + 0.26 * up + 0.12 * forward - 0.38 * back, -0.34 - 0.06 * up - 0.3 * forward + 0.3 * back)
+      s.leftArm.position.lerp(tmp.sub(rig.position).applyQuaternion(inverseRig), weight)
+      throwAngles.set(h.rot[0] + 0.24 * up - 0.19 * forward, h.rot[1], h.rot[2] + 0.18 * up)
+      throwRotation.setFromEuler(throwAngles).premultiply(inverseRig)
+      s.leftArm.quaternion.slerp(throwRotation, weight)
+    }
 
     // flash
     flash.visible = fireT < 0.05 && h.flash > 0
@@ -702,7 +709,6 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
     update,
     setVisible(v) {
       rig.visible = v
-      toss.visible = v && tossT >= 0
     },
     muzzleWorld(target) {
       if (!cur) return target.setFromMatrixPosition(worldCamera.matrixWorld)
