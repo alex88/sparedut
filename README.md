@@ -27,8 +27,14 @@ All'avvio il server stampa gli indirizzi di rete locale: gli altri computer dell
 
 ### Su Cloudflare
 
-Con [Alchemy](https://alchemy.run) (`alchemy.run.ts`): il client come asset statici, le partite in un Durable Object
-(`server/worker.ts`, lo stesso `Hub` del server Bun) creato in Europa occidentale.
+Cloudflare serve il client come asset statici. Solo `/ws` arriva al Worker (`server/worker.ts`), che gestisce le partite
+in un Durable Object in Europa occidentale con lo stesso `Hub` del server Bun. Un deploy chiude le partite in corso.
+
+Con **Workers Builds** usa la radice del repository, lascia vuoto il comando di build e usa `npx wrangler deploy`
+per il deploy. La configurazione in `wrangler.jsonc` esegue già `pnpm build` per generare `dist/` e prepara il modulo
+WebAssembly di Rapier per il Worker. Con `npx wrangler deploy --dry-run` puoi verificare la build senza pubblicarla.
+
+Puoi anche usare [Alchemy](https://alchemy.run) (`alchemy.run.ts`) da locale o da GitHub Actions.
 
 ```sh
 pnpm exec alchemy profile edit --add Cloudflare    # una volta: login all'account Cloudflare
@@ -37,8 +43,7 @@ DEPLOY_DOMAIN=sparedut.example.com pnpm cf:deploy  # su un dominio dell'account
 pnpm cf:destroy
 ```
 
-Il primo deploy installa nell'account lo stato di Alchemy, condiviso con la CI.
-Un deploy chiude le partite in corso.
+Il primo deploy con Alchemy installa nell'account il suo stato, condiviso con la CI.
 
 ## Installare il gioco
 
