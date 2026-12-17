@@ -8,6 +8,7 @@ import type { Team } from "../shared/map.ts"
 import { TEAM_INFO } from "../shared/folklore.ts"
 import { WEAPONS, type WeaponId } from "../shared/weapons.ts"
 import { Baker, bakedMaterial, canvasTexture, clamp, damp, flashTex, ramp, rng } from "./models/kit.ts"
+import { blink, followThrough } from "./models/tailoring.ts"
 import { partsOf, travellerFabric } from "./models/people.ts"
 import { locomotion, SHANK, SOLE, THIGH } from "./models/gait.ts"
 import { collapse } from "./models/ragdoll.ts"
@@ -152,6 +153,15 @@ export function createAvatar(team: Team, name: string): Avatar {
   const gait = locomotion(hips, pelvis, legs)
   const spine = pivot(hips, 0, 0.06, 0)
   const torso = mesh(p.torso, spine)
+  const gear = mesh(p.gear, spine)
+  gear.position.y = .455
+  const pouches = p.pockets.map((g, i) => {
+    const m = mesh(g, spine)
+    m.position.set(i ? .134 : -.134, .067, -.094)
+    return m
+  })
+  const seed = rng(object.id * 1237)() * 3.2
+  const fabricMotion = followThrough(gear, pouches, seed)
   const neck = pivot(spine, 0, 0.56, 0)
   const head = mesh(p.head, neck)
   const cheeks = mesh(sp.cheeks, neck, mat)
@@ -296,6 +306,7 @@ export function createAvatar(team: Team, name: string): Avatar {
           // to initialise their joints, also covering late arrivals in a match.
           if (!lastLive) update(0.1, { ...pose, alive: true })
           const motion = lastLive ?? pose
+          head.morphTargetInfluences![0] = 1
           deadT = 0
           aim.visible = label.visible = muzzleFlash.visible = aura.visible = frico.visible = cheeks.visible = false
           for (const leg of legs) leg.ankle.quaternion.identity()
@@ -353,7 +364,11 @@ export function createAvatar(team: Team, name: string): Avatar {
       const { crouch, lean, twist, roll, swing, drive } = gait(dt, pose, yaw, reset)
       ready = damp(ready, pose.firing || Math.hypot(pose.vx, pose.vz) < 5 ? 1 : 0, 6, dt)
       spine.rotation.set(-lean + pitch * 0.2, twist, roll)
-      neck.rotation.set(pitch * 0.55 - spine.rotation.x * 0.5, -twist, -roll * 0.8)
+      const breath = Math.sin(t * 1.58 + seed * 2)
+      torso.scale.set(1 + .006 * breath, 1 + .003 * breath, 1 + .014 * breath)
+      fabricMotion(dt, pose, yaw, swing, drive, t, reset)
+      head.morphTargetInfluences![0] = blink(t, seed)
+      neck.rotation.set(pitch * 0.55 - spine.rotation.x * 0.5 + .01 * breath, -twist + .41 * clamp(dy, -.45, .45), -roll * 0.8)
 
       // weapon and arms follow the pitch; recoil on the flash
       kick.step(dt)
@@ -451,6 +466,11 @@ export function createAvatar(team: Team, name: string): Avatar {
       pelvis.geometry = p.pelvis
       torso.geometry = p.torso
       head.geometry = p.head
+      head.updateMorphTargets()
+      gear.geometry = p.gear
+      gear.morphTargetInfluences = undefined
+      gear.updateMorphTargets()
+      pouches.forEach((pouch, i) => { pouch.geometry = p.pockets[i] })
       for (const l of legs) {
         l.thigh.geometry = p.thigh
         l.shin.geometry = p.shin

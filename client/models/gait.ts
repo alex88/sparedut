@@ -11,6 +11,8 @@ export const SOLE = 0.456 - SHANK
 const TAU = Math.PI * 2
 const { smoothstep, clamp, lerp } = THREE.MathUtils
 const down = new THREE.Vector3(0, -1, 0)
+const sky = new THREE.Vector3(0, 1, 0)
+const hinge = new THREE.Vector3(1, 0, 0)
 interface Leg {
   thighP: THREE.Object3D
   knee: THREE.Object3D
@@ -18,10 +20,13 @@ interface Leg {
 }
 
 export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: Leg[]) {
-  const feet = legs.map(() => ({ target: new THREE.Vector3(), pitch: 0, yaw: 0, ground: 0 }))
+  const feet = legs.map(() => ({
+    target: new THREE.Vector3(), pitch: 0, yaw: 0, ground: 0, tilt: new THREE.Quaternion(),
+    support: sky.clone(), planted: false, anchor: new THREE.Vector3()
+  }))
   const reach = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3()
   const basis = new THREE.Matrix4()
-  const origin = new THREE.Vector3()
+  const origin = new THREE.Vector3(), normal = new THREE.Vector3(), edge = new THREE.Vector3()
   let phase = 0, weight = 0, run = 0, crouch = 0, forward = 1, side = 0
   let airborne = false, flight = 0, lead = 0, vertical = 0, elapsed = 1, impact = 0
   const pose = { crouch: 0, lean: 0, twist: 0, roll: 0, swing: 0, drive: 0 }
@@ -44,6 +49,7 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
     knee.rotation.x = -Math.acos(clamp(cosKnee, -1, 1))
     // Cancel both parents before applying the orientation of the sole.
     ankle.quaternion.multiplyQuaternions(thighP.quaternion, knee.quaternion).invert()
+    ankle.quaternion.multiply(feet[i].tilt)
     ankle.rotateY(yaw)
     ankle.rotateX(pitch)
   }
@@ -63,7 +69,11 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
       phase = elapsed = impact = vertical = 0
       flight = Number(!p.grounded)
       airborne = false
-      for (const foot of feet) foot.ground = 0
+      for (const foot of feet) {
+        foot.ground = 0
+        foot.support.copy(sky)
+        foot.planted = false
+      }
     }
 
     if (!p.grounded && !airborne) {
@@ -127,20 +137,49 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
       z = lerp(z, leading ? -0.205 - 0.069 * ascent : 0.194 + 0.119 * tuck, flight)
       lift = lerp(lift, (leading ? 0.315 : 0.196) * tuck + 0.039 * (1 - falling), flight)
       pitch = lerp(pitch, leading ? 0.09 - tuck * 0.34 : -0.09 - tuck * 0.7, flight)
-      const x = s * (0.132 + 0.071 * crouch + 0.064 * Math.abs(side)) + side * sweep * moving * 0.73
+      let x = s * (0.132 + 0.071 * crouch + 0.064 * Math.abs(side)) + side * sweep * moving * 0.73
       foot.yaw = -s * (0.094 + crouch * 0.28) - side * moving * 0.26
-      // Only accept nearby changes in floor height (ramps, low steps).
+      // Hold the foot in world space through turns and changes in speed.
+      // Release a stale contact on a network correction or a long stride.
+      origin.set(p.x + x * cy + z * sy, p.y + 0.28, p.z + z * cy - x * sy)
+      const plant = p.grounded && !liftOff && weight > 0.6
+      if (plant && foot.planted && Math.hypot(origin.x - foot.anchor.x, origin.z - foot.anchor.z) < 0.105) {
+        const lock = 1 - smoothstep(stance, 0.65, 1)
+        origin.x = lerp(origin.x, foot.anchor.x, lock)
+        origin.z = lerp(origin.z, foot.anchor.z, lock)
+        x = (origin.x - p.x) * cy - (origin.z - p.z) * sy
+        z = (origin.x - p.x) * sy + (origin.z - p.z) * cy
+      } else foot.anchor.copy(origin)
+      foot.planted = plant
+
       let ground = 0
-      if (p.grounded && p.surface) {
-        origin.set(p.x + x * cy + z * sy, p.y + 0.28, p.z + z * cy - x * sy)
-        const hit = p.surface(origin, down, 0.56)
-        if (hit && hit.normal.y > 0.65) ground = 0.28 - hit.dist
+      normal.copy(sky)
+      const hit = p.grounded && p.surface?.(origin, down, 0.56)
+      if (hit && hit.normal.y > 0.65 && hit.dist > 0) {
+        ground = 0.28 - hit.dist
+        const n = hit.normal
+        normal.set(n.x * cy - n.z * sy, n.y, n.x * sy + n.z * cy).normalize()
+        normal.lerp(sky, smoothstep(lift, 0.025, 0.16)).normalize()
       }
-      // Clear a rising step immediately. Ease down when stepping off a ledge.
-      foot.ground = reset || ground > foot.ground ? ground : damp(foot.ground, ground, 32, dt)
+      foot.support.lerp(normal, reset || !p.surface ? 1 : 1 - Math.exp(-34 * dt)).normalize()
+      foot.tilt.setFromUnitVectors(sky, foot.support)
       foot.pitch = pitch
-      // Roll around the heel at touchdown, then around the toe at push-off.
-      const sole = SOLE * Math.cos(pitch) + (pitch > 0 ? 0.063 : -0.19) * Math.sin(pitch)
+      // Roll about the point of contact in the plane of the ramp.
+      const sole = (SOLE * Math.cos(pitch) + (pitch > 0 ? 0.063 : -0.19) * Math.sin(pitch)) / foot.support.y
+      if (hit && p.surface && lift < 0.12) {
+        // At the lip of a step the heel and toe can be on different slabs.
+        // Never pull an unsupported boot down to the bottom of a drop.
+        for (const end of [-0.19, 0.063]) {
+          edge.set(0, -SOLE, end).applyAxisAngle(hinge, pitch)
+          edge.applyAxisAngle(sky, foot.yaw).applyQuaternion(foot.tilt)
+          const offset = edge.y
+          edge.set(origin.x + edge.x * cy + edge.z * sy, origin.y, origin.z + edge.z * cy - edge.x * sy)
+          const ledge = p.surface(edge, down, 0.56)
+          if (ledge && ledge.normal.y > 0.65 && ledge.dist > 0 && Math.abs(ledge.dist - hit.dist) < 0.23)
+            ground = Math.max(ground, 0.28 - ledge.dist - offset - sole)
+        }
+      }
+      foot.ground = reset || ground > foot.ground ? ground : damp(foot.ground, ground, 32, dt)
       foot.target.set(x, foot.ground + lift + sole, z)
       // Lower the pelvis if a planted foot would have to stretch a bone.
       const lateral = x - socket.x - sway, depth = z - socket.z - sit
