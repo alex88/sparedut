@@ -49,7 +49,7 @@ const bar = (all: readonly number[]) => {
 const healthBar = bar(PRIMARIES.map((p) => CLASSES[p].hp))
 const speedBar = bar(PRIMARIES.map((p) => CLASSES[p].speed))
 
-const TILES: readonly PrimaryTile[] = PRIMARIES.map((primary) => {
+export const PRIMARY_TILES: readonly PrimaryTile[] = PRIMARIES.map((primary) => {
   const { hp, speed } = CLASSES[primary]
   return { primary, bars: { health: healthBar(hp), speed: speedBar(speed) } }
 })
@@ -286,7 +286,7 @@ export class MusterModel {
     return {
       tag: screen.tag,
       sides,
-      picker: { chosen: picker.chosen, locked: picker._tag === "locked", tiles: TILES },
+      picker: { chosen: picker.chosen, locked: picker._tag === "locked", tiles: PRIMARY_TILES },
       actions,
       chat: this.lines,
       hostTools: this.host ? { single: screen.tag === "muster" } : null,

@@ -17,7 +17,7 @@ import { INTERFACE_ACTIONS } from "./training/interface.ts"
 import { isStepId, isStepOf, STATION_IDS, type StepId } from "./training/index.ts"
 import { DEVICES } from "./devices.ts"
 
-export const PROTOCOL_VERSION = 16
+export const PROTOCOL_VERSION = 17
 export const MAX_PLAYERS = 16
 export const SNAPSHOT_EVERY = 2 // ticks: 30 snapshots per second
 /** The longest round trip a client reports, in milliseconds. */
@@ -227,6 +227,11 @@ export interface SnapSelf {
   readonly killer: string | null
   readonly arsenal: ArsenalValue
   readonly alive: boolean
+  /**
+   * The next primary the player asked for during this live match, which their next respawn brings
+   * (with its class); null, or absent, when none waits. Only in the player's own snapshot.
+   */
+  readonly nextPrimary?: PrimaryId | null
 }
 
 export interface Snapshot {

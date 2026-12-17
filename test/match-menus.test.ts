@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { afterEscape, botButtons, botMessage, endFocus, focusOnOpen, menuPrimary, musterCountdown, musterFocus, musterScreen, nextFocus, primaryPicker, singleOf, singleValue, startsAtOnce } from "../client/match-menus.ts"
+import { afterEscape, botButtons, botMessage, endFocus, focusOnOpen, menuPrimary, musterCountdown, musterFocus, musterScreen, nextFocus, NextPrimary, primaryAsked, primaryPicker, singleOf, singleValue, startsAtOnce } from "../client/match-menus.ts"
 import type { RoomInfo } from "../shared/protocol.ts"
 
 test("Esc closes the in-match menus one step at a time", () => {
@@ -104,12 +104,103 @@ test("the host's start goes live at once when every other human member is ready,
   expect(startsAtOnce(room({ roster: room().roster.filter((r) => r.id !== "p2") }), "p1")).toBe(true)
 })
 
-test("the match menu offers the armoury only in a training; in a match it shows the primary, fixed until the Muster", () => {
-  expect(menuPrimary({ ...room(), mode: "bataie" }, "p1")).toEqual({ tag: "fixed", primary: "mulin" })
-  expect(menuPrimary({ ...room(), mode: "tampieste" }, "p2")).toEqual({ tag: "fixed", primary: "miedi" })
-  expect(menuPrimary({ ...room(), mode: "dutrine" }, "p1")).toEqual({ tag: "armoury" })
-  // Somebody not in the roster gets nothing, never the armoury.
-  expect(menuPrimary({ ...room(), mode: "bataie" }, "p9")).toEqual({ tag: "none" })
+test("the match menu offers the armoury only in a training, and never to somebody not in the roster", () => {
+  expect(menuPrimary({ ...room(), mode: "dutrine", single: null }, "p1")).toEqual({ tag: "armoury" })
+  expect(menuPrimary({ ...room(), mode: "bataie", single: null }, "p9", { phase: "Live" })).toEqual({ tag: "none" })
+})
+
+test("in a live match a player on the map, alive or dead, chooses their next primary; the one in hand is the snapshot's", () => {
+  const live = { ...room(), mode: "bataie" as const, single: null }
+  expect(menuPrimary(live, "p1", { phase: "Live" })).toEqual({ tag: "choose", primary: "mulin", next: null })
+  expect(menuPrimary(live, "p1", { phase: "Live", primary: "doplete", next: "miedi" })).toEqual({ tag: "choose", primary: "doplete", next: "miedi" })
+  // Asking for the one in hand is no change waiting.
+  expect(menuPrimary(live, "p1", { phase: "Live", primary: "doplete", next: "doplete" })).toEqual({ tag: "choose", primary: "doplete", next: null })
+})
+
+test("the Tampieste, a match not live, and a member not yet entered show the primary read-only", () => {
+  expect(menuPrimary({ ...room(), mode: "tampieste", single: null }, "p2", { phase: "Live" })).toEqual({ tag: "fixed", primary: "miedi" })
+  expect(menuPrimary({ ...room(), mode: "bataie", single: null }, "p1", { phase: "Over", next: "miedi" })).toEqual({ tag: "fixed", primary: "mulin" })
+  expect(menuPrimary({ ...waiting(), single: null }, "p2", { phase: "Live" })).toEqual({ tag: "fixed", primary: "miedi" })
+})
+
+test("under single weapon the tiles are locked on the room's primary", () => {
+  expect(menuPrimary({ ...room(), mode: "bataie", single: "cjampanili" }, "p1", { phase: "Live", next: "miedi" })).toEqual({ tag: "locked", primary: "cjampanili" })
+})
+
+test("a tile pressed asks for another primary, the one in hand cancels, and the same choice again sends nothing", () => {
+  const none = { tag: "choose", primary: "mulin", next: null } as const
+  const asked = { tag: "choose", primary: "mulin", next: "miedi" } as const
+  expect(primaryAsked(none, "miedi")).toEqual({ t: "primary", p: "miedi" })
+  expect(primaryAsked(asked, "doplete")).toEqual({ t: "primary", p: "doplete" })
+  expect(primaryAsked(asked, "mulin")).toEqual({ t: "primary", p: "mulin" })
+  expect(primaryAsked(asked, "miedi")).toBeNull()
+  expect(primaryAsked(none, "mulin")).toBeNull()
+  // Nothing to ask where the menu offers no choice.
+  expect(primaryAsked({ tag: "locked", primary: "cjampanili" }, "miedi")).toBeNull()
+  expect(primaryAsked({ tag: "fixed", primary: "mulin" }, "miedi")).toBeNull()
+})
+
+const snap = (tick: number, primary: "mulin" | "miedi" | "doplete", nextPrimary: "mulin" | "miedi" | "doplete" | null, phase: "Live" | "Over" | "Muster" = "Live") => ({
+  phase: { tag: phase },
+  tick,
+  you: { arsenal: { primary }, nextPrimary }
+})
+
+test("the next primary asked for shows at once, before the room answers, and while a paused match's snapshots stand still", () => {
+  const next = new NextPrimary()
+  next.snapshot(snap(100, "mulin", null))
+  expect(next.choose({ tag: "choose", primary: "mulin", next: null }, "miedi")).toEqual({ t: "primary", p: "miedi" })
+  expect(next.shown).toBe("miedi")
+  // Snapshots from before the room took it, and a pause that holds the tick: still shown.
+  for (let i = 0; i < 50; i++) next.snapshot(snap(100, "mulin", null))
+  expect(next.shown).toBe("miedi")
+  next.snapshot(snap(102, "mulin", "miedi"))
+  expect(next.shown).toBe("miedi")
+})
+
+test("cancelling with the one in hand shows no change at once", () => {
+  const next = new NextPrimary()
+  next.snapshot(snap(100, "mulin", "miedi"))
+  expect(next.shown).toBe("miedi")
+  expect(next.choose({ tag: "choose", primary: "mulin", next: "miedi" }, "mulin")).toEqual({ t: "primary", p: "mulin" })
+  expect(next.shown).toBeNull()
+  // The room still says miedi in a snapshot already on its way: the cancel holds.
+  next.snapshot(snap(101, "mulin", "miedi"))
+  expect(next.shown).toBeNull()
+  next.snapshot(snap(103, "mulin", null))
+  expect(next.shown).toBeNull()
+})
+
+test("an ask the room never takes is dropped once the match has moved on", () => {
+  const next = new NextPrimary(60)
+  next.snapshot(snap(100, "mulin", null))
+  next.choose({ tag: "choose", primary: "mulin", next: null }, "miedi")
+  next.snapshot(snap(150, "mulin", null))
+  expect(next.shown).toBe("miedi")
+  next.snapshot(snap(161, "mulin", null))
+  expect(next.shown).toBeNull()
+})
+
+test("the respawn that brings the primary asked for is the moment the browser remembers it", () => {
+  const next = new NextPrimary()
+  expect(next.snapshot(snap(100, "mulin", null))).toBeNull()
+  next.choose({ tag: "choose", primary: "mulin", next: null }, "miedi")
+  expect(next.snapshot(snap(102, "mulin", "miedi"))).toBeNull()
+  expect(next.snapshot(snap(400, "miedi", null))).toBe("miedi")
+  expect(next.shown).toBeNull()
+  // Nothing more to remember afterwards.
+  expect(next.snapshot(snap(402, "miedi", null))).toBeNull()
+})
+
+test("a match over before the respawn drops the next primary, and nothing is remembered", () => {
+  const next = new NextPrimary()
+  next.snapshot(snap(100, "mulin", null))
+  next.choose({ tag: "choose", primary: "mulin", next: null }, "miedi")
+  next.snapshot(snap(102, "mulin", "miedi"))
+  expect(next.snapshot(snap(200, "mulin", null, "Over"))).toBeNull()
+  expect(next.shown).toBeNull()
+  // The next match starts from the primary it had: entering it remembers nothing either.
+  expect(next.snapshot(snap(10, "mulin", null))).toBeNull()
 })
 
 // A field of controls: start and ready side by side under three tiles in a row.
@@ -149,4 +240,33 @@ test("a bot button sends its team; one naming no team adds a bot to the side wit
   expect(botMessage(room(), { delta: -1, team: null })).toEqual({ t: "bot", team: "malandanti", delta: -1 })
   const more = room({ roster: [...room().roster, { id: "bot-2", name: "Nart", team: "benandanti", primary: "cramar", ready: true, bot: true, away: false, place: "inMatch" }] })
   expect(botMessage(more, { delta: -1, team: null })).toEqual({ t: "bot", team: "benandanti", delta: -1 })
+})
+
+test("rapid picks retry only the last choice until the room confirms it, including cancellation", () => {
+  const next = new NextPrimary()
+  next.snapshot(snap(100, "mulin", null))
+  next.choose({ tag: "choose", primary: "mulin", next: null }, "miedi")
+  next.choose({ tag: "choose", primary: "mulin", next: "miedi" }, "doplete")
+  next.snapshot(snap(129, "mulin", "miedi"))
+  expect(next.retry()).toBeNull()
+  next.snapshot(snap(130, "mulin", "miedi"))
+  expect(next.retry()).toEqual({ t: "primary", p: "doplete" })
+  expect(next.retry()).toBeNull()
+  next.snapshot(snap(160, "mulin", "doplete"))
+  expect(next.retry()).toBeNull()
+  next.choose({ tag: "choose", primary: "mulin", next: "doplete" }, "mulin")
+  next.snapshot(snap(190, "mulin", "doplete"))
+  expect(next.retry()).toEqual({ t: "primary", p: "mulin" })
+  next.snapshot(snap(220, "mulin", null))
+  expect(next.retry()).toBeNull()
+})
+
+test("a respawn between two requests saves the applied choice and keeps the later one pending", () => {
+  const next = new NextPrimary()
+  next.snapshot(snap(100, "mulin", "miedi"))
+  next.choose({ tag: "choose", primary: "mulin", next: "miedi" }, "doplete")
+  expect(next.snapshot(snap(102, "miedi", null))).toBe("miedi")
+  expect(next.shown).toBe("doplete")
+  next.snapshot(snap(104, "miedi", "doplete"))
+  expect(next.snapshot(snap(300, "doplete", null))).toBe("doplete")
 })

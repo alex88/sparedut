@@ -5,14 +5,13 @@ import { MODES, pick, TEAM_INFO, type ModeId } from "../shared/folklore.ts"
 import type { Team } from "../shared/map.ts"
 import { FLAG_BIT, type BoardRow, type RoomInfo, type SnapSelf, type Snapshot } from "../shared/protocol.ts"
 import type { KillCause } from "../shared/sim/events.ts"
-import { usesAmmo, type WeaponId } from "../shared/weapons.ts"
+import { usesAmmo, type PrimaryId, type WeaponId } from "../shared/weapons.ts"
 import { maxHp, owned } from "../shared/sim/rules.ts"
 import type { ArsenalValue } from "../shared/sim/schema.ts"
 import type { PhaseView, TrainingView } from "../shared/sim/view.ts"
 import { isTraining, STATION_IDS } from "../shared/training/index.ts"
 import type { Device } from "./device.ts"
 import { t } from "./i18n.ts"
-import type { MenuPrimary } from "./match-menus.ts"
 import { classFigures } from "./menu-model.ts"
 import { panelPrompt, playPrompt, trainingPrompt, turretPrompt, type PanelSlot } from "./prompts.ts"
 import { announcesStep, NOT_SHOWN, stepMarksHtml, type PanelPlace } from "./training-panel.ts"
@@ -168,7 +167,12 @@ export class Hud {
     this.text("touch-reserve", endless ? "" : `/ ${ammo.reserve}`)
     this.data("touch-bomb", "n", String(a.bombs))
     this.data("touch-mine", "n", String(a.mines))
-    this.html("slots", shown.slots.map((s) => `<span class="${SLOT_CLASS[s.state]}">${s.key} ${t().weapons[s.id].short}</span>`).join(""))
+    // A next primary asked for: a quiet mark after the slots, or over the weapon's control on touch.
+    const next = you.alive ? nextPrimary(you) : null
+    const mark = next ? nextMarkHtml(next) : ""
+    this.html("slots", shown.slots.map((s) => `<span class="${SLOT_CLASS[s.state]}">${s.key} ${t().weapons[s.id].short}</span>`).join("") + mark)
+    this.toggle("touch-next", "hidden", !next)
+    this.html("touch-next", mark)
     const buffs: string[] = []
     if (a.sgnape > 0) buffs.push(`🍶 Sgnape ${Math.ceil(a.sgnape / 60)}s`)
     if (you.shield > 0) buffs.push(t().hud.shield)
@@ -356,6 +360,9 @@ export class Hud {
     this.html("death-by", you.killer ? s.deathBy(esc(names.get(you.killer) ?? "?")) : s.deathSelf)
     this.text("death-line", pick(s.deathLines, seed))
     this.text("death-timer", screen.spectate ? s.spectate : you.respawn > 0 ? s.respawnIn(Math.ceil(you.respawn / 60)) : "…")
+    const next = screen.spectate ? null : nextLife(you)
+    this.toggle("death-next", "hidden", !next)
+    this.html("death-next", next ? nextLifeHtml(next) : "")
   }
 
   chat(name: string, team: Team | null, text: string) {
@@ -533,6 +540,54 @@ export function hudSlots(a: ArsenalValue): { readonly slots: readonly HudSlot[];
   return { slots, sidearms: full }
 }
 
+/** What the HUD reads to say a next primary is waiting: the primary in hand, the kit, and the one asked for. */
+export interface NextPrimaryOf {
+  readonly arsenal: Pick<ArsenalValue, "primary" | "kit">
+  readonly nextPrimary?: PrimaryId | null
+}
+
+/**
+ * The primary the player comes back with at their next respawn, when it is not the one in hand:
+ * null when none was asked for, when the one asked for is the current one, and under single weapon,
+ * where there is nothing to change.
+ */
+export function nextPrimary(you: NextPrimaryOf): PrimaryId | null {
+  const next = you.nextPrimary ?? null
+  if (next === null || you.arsenal.kit !== "full" || next === you.arsenal.primary) return null
+  return next
+}
+
+/** The death screen's summary of a change waiting: the primary now and the next, and each class figure from one to the other. */
+export interface NextLife {
+  readonly now: PrimaryId
+  readonly next: PrimaryId
+  readonly figures: readonly (readonly [label: string, now: string, next: string])[]
+}
+
+export function nextLife(you: NextPrimaryOf): NextLife | null {
+  const next = nextPrimary(you)
+  if (next === null) return null
+  const now = you.arsenal.primary
+  const s = t()
+  const after = classFigures(s, next)
+  return { now, next, figures: classFigures(s, now).map(([label, value], i) => [label, value, after[i][1]] as const) }
+}
+
+/** The mark in the weapon panel while alive: the next primary's short name, the full name as its title. */
+const nextMarkHtml = (next: PrimaryId) => {
+  const w = t().weapons[next]
+  return `<span class="next-mark" title="${esc(t().hud.nextLife(w.name))}">↻ ${esc(w.short)}</span>`
+}
+
+/** The death screen's "you come back with": now → next, and the figures from one class to the other. */
+function nextLifeHtml(v: NextLife) {
+  const s = t()
+  const figures = v.figures.map(([label, now, next]) => `${esc(label)} ${esc(now)} → <b>${esc(next)}</b>`).join(" · ")
+  return `<div class="death-next-label">${esc(s.hud.comeBackWith)}</div>
+    <div class="death-next-pair"><s>${esc(s.weapons[v.now].short)}</s><span aria-hidden="true">→</span><b>${esc(s.weapons[v.next].name)}</b></div>
+    <div class="death-next-figures">${figures}</div>`
+}
+
 /** Where a death is seen: the match's phase, the room's mode, and whether the player has been on the map, alive, in this match. */
 export interface DeathAt {
   readonly phase: PhaseView["tag"]
@@ -545,8 +600,8 @@ export interface DeathAt {
  * somebody who has not played this match yet (entered it, and about to come on, or entered during
  * its results). `nextMatch`, instead of a death, to somebody who entered a Tampieste after its
  * start: one life, so they play from the next match. Else the death: with the key that opens the
- * armoury (`armoury`) only in a training, the one place the primary changes, for in a match it is
- * fixed until the Muster; and in a live Tampieste, where the dead do not come back, that they
+ * armoury (`armoury`) only in a training, where a primary changes at once, for in a match a change
+ * is asked for in the match menu and arrives at the next respawn; and in a live Tampieste, where the dead do not come back, that they
  * watch until the end (`spectate`).
  */
 export type DeathScreen =
@@ -588,14 +643,6 @@ export function rosterHtml(room: RoomInfo, me: string) {
           .join("")}</ul>`
     )
     .join("")
-}
-
-/** The match menu's primary: read-only in a match, with its class and where it is changed. */
-export function primaryHtml(shown: MenuPrimary) {
-  if (shown.tag !== "fixed") return ""
-  const s = t()
-  const figures = classFigures(s, shown.primary).map(([label, value]) => `<span class="stat figure">${label}<b>${value}</b></span>`).join("")
-  return `<div class="muted">${s.pause.primary}</div><div class="pause-primary-name">${s.weapons[shown.primary].name}</div><div class="pause-primary-figures">${figures}</div><p class="muted">${s.pause.primaryFixed}</p>`
 }
 
 export { esc }

@@ -248,25 +248,8 @@ for (const host of HOSTS) {
       expect(me.last("snap")!.phase.tag).toBe("Live")
     })
 
-    test("a change of primary by a player on the map during a live match is refused: primary, weapon in hand and ammunition stay", () => {
-      const { connect, play } = harness(host.make)
-      const me = connect()
-      me.say({ ...create, primary: "doplete" })
-      const { you } = me.last("joined")!
-      me.say({ t: "start" })
-      play(120)
-      const before = me.last("snap")!
-      expect(before.phase.tag).toBe("Live")
-      expect(before.you?.arsenal.primary).toBe("doplete")
-      const rooms = me.got.filter((m) => m.t === "room").length
-      me.say({ t: "primary", p: "mulin" })
-      play(60)
-      const after = me.last("snap")!
-      expect(after.you?.arsenal).toEqual(before.you?.arsenal)
-      expect(after.players.find((p) => p.id === you)?.w).toBe("doplete")
-      expect(me.got.filter((m) => m.t === "room")).toHaveLength(rooms)
-      expect(me.last("room")!.room.roster.find((r) => r.id === you)?.primary).toBe("doplete")
-    })
+    // A change of primary by a player on the map during a live match waits for their next respawn:
+    // `test/next-primary.test.ts`.
 
     test("a player is shown firing while they hold the trigger with the weapon up, and not while sprinting, when it is lowered", () => {
       const { connect, play } = harness(host.make)
@@ -302,6 +285,8 @@ for (const host of HOSTS) {
       play(2)
       expect(me.last("snap")!.phase.tag).toBe("Over")
       expect(me.last("snap")!.you?.arsenal).toEqual(before)
+      // Not even as a next primary: there is no next life in this match.
+      expect(me.last("snap")!.you?.nextPrimary ?? null).toBeNull()
       expect(me.last("room")!.room.roster.find((r) => r.id === you)?.primary).toBe("doplete")
       for (let s = 0; s < 20 && me.last("snap")?.phase.tag !== "Muster"; s++) play(60)
       expect(me.last("snap")!.phase.tag).toBe("Muster")
@@ -640,19 +625,7 @@ describe("joining a match already on, on the game server", () => {
     expect(team(hostId)).toBe("benandanti")
   })
 
-  test("a change of primary by a member who has not entered is accepted, and refused once they are on the map", () => {
-    const { late, you, entry, play } = live()
-    late.say({ t: "primary", p: "cjampanili" })
-    expect(entry()?.primary).toBe("cjampanili")
-    late.say({ t: "enter" })
-    play(120)
-    expect(late.last("snap")!.you?.arsenal.primary).toBe("cjampanili")
-    late.say({ t: "primary", p: "mulin" })
-    play(30)
-    expect(entry()?.primary).toBe("cjampanili")
-    expect(late.last("snap")!.you?.arsenal.primary).toBe("cjampanili")
-    expect(late.last("snap")!.players.find((p) => p.id === you)?.w).toBe("cjampanili")
-  })
+  // A change of primary by a member who has not entered, and once they are on the map: `test/next-primary.test.ts`.
 
   test("a bot that would give up its seat keeps playing until the human enters", () => {
     const h = harness(HOSTS[0].make)

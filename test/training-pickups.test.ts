@@ -85,6 +85,9 @@ describe("a station's health and the class", () => {
     const { me, you, play } = begunAt("pickups", "cramar")
     me.say({ t: "primary", p: "mulin" })
     play(2)
+    // In a training the change arrives at once: nothing waits for a next life (#93).
+    expect(you().arsenal.primary).toBe("mulin")
+    expect(you().nextPrimary ?? null).toBeNull()
     me.say({ t: "goTo", station: "pickups" })
     play(4)
     expect(you().arsenal.primary).toBe("mulin")

@@ -111,7 +111,11 @@ export interface ArsenalValue {
   readonly kit: Kit
   readonly current: WeaponId
   readonly primary: PrimaryId
-  /** The player's own primary, for the next respawn. Under single weapon the room's is carried instead, and this is kept for when it is off. */
+  /**
+   * The player's own primary, for the next respawn. Under single weapon the room's is carried instead,
+   * and this is kept for when it is off. During a live match it can differ from `primary`: the next
+   * primary the player asked for, taken at their next respawn and dropped when the match ends.
+   */
   readonly nextPrimary: PrimaryId
   /** What is carried in slot 3: the Lanciafrico or the casot's panel, never both; null when nothing. */
   readonly power: PowerId | null
@@ -279,7 +283,12 @@ export const Join = Descriptor.Event<{
 export const Leave = Descriptor.Event<{ readonly session: string }>()("Sparedut/Leave")
 export const InputArrived = Descriptor.Event<{ readonly session: string; readonly input: PlayerInput }>()("Sparedut/InputArrived")
 export const ChangeTeam = Descriptor.Event<{ readonly session: string; readonly team: Team }>()("Sparedut/ChangeTeam")
-export const ChangePrimary = Descriptor.Event<{ readonly session: string; readonly primary: PrimaryId }>()("Sparedut/ChangePrimary")
+/**
+ * From the host: a player's change of primary. Now (`next` false: the Muster, the training) it
+ * arrives at once. As the next primary (`next`: a player on the map while the match is live) it
+ * waits for their next respawn, and is dropped if the match is no longer live.
+ */
+export const ChangePrimary = Descriptor.Event<{ readonly session: string; readonly primary: PrimaryId; readonly next: boolean }>()("Sparedut/ChangePrimary")
 /**
  * The host's start. In the Muster it begins the countdown (again from the beginning, if one is
  * running) or, `now`, the match at once; during a match it sends the room back to the Muster.

@@ -36,16 +36,116 @@ export function focusOnOpen(which: MatchMenu, previous: MatchMenu): string | nul
 }
 
 /**
- * What the match menu offers for the primary: in a training the armoury, where it changes on the
- * spot; in a match the player's primary, read-only, for it is fixed until the Muster (nothing for
- * somebody not in the roster: never the armoury outside a training).
+ * What the match menu offers for the primary.
+ * - `armoury`: a training, where the armoury changes it on the spot.
+ * - `choose`: a live match the player is on the map in, alive or dead: the primaries as the
+ *   Muster's tiles, the one in hand (`primary`) and the one asked for the next life (`next`, null
+ *   when none waits). Another one pressed waits for the next respawn; the one in hand cancels.
+ * - `locked`: single weapon, nothing to change: the room's primary, the tiles locked.
+ * - `fixed`: the Tampieste (one life: nothing to come back with), or a match not live: read-only.
+ * - `none`: somebody not in the roster; never the armoury outside a training.
  */
-export type MenuPrimary = { readonly tag: "armoury" } | { readonly tag: "fixed"; readonly primary: PrimaryId } | { readonly tag: "none" }
+export type MenuPrimary =
+  | { readonly tag: "armoury" }
+  | { readonly tag: "choose"; readonly primary: PrimaryId; readonly next: PrimaryId | null }
+  | { readonly tag: "locked"; readonly primary: PrimaryId }
+  | { readonly tag: "fixed"; readonly primary: PrimaryId }
+  | { readonly tag: "none" }
 
-export function menuPrimary(room: Pick<RoomInfo, "mode" | "roster">, me: string): MenuPrimary {
+/**
+ * `shown`: what the match has for the player now, if anything: the primary in hand (the snapshot's,
+ * else the roster's) and the phase; and the next primary as the menu shows it (`NextPrimary.shown`).
+ */
+export function menuPrimary(
+  room: Pick<RoomInfo, "mode" | "roster" | "single">,
+  me: string,
+  shown: { readonly phase?: PhaseView["tag"]; readonly primary?: PrimaryId; readonly next?: PrimaryId | null } = {}
+): MenuPrimary {
   if (isTraining(room.mode)) return { tag: "armoury" }
-  const primary = room.roster.find((r) => r.id === me)?.primary
-  return primary ? { tag: "fixed", primary } : { tag: "none" }
+  const entry = room.roster.find((r) => r.id === me)
+  if (!entry) return { tag: "none" }
+  const primary = shown.primary ?? entry.primary
+  if (room.single) return { tag: "locked", primary: room.single }
+  if (shown.phase === "Live" && entry.place === "inMatch" && room.mode !== "tampieste") {
+    const next = shown.next ?? null
+    return { tag: "choose", primary, next: next === primary ? null : next }
+  }
+  return { tag: "fixed", primary }
+}
+
+/** What a press on a tile of the match menu sends, if anything: another primary asks for it, the one in hand cancels. */
+export function primaryAsked(shown: MenuPrimary, pressed: PrimaryId): ClientMessage | null {
+  if (shown.tag !== "choose") return null
+  const next = pressed === shown.primary ? null : pressed
+  return next === shown.next ? null : { t: "primary", p: pressed }
+}
+
+/** What the player's own snapshot tells about the next primary: the phase, the tick, and the player in it. */
+export interface NextPrimarySnapshot {
+  readonly phase: { readonly tag: PhaseView["tag"] }
+  readonly tick: number
+  readonly you: { readonly arsenal: { readonly primary: PrimaryId }; readonly nextPrimary?: PrimaryId | null } | null
+}
+
+/**
+ * The next primary on this side: the one the snapshots carry, and the one just asked for, shown at
+ * once while the room has not answered (in a paused Offline match the snapshots stand still, so
+ * it waits as long as the pause). An ask the room has not taken within `patience` ticks of the
+ * match is dropped. The match over (or back in the Muster) drops it all: the room has dropped it too.
+ */
+export class NextPrimary {
+  private confirmed: PrimaryId | null = null
+  private asked: { readonly next: PrimaryId | null; readonly tick: number; sent: number } | null = null
+  private inHand: PrimaryId | null = null
+  private tick = 0
+
+  constructor(private readonly patience = TICK_RATE * 2) {}
+
+  /** The next primary to show: the one just asked for, else the room's; null when none waits. */
+  get shown(): PrimaryId | null {
+    return this.asked ? this.asked.next : this.confirmed
+  }
+
+  /** A tile pressed in the match menu: what to send, if anything, and the next primary shown at once. */
+  choose(shown: MenuPrimary, pressed: PrimaryId): ClientMessage | null {
+    const send = primaryAsked(shown, pressed)
+    if (send && shown.tag === "choose") this.asked = { next: pressed === shown.primary ? null : pressed, tick: this.tick, sent: this.tick }
+    return send
+  }
+
+  /** A fast run through the tiles can exhaust the host's command allowance. Retry only the last
+   * choice, including a cancellation, at most twice a second while the match advances. */
+  retry(): ClientMessage | null {
+    if (!this.asked || !this.inHand || this.tick - this.asked.sent < TICK_RATE / 2) return null
+    this.asked.sent = this.tick
+    return { t: "primary", p: this.asked.next ?? this.inHand }
+  }
+
+  /**
+   * Reads a snapshot. Returns the primary a respawn has just brought, when it is the one asked
+   * for: the browser remembers it then, and not before (a match over first leaves it as it was).
+   */
+  snapshot(s: NextPrimarySnapshot): PrimaryId | null {
+    this.tick = s.tick
+    if (s.phase.tag !== "Live" || !s.you) {
+      this.reset()
+      return null
+    }
+    const now = s.you.arsenal.primary
+    const changed = this.inHand !== null && now !== this.inHand
+    const arrived = changed && (now === this.asked?.next || now === this.confirmed) ? now : null
+    const room = s.you.nextPrimary ?? null
+    if (this.asked && (this.asked.next === room || (changed && (this.asked.next === now || this.asked.next === null)) || s.tick - this.asked.tick > this.patience)) this.asked = null
+    this.confirmed = room
+    this.inHand = now
+    return arrived
+  }
+
+  reset() {
+    this.confirmed = null
+    this.asked = null
+    this.inHand = null
+  }
 }
 
 /** The end screen's first focus: another match for the host, who alone can start one; leaving for the rest. */

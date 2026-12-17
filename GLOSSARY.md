@@ -73,7 +73,7 @@ _Avoid_: Task, objective, hint
 ### Armoury
 
 **Primary**:
-The weapon a player chooses for a match. It cannot be changed while the match is on.
+The weapon a player chooses in the Muster and starts each life with. In a match with respawns, a player can choose a **next primary** in the match menu. It replaces the current primary and its class at the next respawn. Choosing the current primary cancels the request. An unused request expires at the end of the match.
 _Italian_: Arma principale
 _Avoid_: Main weapon, loadout
 

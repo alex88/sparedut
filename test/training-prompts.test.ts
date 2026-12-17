@@ -177,8 +177,12 @@ test("the prompt follows the device used last: a key, then the controller, then 
 const MUSTER = { fur: "Adunade", it: "Adunata" } as const
 
 for (const [lang, s] of Object.entries(STRINGS)) {
-  test(`${lang}: the armoury station says that in a match the primary is chosen in the Muster`, () => {
+  test(`${lang}: the armoury explains the Muster and choosing a primary for the next life`, () => {
     const view: TrainingView = { tag: "station", station: "armoury", step: "choosePrimary", count: 0, target: 1, unlocked: 6, completed: false }
-    for (const d of DEVICES) expect(trainingPrompt(s, view, d)).toContain(MUSTER[lang as keyof typeof MUSTER])
+    for (const d of DEVICES) {
+      const prompt = trainingPrompt(s, view, d)
+      expect(prompt).toContain(MUSTER[lang as keyof typeof MUSTER])
+      expect(prompt).toContain(lang === "fur" ? "prossime vite" : "prossima vita")
+    }
   })
 }

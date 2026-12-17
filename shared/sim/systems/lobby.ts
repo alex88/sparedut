@@ -3,7 +3,7 @@
  */
 import { IDLE_INPUT } from "../../input.ts"
 import { MAPS } from "../../maps/index.ts"
-import { freshArsenal, hpFor, kitOf, NO_STATS, primaryOf } from "../rules.ts"
+import { everyoneAlone, freshArsenal, hpFor, kitOf, NO_STATS, primaryOf } from "../rules.ts"
 import {
   Arsenal,
   Attackers,
@@ -14,6 +14,7 @@ import {
   Join,
   Leave,
   Life,
+  Match,
   Motion,
   Player,
   Post,
@@ -86,13 +87,18 @@ export const HandleTeamChanges = Game.System(
   {
     queries: { members: Members },
     resources: { rules: Game.System.readResource(Rules) },
-    events: { team: Game.System.readEvent(ChangeTeam), primary: Game.System.readEvent(ChangePrimary) }
+    events: { team: Game.System.readEvent(ChangeTeam), primary: Game.System.readEvent(ChangePrimary) },
+    machines: { match: Game.System.machine(Match) }
   },
-  ({ queries, resources, events }) => {
+  ({ queries, resources, events, machines }) => {
     const { data } = queries.members
     const teams = new Map(events.team.all().map((e) => [e.session, e.team]))
-    // Under single weapon nobody changes primary.
-    const primaries = new Map(resources.rules.get().single ? [] : events.primary.all().map((e) => [e.session, e.primary]))
+    const rules = resources.rules.get()
+    // Under single weapon nobody changes primary. A next primary is taken only while the match is
+    // live, and never in a mode with one life (nobody respawns to take it).
+    const takesNext = machines.match.get()._tag === "Live" && !everyoneAlone(rules)
+    const asked = rules.single ? [] : events.primary.all().filter((e) => !e.next || takesNext)
+    const primaries = new Map(asked.map((e) => [e.session, e]))
     if (teams.size === 0 && primaries.size === 0) return
     for (const m of queries.members.each()) {
       const session = data.player.get(m).session
@@ -103,10 +109,17 @@ export const HandleTeamChanges = Game.System(
         // Switching team while alive costs your life (no points to anyone).
         if (life._tag === "Alive") data.life.transition(m, { from: "Alive", to: "Dead", data: { respawn: 60, killer: null } })
       }
-      const primary = primaries.get(session)
+      const change = primaries.get(session)
+      if (!change) continue
+      const { primary } = change
+      // A next primary changes nothing in this life: the respawn takes it. Asking again replaces it;
+      // asking for the primary in hand cancels it.
+      if (change.next) {
+        data.arsenal.update(m, (a) => ({ ...a, nextPrimary: primary }))
+        continue
+      }
       // The new primary arrives immediately; if you were holding the old one, you switch to the new one.
       // Each weapon keeps its own ammo: switching back and forth reloads nothing.
-      if (!primary) continue
       // A new class: health above its maximum comes down to it.
       const life = data.life.get(m)
       if (life._tag === "Alive") data.life.update(m, { state: "Alive", data: (l) => ({ hp: hpFor(primary, l.hp), armor: l.armor, shield: l.shield }) })

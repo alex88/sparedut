@@ -24,7 +24,7 @@ import { PANEL_HP, PRIMARIES, usesAmmo, WEAPONS, type PrimaryId, type Slot, type
 import { firstPerson } from "./firstperson.ts"
 import type { Avatar, Fx, GameAudio, MotoseeEngine, P3, SoundName, TurretVisual, Viewmodel, WorldScene } from "./contracts.ts"
 import { Controls, trackedIn } from "./controls.ts"
-import { boardHtml, esc, fmtClock, Hud, primaryHtml, rosterHtml } from "./hud.ts"
+import { boardHtml, esc, fmtClock, Hud, rosterHtml } from "./hud.ts"
 import { t } from "./i18n.ts"
 import type { Look } from "./looks.ts"
 import type { Menu } from "./menu.ts"
@@ -41,8 +41,8 @@ import "@ui-sdk/web/dialog"
 import "@ui-sdk/web/select"
 import { takeAwayDeparted } from "./bodies.ts"
 import { alwaysChosen } from "./choice.ts"
-import { afterEscape, botButtons, botMessage, endFocus, focusOnOpen, MATCH_MENUS, menuPrimary, musterScreen, nextFocus, primaryPicker, singleValue, SINGLE_OFF, type BotButton, type MatchMenu, type MusterScreen, type PadDirection } from "./match-menus.ts"
-import { classFigures } from "./menu-model.ts"
+import { afterEscape, botButtons, botMessage, endFocus, focusOnOpen, MATCH_MENUS, menuPrimary, musterScreen, nextFocus, NextPrimary, primaryPicker, singleValue, SINGLE_OFF, type BotButton, type MatchMenu, type MenuPrimary, type MusterScreen, type PadDirection } from "./match-menus.ts"
+import { classBarsHtml, drawMenuPrimary } from "./menu-primary.ts"
 import { MusterModel, type MusterRow, type MusterView, type PrimaryTile } from "./muster-model.ts"
 import { pickerEntries } from "./touch.ts"
 import { onViewportChange } from "./viewport.ts"
@@ -212,6 +212,12 @@ export class Game {
   private musterCount = ""
   /** The countdown's seconds last drawn in the Muster (null: none running), undefined before it is drawn. */
   private musterLeft: number | null | undefined = undefined
+  /** The next primary asked for in a live match (#93): shown in the match menu at once, remembered by the browser when a respawn brings it. */
+  private nextPrimary = new NextPrimary()
+  /** Paused offline, only the last tile pressed needs to go to the room on resume. */
+  private offlinePick: ClientMessage | null = null
+  /** The match menu's primary section as last drawn, so that a snapshot draws it again only when it changed. */
+  private primaryShown = ""
   /** Where the armoury was opened from: Esc goes back there. */
   private loadoutFrom: "none" | "pause" = "none"
   /** When the browser released the pointer lock: the same Esc must not also close the pause menu. */
@@ -333,6 +339,8 @@ export class Game {
     this.played = false
     this.muster = new MusterModel(me, () => this.d.settings.primary)
     this.muster.room(room)
+    this.nextPrimary.reset()
+    this.offlinePick = null
     this.musterFrame = null
     this.clock = new MatchClock(() => performance.now())
     this.applySettings()
@@ -521,6 +529,7 @@ export class Game {
     // The player's last pick, sent again while the room does not have it.
     const pick = this.muster.snapshot(s)
     if (pick) this.d.net.send(pick)
+    this.followNextPrimary(s)
     // Broken-down doors no longer stop predicted movement or shots.
     this.physics.setDoors(s.doors.map((hp) => hp > 0))
     // A panel torn off leaves its gap: predicted shots pass through it (bodies still cannot).
@@ -1143,6 +1152,10 @@ export class Game {
     if (paused === this.clock.paused) return
     if (paused) this.clock.pause()
     else this.clock.resume()
+    if (!paused && this.offlinePick) {
+      if (this.running) this.d.net.send(this.offlinePick)
+      this.offlinePick = null
+    }
     // Leaving the match is no resume: the room is already gone.
     if (this.running) this.d.net.send({ t: "pause", paused })
   }
@@ -1164,10 +1177,55 @@ export class Game {
     const p = s.pause
     // A training's menu has its station list in place of the roster.
     if (training) return
-    $("p-primary").innerHTML = primaryHtml(menuPrimary(room, this.me))
+    this.drawPrimary()
     $("p-roster").innerHTML = rosterHtml(room, this.me)
     $("p-team").textContent = p.switchTeam(s.teams[this.otherTeam()].name)
     if (host) this.syncLevel("p", room)
+  }
+
+  /** The match menu's primary for this player now: the snapshot's primary in hand and phase, and the next primary shown. */
+  private menuPrimaryNow(): MenuPrimary {
+    if (!this.room) return { tag: "none" }
+    const s = this.snap
+    return menuPrimary(this.room, this.me, { phase: s?.phase.tag, primary: s?.you?.arsenal.primary, next: this.nextPrimary.shown })
+  }
+
+  /**
+   * The match menu's primary section (`menu-primary.ts`), drawn whole or in place. A tile pressed
+   * asks the room for the next primary, or cancels it; the menu shows it at once, even while an
+   * Offline match stands paused under the menu and its snapshots wait.
+   */
+  private drawPrimary() {
+    const el = document.getElementById("p-primary")
+    if (!el || !this.room) return
+    const shown = this.menuPrimaryNow()
+    this.primaryShown = JSON.stringify(shown)
+    drawMenuPrimary(el, shown, (p) => {
+      const send = this.nextPrimary.choose(this.menuPrimaryNow(), p)
+      if (send) {
+        if (this.clock.paused) this.offlinePick = send
+        else this.d.net.send(send)
+        this.d.audio.play("switch", { volume: 0.6 })
+      }
+      this.drawPrimary()
+    })
+  }
+
+  /**
+   * The next primary in the snapshot: in a training the armoury changes the primary at once, so
+   * nothing waits. A respawn that brings the one asked for makes it the browser's preferred
+   * primary, for the next room; a match over first leaves the preference as it was.
+   */
+  private followNextPrimary(s: Snapshot) {
+    if (!this.room || isTraining(this.room.mode)) return this.nextPrimary.reset()
+    const arrived = this.nextPrimary.snapshot(s)
+    const retry = this.nextPrimary.retry()
+    if (retry && !this.clock.paused) this.d.net.send(retry)
+    if (arrived && this.d.settings.primary !== arrived) {
+      this.d.settings.primary = arrived
+      this.d.saveSettings()
+    }
+    if (this.overlay === "pause" && JSON.stringify(this.menuPrimaryNow()) !== this.primaryShown) this.drawPrimary()
   }
 
   /** The host's bot skill as the room has it: set back from code, so only the host's own choice is sent (`bindBotTools`). */
@@ -1242,9 +1300,10 @@ export class Game {
         // An Offline room (a training too) has no code and no invite link: nobody else can come in.
         training
           ? `<div class="muted pause-reach">${this.entering ? s.training.chooseStation : s.training.menuLine}</div>`
-          : this.roomCodeHtml("p", room)
+          : // In a match the primary comes first, the room's code under it: on a phone on its side the code would push the choice out of view.
+            `<div class="pause-primary" id="p-primary"></div>${this.roomCodeHtml("p", room)}`
       }
-      ${training ? stationListHtml(stationEntries(this.snap?.training ?? null), s, this.entering ? entryChoice(this.snap?.training ?? null).continues : null) : `<div class="pause-primary" id="p-primary"></div><div class="roster" id="p-roster"></div>`}
+      ${training ? stationListHtml(stationEntries(this.snap?.training ?? null), s, this.entering ? entryChoice(this.snap?.training ?? null).continues : null) : `<div class="roster" id="p-roster"></div>`}
       ${
         training
           ? ""
@@ -1342,13 +1401,6 @@ export class Game {
     if (focused instanceof HTMLElement && focused.hidden && focused.classList.contains("mu-switch") && sides.canSwitch) $(`m-to-${TEAMS.find((team) => team !== sides.mine)}`).focus()
   }
 
-  /** A primary's health and speed: the armoury's figures, each with a bar to compare at a glance. */
-  private classBarsHtml(tile: PrimaryTile) {
-    const [[healthLabel, health], [speedLabel, speed]] = classFigures(t(), tile.primary)
-    const bar = (label: string, value: string, v: number) => `<span class="mu-stat">${label}<i style="--v:${v.toFixed(3)}"></i><b>${value}</b></span>`
-    return `<span class="mu-stats">${bar(healthLabel, health, tile.bars.health)}${bar(speedLabel, speed, tile.bars.speed)}</span>`
-  }
-
   /** The primary the player enters with, large: its name, its line and its class; and its tile marked. */
   private drawMusterChosen(view: OpenMuster) {
     const chosen = view.picker.chosen
@@ -1358,7 +1410,7 @@ export class Game {
     if (group && group.value !== chosen) group.value = chosen
     const s = t()
     const tile = view.picker.tiles.find((x) => x.primary === chosen)!
-    $("m-chosen").innerHTML = `<span class="tag">${s.muster.primary}</span><b>${s.weapons[chosen].name}</b><span class="blurb">${s.weapons[chosen].blurb}</span>${this.classBarsHtml(tile)}`
+    $("m-chosen").innerHTML = `<span class="tag">${s.muster.primary}</span><b>${s.weapons[chosen].name}</b><span class="blurb">${s.weapons[chosen].blurb}</span>${classBarsHtml(tile)}`
   }
 
   /**
@@ -1371,7 +1423,7 @@ export class Game {
     const { locked, chosen, tiles } = view.picker
     this.musterSingle = room.single
     const tile = (x: PrimaryTile) =>
-      `<ui-radio class="weapon mu-tile" value="${x.primary}" aria-labelledby="m-tile-${x.primary}"${locked ? " disabled" : ""}><b id="m-tile-${x.primary}">${x.primary === chosen && locked ? "🔒 " : ""}${s.weapons[x.primary].name}</b>${this.classBarsHtml(x)}</ui-radio>`
+      `<ui-radio class="weapon mu-tile" value="${x.primary}" aria-labelledby="m-tile-${x.primary}"${locked ? " disabled" : ""}><b id="m-tile-${x.primary}">${x.primary === chosen && locked ? "🔒 " : ""}${s.weapons[x.primary].name}</b>${classBarsHtml(x)}</ui-radio>`
     $("m-picker").innerHTML = `${locked ? `<p class="mu-lock" id="m-locked">${esc(s.muster.locked(s.weapons[chosen].name))}</p>` : ""}<ui-radio-group class="mu-tiles${locked ? " locked" : ""}" aria-label="${s.muster.primary}"${locked ? ' aria-describedby="m-locked"' : ""}>${tiles.map(tile).join("")}</ui-radio-group>`
     const group = $("m-picker").querySelector<HTMLElementTagNameMap["ui-radio-group"]>("ui-radio-group")!
     group.value = chosen

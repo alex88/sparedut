@@ -22,7 +22,8 @@ import {
   type Snapshot,
   type Place
 } from "../shared/protocol.ts"
-import { createSim, type GameEvent, type PostValue, type Sim, type WorldView } from "../shared/sim/index.ts"
+import { createSim, type GameEvent, type PlayerView, type PostValue, type Sim, type WorldView } from "../shared/sim/index.ts"
+import { everyoneAlone } from "../shared/sim/rules.ts"
 import { isTraining, TRAINING, type StationId } from "../shared/training/index.ts"
 import { teamSwitch } from "../shared/teams.ts"
 import { STATION_BOT_PRIMARY, type StationBot } from "../shared/training/station.ts"
@@ -45,7 +46,10 @@ export interface Member {
   place: Place
   name: string
   team: Team
-  /** The primary the member chose, kept under single weapon: the roster shows `primaryOf` this. */
+  /**
+   * The primary the member chose, kept under single weapon: the roster shows `primaryOf` this. A next
+   * primary asked for during a live match becomes it only when a respawn brings it (`takeRespawnedPrimaries`).
+   */
   primary: PrimaryId
   /** Marked ready in the Muster (cleared whenever the room enters it); a bot always is. */
   ready: boolean
@@ -266,17 +270,50 @@ export class Room {
   }
 
   /**
-   * The change-primary intent. The primary is fixed for the match: accepted only in the Muster, from
-   * a member who has not entered the match on, and in a training (where it arrives at once). Refused
-   * (false), with nothing changed, from a player on the map while a match is live or over, and from
-   * everybody under single weapon, where each member's own choice stays as it was.
+   * Whether a change of primary from this member waits for their next respawn: a human on the map
+   * while the match is live, in a mode where the dead come back (not the Tampieste's one life).
+   */
+  private takesNextPrimary(m: Member): boolean {
+    return this.matchOn && m.place === "inMatch" && !m.bot && this.world.phase.tag === "Live" && !everyoneAlone(this.settings)
+  }
+
+  /**
+   * The change-primary intent. In the Muster, from a member who has not entered the match on, and in
+   * a training it arrives at once. From a player on the map while the match is live it is their next
+   * primary (`takesNextPrimary`): nothing changes in this life, the next respawn brings it and its
+   * class, and only then is it the member's primary, for the following Muster too; asking again
+   * replaces it, asking for the primary in hand cancels it, and the match's end drops it. Refused
+   * with nothing changed, from a player on the map while the results are shown or in the
+   * Tampieste, and from everybody under single weapon, where each member's own choice stays as it was.
+   * Returns whether to broadcast a new roster. A pending choice stays private until the respawn.
    */
   setPrimary(id: string, primary: PrimaryId): boolean {
     const m = this.members.get(id)
-    if (!m || this.settings.single || (this.matchOn && m.place === "inMatch")) return false
+    if (!m || this.settings.single) return false
+    if (this.takesNextPrimary(m)) {
+      this.sim.primary(id, primary, true)
+      return false
+    }
+    if (this.matchOn && m.place === "inMatch") return false
     m.primary = primary
     if (m.place === "inMatch") this.sim.primary(id, primary)
     return true
+  }
+
+  /**
+   * A next primary taken at a respawn becomes the member's primary: the roster shows it, and the
+   * following Muster starts from it. True when a member's primary changed, so that the members are told.
+   */
+  private takeRespawnedPrimaries(): boolean {
+    if (!this.matchOn || this.settings.single) return false
+    let changed = false
+    for (const p of this.world.players) {
+      const m = this.members.get(p.session)
+      if (!m || m.bot || m.place !== "inMatch" || m.primary === p.arsenal.primary) continue
+      m.primary = p.arsenal.primary
+      changed = true
+    }
+    return changed
   }
 
   queueInput(id: string, input: PlayerInput) {
@@ -395,6 +432,7 @@ export class Room {
     const mustered = before !== "Muster" && world.phase.tag === "Muster"
     if (mustered) for (const m of this.humans) m.ready = false
     const swapped = (this.training && this.keepStationBots()) || this.seatWaiting()
+    const respawned = events.some((e) => e.t === "spawn") && this.takeRespawnedPrimaries()
     for (const e of events) {
       this.events.push(e)
       // Bots are furlans: now and then they comment.
@@ -406,7 +444,7 @@ export class Room {
     if (this.world.tick % 60 === 0) this.broadcast({ t: "board", rows: this.board() })
     // The roster names and colours the bodies the client draws from the snapshots: it must have the
     // new bots before the first snapshot that brings them, or they are drawn nameless in the wrong colours.
-    if (swapped || mustered) this.broadcast({ t: "room", room: this.info() })
+    if (swapped || mustered || respawned) this.broadcast({ t: "room", room: this.info() })
   }
 
   /**
@@ -508,11 +546,18 @@ export class Room {
               respawn: me.respawn,
               killer: me.killer,
               arsenal: me.arsenal,
-              alive: me.alive
+              alive: me.alive,
+              nextPrimary: this.nextPrimaryOf(me)
             }
           : null
       })
     }
+  }
+
+  /** A player's next primary, waiting for their respawn, or null when none waits (always outside a live match). */
+  private nextPrimaryOf(p: PlayerView): PrimaryId | null {
+    const { primary, nextPrimary } = p.arsenal
+    return this.matchOn && this.world.phase.tag === "Live" && !this.settings.single && nextPrimary !== primary ? nextPrimary : null
   }
 
   board(): BoardRow[] {

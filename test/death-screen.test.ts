@@ -16,7 +16,7 @@ test("nobody on the map, or alive, sees no death screen", () => {
   expect(deathScreen(dead, { phase: "Muster", mode: "bataie", played })).toEqual({ tag: "none" })
 })
 
-test("in a match the death screen does not offer to change the primary: it is fixed until the Muster", () => {
+test("in a match the death screen does not open the armoury: a change is asked for in the match menu", () => {
   for (const mode of ["bataie", "frico", "tampieste"] as const) {
     const screen = deathScreen(dead, { phase: "Live", mode, played })
     expect(screen.tag).toBe("dead")

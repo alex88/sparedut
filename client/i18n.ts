@@ -196,6 +196,9 @@ export interface Strings {
     readonly panelSlotTaken: string
     readonly turretHeat: string
     readonly turretHot: string
+    /** A next primary asked for during the match: the mark's title while alive, and the death screen's line over it. */
+    readonly nextLife: Fn
+    readonly comeBackWith: string
   }
   readonly game: {
     readonly sgnape: string
@@ -233,9 +236,18 @@ export interface Strings {
     readonly start: string
     readonly restart: string
     readonly hostOnly: string
-    /** The player's primary, read-only in a match: its label, and where it is changed. */
+    /** The player's primary in the match menu: its label, and where it is changed when it is read-only (the Tampieste). */
     readonly primary: string
     readonly primaryFixed: string
+    /**
+     * A live match's tiles (#93): the tag on the primary in hand, the tag on the one asked for the
+     * next life, the note with none asked for, the next weapon’s name and the button that cancels the change.
+     */
+    readonly inHand: string
+    readonly nextLife: string
+    readonly chooseNext: string
+    readonly nextLifeOf: Fn
+    readonly cancelNext: string
     /** The host tools' label. */
     readonly host: string
     /** The host's buttons that add or remove a bot in a team (its short name), or with no team named (null) in a mode with none. */
@@ -731,7 +743,9 @@ const fur: Strings = {
     touchTear: FUR_TOUCH.tear,
     panelSlotTaken: `Cul ${WEAPON_NAMES.lanciafrico.name} intor no tu puedis gjavâ vie il panel`,
     turretHeat: "Calôr",
-    turretHot: "SCJALDADE!"
+    turretHot: "SCJALDADE!",
+    nextLife: (name) => `Prossime vite: ${name}`,
+    comeBackWith: "Tu tornis cun"
   },
   game: {
     sgnape: "Salût!",
@@ -778,6 +792,11 @@ const fur: Strings = {
     hostOnly: "L'host (👑) al fâs partî la partide.",
     primary: "La tô arme principâl",
     primaryFixed: "E reste chê par dute la partide: si le cambie te Adunade.",
+    inHand: "In man",
+    nextLife: "Prossime vite",
+    chooseNext: "Sielç une altre: e rive cuant che tu tornis in pîts.",
+    nextLifeOf: (name) => `Prossime vite: ${name}`,
+    cancelNext: "No cambiâ",
     host: "Host:",
     addBot: (team) => (team ? `+ bot ${team}` : "+ bot"),
     removeBot: (team) => (team ? `− bot ${team}` : "− bot"),
@@ -1194,7 +1213,9 @@ const it: Strings = {
     touchTear: IT_TOUCH.tear,
     panelSlotTaken: `Con il ${WEAPON_NAMES.lanciafrico.name} addosso non puoi strappare il pannello`,
     turretHeat: "Calore",
-    turretHot: "SURRISCALDATA!"
+    turretHot: "SURRISCALDATA!",
+    nextLife: (name) => `Prossima vita: ${name}`,
+    comeBackWith: "Torni con"
   },
   game: {
     sgnape: "Salute!",
@@ -1253,6 +1274,11 @@ const it: Strings = {
     hostOnly: "L'host (👑) fa partire la partita.",
     primary: "La tua arma principale",
     primaryFixed: "Resta quella per tutta la partita: si cambia all'Adunata.",
+    inHand: "In mano",
+    nextLife: "Prossima vita",
+    chooseNext: "Scegline un'altra: arriva quando torni in piedi.",
+    nextLifeOf: (name) => `Prossima vita: ${name}`,
+    cancelNext: "Annulla cambio",
     host: "Host:",
     addBot: (team) => (team ? `+ bot ${team}` : "+ bot"),
     removeBot: (team) => (team ? `− bot ${team}` : "− bot"),

@@ -11,7 +11,7 @@ import { MAPS } from "../../maps/index.ts"
 import type { Winner } from "../events.ts"
 import { isTraining } from "../../training/index.ts"
 import { COUNTDOWN_TICKS, freshDoors, freshPanels, freshPickups, freshTurrets, FRESH_CART, FRESH_FLAGS, FRESH_HILL, NO_STATS, OVER_TICKS, RESPAWN_TICKS, START_GRACE_TICKS } from "../rules.ts"
-import { Attackers, CancelCountdown, Cart, Doors, Flags, Game, Hill, Life, Match, Out, Panels, Pickups, Player, Rules, Score, SetSingle, StartMatch, Stats, Tick, Turrets } from "../schema.ts"
+import { Arsenal, Attackers, CancelCountdown, Cart, Doors, Flags, Game, Hill, Life, Match, Out, Panels, Pickups, Player, Rules, Score, SetSingle, StartMatch, Stats, Tick, Turrets } from "../schema.ts"
 
 export const AdvanceTick = Game.System(
   "Sparedut/AdvanceTick",
@@ -29,6 +29,7 @@ export const MatchFlow = Game.System(
         selection: {
           player: Game.Query.read(Player),
           life: Game.Query.write(Life),
+          arsenal: Game.Query.write(Arsenal),
           stats: Game.Query.write(Stats),
           attackers: Game.Query.write(Attackers)
         }
@@ -76,6 +77,19 @@ export const MatchFlow = Game.System(
       }
       nextMachines.match.transition({ from: "Muster", to: "Live", data: { ends: tick + rules.timeLimitTicks } })
       events.out.emit({ t: "match", a: "start", winner: null })
+    }
+
+    /**
+     * The live match ends: a next primary nobody respawned with is dropped, and the player's primary
+     * stays what it was, for the following Muster. Not under single weapon, where the next primary
+     * is the player's own kept for when it is off, nor in a training, where a station lends one.
+     */
+    const dropNextPrimaries = () => {
+      if (rules.single || isTraining(rules.mode)) return
+      for (const m of queries.players.each()) {
+        const a = data.arsenal.get(m)
+        if (a.nextPrimary !== a.primary) data.arsenal.set(m, { ...a, nextPrimary: a.primary })
+      }
     }
 
     /**
@@ -149,9 +163,13 @@ export const MatchFlow = Game.System(
       case "Live": {
         const winner = verdict(match.ends)
         if (winner) {
+          dropNextPrimaries()
           nextMachines.match.transition({ from: "Live", to: "Over", data: { winner, restarts: tick + OVER_TICKS } })
           events.out.emit({ t: "match", a: "end", winner })
-        } else if (startRequested) muster("Live")
+        } else if (startRequested) {
+          dropNextPrimaries()
+          muster("Live")
+        }
         return
       }
       case "Over":

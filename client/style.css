@@ -299,6 +299,9 @@ button kbd { margin-inline-start: 6px; opacity: 0.7; }
 #slots span { padding: 1px 6px; border-radius: 4px; border: 1px solid var(--stone-line); opacity: 0.55; }
 #slots span.on { opacity: 1; border-color: var(--gold); color: var(--gold); }
 #slots span.off { opacity: 0.2; }
+/* A next primary asked for: a quiet mark after the slots, dashed, for it is not in hand yet. */
+.next-mark { display: inline-block; padding: 1px 6px; border-radius: 4px; border: 1px dashed var(--gold); color: var(--gold); font-size: 11px; white-space: nowrap; }
+#slots .next-mark { opacity: 0.9; border: 1px dashed var(--gold); }
 
 #chat { position: absolute; left: 22px; bottom: 150px; width: min(420px, 40vw); font-size: 13px; }
 #chat-log { display: flex; flex-direction: column; gap: 2px; }
@@ -349,6 +352,15 @@ button kbd { margin-inline-start: 6px; opacity: 0.7; }
 #death-line { font-family: var(--serif); font-style: italic; opacity: 0.85; margin-top: 6px; }
 #death-timer { font-size: 22px; margin-top: 8px; font-variant-numeric: tabular-nums; }
 .death-hint { font-size: 12px; opacity: 0.7; margin-top: 6px; }
+/* The next primary on the death screen: the one in hand struck out, the next in gold, the class figures from one to the other. */
+#death-next { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--stone-line); display: grid; gap: 2px; }
+.death-next-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+.death-next-pair { display: flex; justify-content: center; align-items: baseline; gap: 10px; font: 600 18px/1.2 var(--serif); }
+.death-next-pair s { color: var(--muted); text-decoration-thickness: 1px; }
+.death-next-pair span { color: var(--gold); }
+.death-next-pair b { font-size: 24px; color: var(--gold); }
+.death-next-figures { font-size: 12px; color: var(--muted); }
+.death-next-figures b { color: var(--ink); }
 #next-match { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); text-align: center; background: rgba(10, 8, 6, 0.72); border: 1px solid var(--stone-line); border-radius: 14px; padding: 14px 26px; max-width: min(520px, 86vw); font-size: 17px; }
 
 #board, .overlay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(16, 13, 10, 0.94); border: 1px solid var(--stone-line); border-radius: 14px; padding: 18px 22px; min-width: min(860px, 92vw); max-height: 86vh; overflow: auto; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); }
@@ -642,12 +654,42 @@ html[data-device="touch"] :is(#menu, #hud .overlay) kbd, html[data-device="touch
 .pause-share { text-align: end; }
 .pause-share button { min-block-size: var(--tap); }
 .pause-reach { font-size: 12px; margin-block-start: 4px; }
-/* The player's primary in the match menu: read-only, fixed until the Muster. */
+/* The player's primary in the match menu, read-only in the Tampieste. */
 .pause-primary { margin-block-start: 10px; font-size: 12px; }
 .pause-primary:empty { display: none; }
 .pause-primary-name { font: 600 16px/1.3 var(--serif); color: var(--ink); }
 .pause-primary-figures { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .pause-primary p { margin: 4px 0 0; }
+/* First in a match's menu, above the room's code: ruled off from it. */
+#pause .overlay-body > .pause-primary:first-child { margin-block-start: 0; padding-block-end: 10px; margin-block-end: 10px; border-block-end: 1px solid var(--stone-line); }
+#pause .overlay-body > .pause-primary:first-child:empty { display: none; }
+/*
+ * A live match's primary (#93): the Muster's tiles, a tag over each name (in hand, next life, or a
+ * blank that keeps the rows level). The tiles' focus ring stays inside the scrolling body.
+ */
+.pause-primary.np-section { display: grid; gap: 8px; font-size: 13px; }
+.np-tiles { padding: 3px; }
+.np-tile { align-items: stretch; }
+.np-tag { align-self: flex-start; font: 700 10px/1 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; padding: 3px 6px; border-radius: 5px; color: var(--muted); border: 1px solid var(--stone-line); }
+.np-tag.next { color: #1d1408; background: var(--gold); border-color: var(--gold); }
+.np-tag.np-blank { visibility: hidden; }
+.np-tag.np-blank::before { content: "·"; }
+/* The next life: checked, but its gold edge dashed, for it is not in hand yet. */
+.np-tile.np-next[data-checked] { border: 1px dashed var(--gold); box-shadow: none; background: color-mix(in oklch, var(--gold) 8%, transparent); }
+.np-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; color: var(--muted); }
+.np-note.on { color: var(--ink); }
+.np-note.on b { color: var(--gold); font-weight: 600; }
+.np-cancel { min-block-size: var(--tap); padding: 4px 10px; font-size: 13px; color: var(--muted); }
+.np-nums { display: none; font-size: 11px; color: var(--muted); white-space: nowrap; }
+/* A short screen (a phone on its side): the tiles lose their bars for the two numbers, so the seven fit in one row. */
+@media (max-height: 500px) {
+  .np-tiles { grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr)); gap: 5px; }
+  .np-tile { padding: 5px 7px; gap: 2px; }
+  .np-tile > b { font-size: 13px; }
+  .np-tile .mu-stats, .np-tag.np-blank { display: none; }
+  .np-tag { padding: 2px 4px; font-size: 9px; letter-spacing: 0.02em; }
+  .np-nums { display: block; }
+}
 .overlay .invite { font-size: clamp(32px, 1rem + 3vw, 44px); }
 .host-only { margin-block-start: 8px; }
 .host-label { white-space: nowrap; }
@@ -823,6 +865,16 @@ html.in-match[data-device="touch"] :is(.overlay, input) { user-select: text; -we
 #hud.touch #next-match { inset-inline-start: calc(var(--free-l) + var(--free-w) / 2); inset-block-start: calc(var(--free-t) + var(--free-h) / 2); transform: translate(-50%, -50%);
   inline-size: min(360px, var(--free-w)); padding: 10px 14px; font-size: 15px; }
 #hud.touch .death-title { font-size: clamp(24px, calc(var(--free-w) * 0.08), 36px); }
+/* With a next primary the card grows: it sits at the foot of the free area, clear of the kill feed at its top and the chat line at
+   its foot, and keeps the title, the timer and the change. */
+#hud.touch #death:has(#death-next:not(.hidden)) { inset-block: auto calc(100dvh - var(--free-t) - var(--free-h) + 30px); transform: translateX(-50%); padding: 8px 12px; }
+#hud.touch #death:has(#death-next:not(.hidden)) .death-title { font-size: 22px; }
+#hud.touch #death:has(#death-next:not(.hidden)) #death-timer { font-size: 16px; margin-top: 2px; }
+#hud.touch #death:has(#death-next:not(.hidden)) :is(#death-line, #death-by) { display: none; }
+#hud.touch .death-next-pair b { font-size: 20px; }
+/* The next primary's mark over the weapon's control. */
+#touch-next { position: absolute; left: var(--wx); top: calc(var(--wy) - 22px); width: var(--ww); display: grid; place-items: center; }
+#touch-next .next-mark { background: rgba(10, 8, 6, 0.72); }
 /* The death hint, the key legend: keys a touch player does not have. The armoury is in the match menu. */
 #hud.touch :is(.death-hint, .keys) { display: none; }
 #hud.touch #board { inset-inline-start: var(--free-l); inset-block-start: var(--free-t); transform: none; min-inline-size: 0; inline-size: var(--free-w); max-block-size: var(--free-h);

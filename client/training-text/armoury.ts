@@ -3,10 +3,9 @@ import type { StepTexts } from "./types.ts"
 
 export const ARMOURY_TEXT: StepTexts<"armoury"> = {
   fur: {
-    // Only the training changes the primary on the spot: a match fixes it in the Muster.
-    choosePrimary: (c) => `Vierç la armarie cun ${c} e sielç une altre arme principâl. In partide si le sielç te Adunade e e reste fin ae fin.`
+    choosePrimary: (c) => `Vierç la armarie cun ${c} e sielç une altre arme principâl. Chi e cambie daurman. In partide tu le sielzis te Adunade e dal menù tu puedis sielzi chê pe prossime vite.`
   },
   it: {
-    choosePrimary: (c) => `Apri l'armeria con ${c} e scegli un'altra arma principale. In partita si sceglie all'Adunata e resta fino alla fine.`
+    choosePrimary: (c) => `Apri l'armeria con ${c} e scegli un'altra arma principale. Qui cambia subito. In partita la scegli all'Adunata e dal menu puoi scegliere quella per la prossima vita.`
   }
 }

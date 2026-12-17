@@ -84,7 +84,8 @@ export function createSim(options: SimOptions) {
     leave: (session: string) => runtime.send(Leave, { session }),
     input: (session: string, input: PlayerInput) => runtime.send(InputArrived, { session, input }),
     team: (session: string, team: Team) => runtime.send(ChangeTeam, { session, team }),
-    primary: (session: string, primary: PrimaryId) => runtime.send(ChangePrimary, { session, primary }),
+    /** A change of primary: at once, or (`next`) at the player's next respawn, only while the match is live. */
+    primary: (session: string, primary: PrimaryId, next = false) => runtime.send(ChangePrimary, { session, primary, next }),
     /** The host's start: in the Muster the countdown (restarted if running) or, `now`, the match at once; in a match, back to the Muster. */
     start: (now: boolean) => runtime.send(StartMatch, { now }),
     /** The host cancels the Muster's countdown. */
