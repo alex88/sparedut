@@ -12,6 +12,10 @@
  * `shoot` is the same from another script (`scripts/showcase.ts`).
  */
 
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
 export interface Shot {
   /** The page: `http(s)://` or `file://`. */
   readonly url: string
@@ -34,7 +38,8 @@ export interface Shot {
 export async function shoot({ url, out, wait = 6, setup, script, size, scale = 1, touch = false }: Shot): Promise<string> {
   const browser = process.env.BROWSER ?? "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
   const port = 9300 + Math.floor(Math.random() * 500)
-  const child = Bun.spawn([browser, "--headless=new", "--mute-audio", "--use-angle=metal", "--enable-gpu", "--hide-scrollbars", "--allow-file-access-from-files", "--window-size=1280,720", `--remote-debugging-port=${port}`, `--user-data-dir=/tmp/render-shot-${port}`, url], { stdout: "ignore", stderr: "ignore" })
+  const profile = mkdtempSync(join(tmpdir(), "render-shot-"))
+  const child = Bun.spawn([browser, "--headless=new", "--mute-audio", "--use-angle=metal", "--enable-gpu", "--hide-scrollbars", "--allow-file-access-from-files", "--window-size=1280,720", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, url], { stdout: "ignore", stderr: "ignore" })
   try {
     let socket: WebSocket | null = null
     for (let i = 0; i < 50 && !socket; i++) {
@@ -82,7 +87,8 @@ export async function shoot({ url, out, wait = 6, setup, script, size, scale = 1
     child.kill()
     await child.exited
     // The profile is never reused: left behind, every run keeps about 100 MB of /tmp.
-    await Bun.$`rm -rf /tmp/render-shot-${port}`.quiet()
+    // Chromium helpers may still be flushing their profile when the parent exits.
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 

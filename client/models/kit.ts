@@ -196,6 +196,85 @@ export const flashTex = () =>
     }
   })
 
+/** Tumbled hide. High spots catch a little wax, the seams remain matte. */
+export const hideTex = () =>
+  canvasTexture("hide", 256, 256, (g, w, h) => {
+    const rand = rng(335)
+    g.fillStyle = "#bfaa9d"
+    g.fillRect(0, 0, w, h)
+    for (let i = 0; i < 6800; i++) {
+      const x = rand() * w,
+        y = rand() * h
+      const a = rand() * Math.PI
+      g.fillStyle = i % 2 ? "#2e1e142a" : "#ffefd936"
+      g.beginPath()
+      g.ellipse(x, y, 1 + rand() * 3, 0.38 + rand() * 1.08, a, 0, Math.PI * 2)
+      g.fill()
+    }
+  })
+
+/** Fine scratches, mill marks and oxidation, packed into the roughness channel. */
+export const satinTex = () =>
+  canvasTexture(
+    "satin",
+    512,
+    512,
+    (g, w, h) => {
+      const rand = rng(796)
+      g.fillStyle = "#bdbdbd"
+      g.fillRect(0, 0, w, h)
+      for (let i = 0; i < 3200; i++) {
+        const x = rand() * w,
+          y = rand() * h
+        g.strokeStyle = i % 4 ? "#ffffff36" : "#40372e61"
+        g.lineWidth = 0.16 + rand() * 0.65
+        g.beginPath()
+        g.moveTo(x, y)
+        g.lineTo(x + 2 + rand() * 58, y + (rand() - 0.5) * (i % 23 ? 1 : 22))
+        g.stroke()
+      }
+      for (let i = 0; i < 70; i++) {
+        const x = rand() * w,
+          y = rand() * h,
+          r = 8 + rand() * 38
+        const grad = g.createRadialGradient(x, y, 0, x, y, r)
+        grad.addColorStop(0, i % 2 ? "#fff6" : "#0004")
+        grad.addColorStop(1, "#fff0")
+        g.fillStyle = grad
+        g.fillRect(x - r, y - r, 2 * r, 2 * r)
+      }
+    },
+    false
+  )
+
+/** Fine herringbone with a woven red and gold tape just above the cuff. */
+export const linenTex = () =>
+  canvasTexture("sleeve", 256, 512, (g, w, h) => {
+    const rand = rng(138)
+    g.fillStyle = "#edd7b1"
+    g.fillRect(0, 0, w, h)
+    for (let x = 0; x < w; x += 8)
+      for (let y = -4; y < h; y += 3) {
+        g.strokeStyle = rand() > 0.5 ? "#68463342" : "#fff3c880"
+        g.beginPath()
+        g.moveTo(x, y)
+        g.lineTo(x + 8, y + (x % 16 ? 3 : -3))
+        g.stroke()
+      }
+    for (const [y, n] of [[437, 3], [444, 18], [466, 3]]) {
+      g.fillStyle = "#a33921"
+      g.fillRect(0, y, w, n)
+    }
+    for (let i = 0; i < 16; i++) {
+      g.save()
+      g.translate(8 + i * 16, 453)
+      g.rotate(Math.PI / 4)
+      g.fillStyle = "#ffc766"
+      g.fillRect(-4, -4, 8, 8)
+      g.restore()
+    }
+  })
+
 // --- materials ------------------------------------------------------------------------
 const materials = new Map<string, THREE.MeshStandardMaterial>()
 
@@ -203,6 +282,10 @@ export function std(key: string, params: THREE.MeshStandardMaterialParameters): 
   let m = materials.get(key)
   if (!m) {
     m = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, ...params })
+    if (m.metalness >= .3 && !m.roughnessMap) {
+      m.roughnessMap = satinTex()
+      m.roughness *= 1.12
+    }
     materials.set(key, m)
   }
   return m

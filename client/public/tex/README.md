@@ -16,3 +16,6 @@ Used by the realistic look (`client/looks.ts`). All from [Poly Haven](https://po
 | `roccia` | `rock_face_03` | 1024 |
 | `montePrato` | `aerial_rocks_01` (the relief around the maps: meadow) | 2048 |
 | `monteRoccia` | `marble_cliff_05` (the relief around the maps: cliff) | 2048 |
+| `calce`, `calce4_d` | [rough_plaster_03](https://polyhaven.com/a/rough_plaster_03) | 2048, 4096 colour on desktop |
+| `assi` | [weathered_planks](https://polyhaven.com/a/weathered_planks) | 2048 |
+| `pietraViva` | [grey_plaster_02](https://polyhaven.com/a/grey_plaster_02) | 2048 |

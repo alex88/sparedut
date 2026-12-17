@@ -1,19 +1,51 @@
-/**
- * Weapons modelled in Blender (`assets/blender/<id>.py` → `client/public/models/<id>.glb`),
- * for the realistic look. A detailed model takes the place of the meshes of the one built
- * from primitives; pivots, hands, muzzle and animations stay the ones in `weapons.ts`.
- */
-import type * as THREE from "three"
+/** Both looks share the Blender silhouettes and pivots. Cumò gets vertex colour and no image maps. */
+import * as THREE from "three"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { WEAPON_IDS, type WeaponId } from "../../shared/weapons.ts"
+import { patinatedIron } from "./weapons.ts"
+import { satinTex } from "./kit.ts"
 
 const loader = new GLTFLoader()
+const distant = new Map<WeaponId, THREE.Object3D>()
 
-/** Hands every weapon that has a detailed model to `use`, as each file arrives; the others keep their primitives. */
-export function loadDetailed(use: (id: WeaponId, model: THREE.Object3D) => void) {
-  for (const id of WEAPON_IDS)
-    loader.loadAsync(`/models/${id}.glb`).then(
-      (gltf) => use(id, gltf.scene),
+/** The same at-rest mesh appears in other players' hands and on the level. */
+export function distantWeapon(id: WeaponId) {
+  return distant.get(id) ?? null
+}
+
+/** Keep the procedural stand-ins until each file arrives, including on an interrupted download. */
+export function loadDetailed(
+  realistic: boolean,
+  use: (id: WeaponId, model: THREE.Object3D) => void
+) {
+  const folder = realistic ? "models" : "carvings"
+  for (const id of WEAPON_IDS) {
+    loader.loadAsync(`/${folder}/${id}.glb`).then(
+      ({ scene }) => {
+        if (realistic) scene.traverse((part) => {
+          if (!(part instanceof THREE.Mesh)) return
+          const m = part.material
+          if (!(m instanceof THREE.MeshStandardMaterial) || m.metalness < 0.3 || m.roughnessMap) return
+          m.map ??= patinatedIron()
+          m.roughnessMap = satinTex()
+          m.roughness = Math.min(1, m.roughness * 1.28)
+          if (!m.bumpMap && !m.normalMap) {
+            m.bumpMap = patinatedIron()
+            m.bumpScale = 0.00035
+          }
+        })
+        // Compact meshes can be shared directly. Clone before the rig adopts the animated nodes.
+        const far = scene.getObjectByName("far")
+        far?.removeFromParent()
+        // Keep the artist's effect marker and articulated bell on the distant copy.
+        if (far) for (const name of ["muzzle", "bell"]) {
+          const node = scene.getObjectByName(name)
+          if (node) far.add(node.clone())
+        }
+        distant.set(id, far ?? scene.clone())
+        use(id, scene)
+      },
       () => console.warn(`no detailed model for ${id}`)
     )
+  }
 }

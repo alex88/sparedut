@@ -32,16 +32,18 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Sparedût" />
+    <link rel="preload" as="image" href="/friul.webp" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/alegreya-900.woff2" />
     <link rel="stylesheet" href="./style.css" />
     <!-- Loading screen: inline styles, so it shows before the CSS and the bundle. -->
     <style>
       .booting #menu, .booting #hud { visibility: hidden; }
       #loader { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; gap: 18px;
-        background: radial-gradient(120% 90% at 50% 40%, #241d17 0%, #14110f 70%); color: #f3e9d2;
-        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; transition: opacity 0.45s ease-out; }
+        background: linear-gradient(#071c20b5,#061719fa), url(/friul.webp) 70% center / cover #08191b; color: #f3e9d2;
+        font-family: Alegreya, Georgia, serif; transition: opacity 0.45s ease-out; }
       #loader.done { opacity: 0; pointer-events: none; }
-      #loader .l-title { font-size: clamp(48px, 9vw, 104px); font-weight: 700; letter-spacing: 0.04em; line-height: 1;
-        background: linear-gradient(180deg, #fff3cf 0%, #e8b64c 55%, #a8761f 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      #loader .l-title { font-size: clamp(48px, 9vw, 104px); font-weight: 900; letter-spacing: -0.035em; line-height: 1;
+        text-transform: uppercase; color: #ffefd2; text-shadow: 0 0.035em #a14c23, 0 0.06em 0.15em #041219; }
       #loader .l-bar { inline-size: min(260px, 60vw); block-size: 3px; border-radius: 2px; background: rgba(232, 182, 76, 0.18); overflow: clip; }
       #loader .l-bar i { display: block; inline-size: 35%; block-size: 100%; background: #e8b64c; border-radius: 2px; }
       #loader .l-text { font-style: italic; font-size: 16px; color: #b9a988; }
@@ -73,47 +75,40 @@
         <button id="update-notice" class="update-notice" hidden></button>
       </header>
 
-      <!-- Home: everything at once, the room list beside the actions when there is room for it. -->
+      <!-- The actions stay together on the dark side of the illustration. -->
       <div id="menu-home" class="home">
         <label class="field home-name">
-          <span data-t="nameLabel"></span>
-          <input id="name" maxlength="20" data-t-ph="namePh" autocomplete="off" autocapitalize="words" spellcheck="false" />
+          <svg class="glyph person" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2Z"/></svg><span data-t="nameLabel"></span>
+          <input id="name" maxlength="20" data-t-ph="namePh" autocomplete="off" autocapitalize="words" spellcheck="false" /><svg class="glyph pen" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 13-13 4 4-13 13-5 1Z M14 6l4 4"/></svg>
         </label>
         <button class="big primary home-hero" data-go="one-tap">
-          <span data-t="oneTap"></span><small class="sub" data-t="oneTapSub"></small><small class="last" id="one-tap-last"></small>
+          <span data-t="oneTap"></span><svg class="glyph play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3v18l15-9Z"/></svg><small class="sub" data-t="oneTapSub"></small><small class="last" id="one-tap-last"></small><svg class="glyph go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
         </button>
-        <div class="home-tiles">
-          <button class="big home-tile" data-go="create">
-            <span data-t="create"></span><small data-t="createSub"></small>
+        <button class="big home-tile" data-go="create">
+          <svg class="glyph plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 20v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1Zm4-13v8m-4-4h8"/><circle cx="8.5" cy="7" r="4"/></svg><span data-t="create"></span><small data-t="createSub"></small><svg class="glyph go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+        </button>
+        <div class="home-training" id="home-training">
+          <button class="big home-tile training-entry" data-go="training">
+            <svg class="glyph learn" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 12 9-9m-4 4V3l3-2v3h3l-2 3Z M21 11a9 9 0 1 1-8-8 M17 12a5 5 0 1 1-5-5"/></svg><span data-t="training"></span><small data-t="trainingSub"></small><svg class="glyph go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            <i class="invite-ribbon" id="invite-ribbon" hidden></i>
+            <i class="training-done" id="training-completed" hidden></i>
           </button>
-          <form id="j-form" class="home-tile code-join" novalidate>
-            <label for="j-code" data-t="join"></label>
-            <input id="j-code" maxlength="4" placeholder="ABCD" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="j-msg" />
-            <button id="j-go" data-t="joinGo"></button>
-            <p id="j-msg" class="form-msg" role="alert"></p>
-          </form>
-          <!-- The training's place: its entry, with the mark of a training completed. Until it is dismissed
-               or the training started (client/menu-model.ts), the entry itself invites: a ribbon and a close button. -->
-          <div class="home-training" id="home-training">
-            <div class="training-slot">
-              <button class="big home-tile training-entry" data-go="training">
-                <span data-t="training"></span><small data-t="trainingSub"></small>
-                <i class="invite-ribbon" id="invite-ribbon" hidden></i>
-                <i class="training-done" id="training-completed" hidden></i>
-              </button>
-              <button class="invite-close" id="invite-close" hidden>×</button>
-            </div>
-          </div>
+          <button class="invite-close" id="invite-close" hidden>×</button>
         </div>
+        <form id="j-form" class="code-join" novalidate>
+          <label for="j-code"><svg class="glyph key" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 15-3 3H7v3H3v-4l7-7a6 6 0 1 1 3 5Z"/><circle cx="17" cy="7" r="1"/></svg><span data-t="join"></span></label>
+          <input id="j-code" maxlength="4" placeholder="ABCD" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="j-msg" />
+          <button id="j-go" data-t="joinGo"></button>
+          <p id="j-msg" class="form-msg" role="alert"></p>
+        </form>
         <section class="home-rooms" aria-labelledby="rooms-title">
-          <h2 id="rooms-title" data-t="roomsTitle"></h2>
+          <h2><svg class="glyph world" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg><span id="rooms-title" data-t="roomsTitle"></span><b id="room-count"></b></h2>
           <div id="room-list"></div>
         </section>
         <nav class="home-tools">
-          <button data-go="armarie" data-t="armarie"></button>
-          <button data-go="settings" data-t="settings"></button>
-          <button data-go="vocabolari" data-t="vocab"></button>
-          <!-- Installing the game: the browser's prompt, or how to add it by hand on iPhone and iPad; nothing once installed. -->
+          <button data-go="armarie"><svg class="glyph armarie" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18v12H3zm5 0V4h8v4M3 13h18m-14-2v4m10-4v4"/></svg><span data-t="armarie"></span></button>
+          <button data-go="settings"><svg class="glyph settings" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h3m4 0h11"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg><span data-t="settings"></span></button>
+          <button data-go="vocabolari"><svg class="glyph vocab" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1Zm0 0v15"/></svg><span data-t="vocab"></span></button>
           <button id="install" class="install" hidden></button>
           <p id="install-by-hand" class="install-by-hand" hidden></p>
         </nav>
@@ -277,8 +272,8 @@
 
       <div id="hud-status">
       <div id="vitals">
-        <div class="vital hp"><span class="ico">🧀</span><b id="hp">100</b><div class="bar"><i id="hp-bar"></i></div></div>
-        <div class="vital armor"><span class="ico">🥮</span><b id="armor">0</b><div class="bar"><i id="armor-bar"></i></div></div>
+        <div class="vital hp"><span class="ico"><svg class="glyph cheese" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 11 14-8q6 2 6 8v9H2Z M2 11h20"/><circle cx="8" cy="15" r="1"/><circle cx="16" cy="16" r="1"/></svg></span><b id="hp">100</b><div class="bar"><i id="hp-bar"></i></div></div>
+        <div class="vital armor"><span class="ico"><svg class="glyph shield" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 5v5q1 8 9 12 8-4 9-12V5Z M12 6v11"/></svg></span><b id="armor">0</b><div class="bar"><i id="armor-bar"></i></div></div>
         <div id="buffs"></div>
       </div>
 
@@ -319,16 +314,16 @@
         <div id="touch-stick"><i id="touch-knob"></i></div>
         <div id="touch-fire"></div>
         <div id="touch-fire-left"></div>
-        <div class="touch-btn" id="touch-aim">◎</div>
-        <div class="touch-btn" id="touch-crouch">▼</div>
-        <div class="touch-btn" id="touch-jump">▲</div>
-        <div class="touch-btn" id="touch-reload">↻</div>
-        <div class="touch-btn" id="touch-bomb">🍶</div>
-        <div class="touch-btn" id="touch-mine">💣</div>
+        <div class="touch-btn" id="touch-aim"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></div>
+        <div class="touch-btn" id="touch-crouch"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 7 7 8 7-8m-14 12h14"/></svg></div>
+        <div class="touch-btn" id="touch-jump"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 15 7-8 7 8"/></svg></div>
+        <div class="touch-btn" id="touch-reload"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6m6 0a8 8 0 1 0-2 7"/></svg></div>
+        <div class="touch-btn" id="touch-bomb"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6m-5 0v7l-4 5v6q0 2 2 2h8q2 0 2-2v-6l-4-5V2m-7 12h10M7 18h10"/></svg></div>
+        <div class="touch-btn" id="touch-mine"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="14" r="7"/><path d="m13 7 3-3 3 3-3 3M6 14q0-3 3-4m9-7 1-2m2 4 2-1"/></svg></div>
         <div class="touch-btn hidden" id="touch-use"></div>
-        <div class="touch-btn" id="touch-menu">☰</div>
-        <div class="touch-btn" id="touch-board">🏆</div>
-        <div class="touch-btn" id="touch-phrases">💬</div>
+        <div class="touch-btn" id="touch-menu"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></div>
+        <div class="touch-btn" id="touch-board"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v5a6 6 0 0 1-12 0ZM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 2v5m-5 2h10"/></svg></div>
+        <div class="touch-btn" id="touch-phrases"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5v11H10l-6 5V5zM8 9h9m-9 4h6"/></svg></div>
         <!-- The weapon in hand: its ammunition, and its name in small. A tap is the next weapon, a long press the picker. -->
         <div id="touch-weapon"><span class="rounds"><b id="touch-mag"></b><i id="touch-reserve"></i></span><small id="touch-weapon-name"></small></div>
         <div id="touch-picker" class="hidden"></div>

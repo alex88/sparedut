@@ -161,7 +161,7 @@ export class Hud {
     this.toggleOn($("reserve").previousElementSibling!, "slash", "hidden", endless)
     const shown = hudSlots(a)
     this.toggle("bombs", "hidden", !shown.sidearms)
-    this.text("bombs", `${t().bomb}: ${"🍶".repeat(a.bombs) || "—"} · ${t().mine}: ${"💣".repeat(a.mines) || "—"}`)
+    this.html("bombs", `<span>${esc(t().bomb)} <b>×${a.bombs}</b></span><span>${esc(t().mine)} <b>×${a.mines}</b></span>`)
     // On touch the weapon's control carries the rounds and the name, the bomb and mine buttons how many are left.
     this.text("touch-weapon-name", t().weapons[this.inHand].name)
     this.text("touch-mag", mag)

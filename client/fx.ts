@@ -1,12 +1,14 @@
 /**
  * World effects: tracers, puffs, polenta crumbs, flashes, frico and sgnape
- * explosions, projectiles in flight. Everything uses fixed pools created here: at steady state no
- * allocation per shot. Particles are instanced quads oriented in the shader.
+ * explosions, projectiles in flight. Blasts use pooled 3D volumes and
+ * instanced fragments. Small incidental puffs share a billboard batch.
  */
 import * as THREE from "three"
 import type { Fx, P3 } from "./contracts.ts"
 import type { PickupKind } from "../shared/map.ts"
 import { FRICO_SHELL, GJALINE, RAIBL_MINE, SGNAPE_BOMB, type ProjectileKind, type WeaponId } from "../shared/weapons.ts"
+import { turbulence } from "./effects/turbulence.ts"
+import { createBlasts } from "./effects/blast.ts"
 import { flashTex } from "./models/kit.ts"
 import { fricoDisc, gjaline, sgnapeBottle } from "./models/props.ts"
 
@@ -43,15 +45,20 @@ void main() {
 }`
 
 const FRAG_SMOKE = /* glsl */ `
+uniform highp sampler3D field;
 varying vec2 vUv;
 varying vec4 vCol;
 void main() {
   vec2 q = vUv - 0.5;
   float d = length(q) * 2.0;
-  float lump = 0.82 + 0.18 * sin(atan(q.y, q.x) * 5.0 + vCol.a * 9.0);
-  float a = smoothstep(lump, 0.15, d) * vCol.a;
-  if (a < 0.01) discard;
-  gl_FragColor = vec4(vCol.rgb, a);
+  if (d >= 1.) discard;
+  vec3 p = vec3(q*.73,vCol.a*.35);
+  vec4 curl = texture(field,p);
+  float grit = texture(field,p*2.7 + .25*curl.bra).r;
+  float mass = (.78 - d) + (curl.r-.5)*.84 + (grit-.5)*.57;
+  float a = smoothstep(-.17,.54,mass) * (1.-smoothstep(.75,1.,d)) * vCol.a;
+  if (a < .01) discard;
+  gl_FragColor = vec4(vCol.rgb * (.62 + .76*curl.g + .22*q.y), a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`
@@ -98,6 +105,7 @@ class Billboards {
     const mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: additive ? FRAG_ADD : FRAG_SMOKE,
+      uniforms: additive ? {} : { field: { value: turbulence() } },
       transparent: true,
       depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
@@ -347,20 +355,14 @@ class Tracers {
 // --- colours ------------------------------------------------------------------------------
 const K = {
   dust: C(0xb8a68a), dustEnd: C(0x8a7d6a),
-  spark: C(0xffd27a), sparkEnd: C(0xff6a20),
-  chip: C(0x8a8478),
+  spark: C(0xffd27a),
   polenta: C(0xf2c54a), polentaGold: C(0xffd84a), polentaPuff: C(0xffe08a), polentaPuffEnd: C(0xe8b84a),
-  fire: C(0xffd25a), fireEnd: C(0xd04a10), core: C(0xfff4c0), cheese: C(0xffe070), cheeseEnd: C(0xffa020),
-  smoke: C(0x5a4a3a), smokeEnd: C(0x8a8078),
-  crisp: C(0xc07a28), crispDark: C(0x7a4416),
-  flame: C(0x6ab8ff), flameEnd: C(0x2a40d0), flameHot: C(0xd8f4ff), violet: C(0x9a6aff),
-  glass: C(0xcfeee6),
-  feather: C(0xfffaf0), featherEnd: C(0xe8e0d0), featherDust: C(0xf4efe6),
+  fire: C(0xff9b3b), fireEnd: C(0xd04a10),
+  flame: C(0x6ab8ff), flameEnd: C(0x2a40d0),
   wood: C(0x8a5a34), woodDark: C(0x5a3a20),
   hay: C(0xe8cf6a), hayDark: C(0xc8a640), hayDust: C(0xd8c890),
   steam: C(0xf0e8d8), steamEnd: C(0xd0c8b8),
   ember: C(0xffb040), emberEnd: C(0xff4010),
-  blackSmoke: C(0x2a2420), ash: C(0x4a4038),
   white: C(0xffffff)
 }
 
@@ -370,32 +372,6 @@ const PICKUP: Record<PickupKind, THREE.Color> = {
   sgnape: C(0x6fc8ff),
   munizions: C(0xc8ff6a),
   lanciafrico: C(0xff6a20)
-}
-
-/** Scorch mark on the ground: a soft dark disc, drawn once. */
-function scorchTex() {
-  const c = document.createElement("canvas")
-  c.width = c.height = 128
-  const g = c.getContext("2d")!
-  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64)
-  grad.addColorStop(0, "rgba(10,6,4,0.95)")
-  grad.addColorStop(0.45, "rgba(20,12,8,0.8)")
-  grad.addColorStop(0.8, "rgba(30,20,12,0.35)")
-  grad.addColorStop(1, "rgba(30,20,12,0)")
-  g.fillStyle = grad
-  g.fillRect(0, 0, 128, 128)
-  // irregular blotches around the edge
-  for (let i = 0; i < 26; i++) {
-    const a = Math.random() * 6.283
-    const r = 30 + Math.random() * 26
-    g.fillStyle = `rgba(15,10,6,${0.2 + Math.random() * 0.3})`
-    g.beginPath()
-    g.arc(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 4 + Math.random() * 9, 0, 6.283)
-    g.fill()
-  }
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  return t
 }
 
 const BLAST = { frico: FRICO_SHELL.radius, sgnape: SGNAPE_BOMB.radius, mine: RAIBL_MINE.radius, gjaline: GJALINE.radius } as const satisfies Record<ProjectileKind, number>
@@ -414,11 +390,6 @@ function raiblMine(): { g: THREE.Group; light: THREE.MeshBasicMaterial } {
   g.add(body, cap, led)
   return { g, light }
 }
-/** How long the ground fire stays lit (s). */
-const FIRE_LIFE = 7
-/** Shards that leave a smoke trail. */
-const TRAILS = 64
-
 export function createFx(scene: THREE.Scene): Fx {
   const add = new Billboards(1600, true)
   const smoke = new Billboards(700, false)
@@ -431,14 +402,23 @@ export function createFx(scene: THREE.Scene): Fx {
     const l = new THREE.PointLight(0xffffff, 0, 10, 1.5)
     l.castShadow = false
     scene.add(l)
-    return { l, t: 1, life: 1, peak: 0 }
+    return { l, t: 1, life: 1, peak: 0, blast: false, height: 0 }
   })
-  let lightCursor = 0
-  function flashLight(at: P3, color: THREE.Color, peak: number, dist: number, life: number) {
-    const usable = lights.filter((x) => x.l.visible)
-    if (!usable.length) return
-    let best = usable[lightCursor++ % usable.length]
-    for (const x of usable) if (x.t >= x.life) best = x
+  function flashLight(at: P3, color: THREE.Color, peak: number, dist: number, life: number, blast = false) {
+    // Preserve the brightest spill when several effects share a frame.
+    let best
+    for (const x of lights) {
+      if (!x.l.visible) continue
+      if (x.t >= x.life) {
+        best = x
+        break
+      }
+      if (!best || x.l.intensity < best.l.intensity) best = x
+    }
+    if (!best || (best.t < best.life && peak < best.l.intensity && !blast)) return
+    best.blast = blast
+    best.height = at[1]
+    best.l.intensity = peak
     best.l.position.set(at[0], at[1], at[2])
     best.l.color.copy(color)
     best.l.distance = dist
@@ -447,13 +427,13 @@ export function createFx(scene: THREE.Scene): Fx {
     best.t = 0
   }
 
-  // muzzle flashes
+  // Only the mounted models need a world sprite. Handheld rigs have their own.
   const flashes = Array.from({ length: 10 }, () => {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }))
     s.visible = false
     s.renderOrder = 4
     scene.add(s)
-    return { s, t: 1 }
+    return { s, t: 1, anchor: null as THREE.Object3D | null }
   })
   let flashCursor = 0
 
@@ -472,38 +452,7 @@ export function createFx(scene: THREE.Scene): Fx {
   let detail = 1
   const n = (k: number) => Math.max(1, Math.round(k * detail))
 
-  // shockwave: a flat ring that expands
-  const ringMat = () => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
-  const rings = Array.from({ length: 6 }, () => {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2), ringMat())
-    m.visible = false
-    m.renderOrder = 3
-    scene.add(m)
-    return { m, t: 1, life: 0.4, size: 1 }
-  })
-  let ringCursor = 0
-
-  // scorch marks on the ground
-  const scorchMap = scorchTex()
-  const scorches = Array.from({ length: 10 }, () => {
-    const m = new THREE.Mesh(
-      new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: scorchMap, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
-    )
-    m.visible = false
-    m.renderOrder = 1
-    scene.add(m)
-    return { m, t: 0, life: 25 }
-  })
-  let scorchCursor = 0
-
-  // ground fires: tongues of flame spawning within a disc for a few seconds
-  const fires = Array.from({ length: 8 }, () => ({ x: 0, y: 0, z: 0, r: 1, t: FIRE_LIFE, acc: 0, smokeAcc: 0, blue: false }))
-  let fireCursor = 0
-
-  // trailing shards: points flying in a parabola leaving smoke and embers
-  const tr = { x: new Float32Array(TRAILS), y: new Float32Array(TRAILS), z: new Float32Array(TRAILS), vx: new Float32Array(TRAILS), vy: new Float32Array(TRAILS), vz: new Float32Array(TRAILS), t: new Float32Array(TRAILS).fill(9), life: new Float32Array(TRAILS), floor: new Float32Array(TRAILS), blue: new Uint8Array(TRAILS) }
-  let trailCursor = 0
+  const blasts = createBlasts(scene)
 
   function burst(
     pool: Billboards, n: number, at: P3, speed: number, up: number,
@@ -536,6 +485,7 @@ export function createFx(scene: THREE.Scene): Fx {
 
   return {
     setQuality(q) {
+      blasts.quality(q)
       detail = q === "bassa" ? 0.5 : 1
       const n = q === "alta" ? 4 : q === "media" ? 2 : 0
       lights.forEach((x, i) => {
@@ -546,9 +496,7 @@ export function createFx(scene: THREE.Scene): Fx {
       tracers.spawn(from, to, weapon)
     },
     impact(at) {
-      burst(smoke, 4, at, 1.2, 0.5, [0.5, 0.9], [0.12, 0.2, 0.45, 0.7], K.dust, K.dustEnd, 0.55, -0.3, 3, 0, 0.03)
-      burst(add, 6, at, 5, 1.5, [0.12, 0.3], [0.03, 0.05, 0.01, 0.02], K.spark, K.sparkEnd, 1, 9, 1)
-      chunks(3, at, 2, 2.5, [0.4, 0.7], [0.015, 0.03], K.chip, null, 1, -1e9)
+      blasts.impact(at)
     },
     hitPuff(at, head) {
       const n = head ? 16 : 8
@@ -556,92 +504,25 @@ export function createFx(scene: THREE.Scene): Fx {
       burst(smoke, head ? 5 : 3, at, 1.4, 0.6, [0.35, 0.6], [0.1, 0.18, 0.35, 0.55], K.polentaPuff, K.polentaPuffEnd, 0.8, 0, 3)
       if (head) burst(add, 10, at, 3, 1, [0.15, 0.35], [0.08, 0.14, 0.02, 0.05], K.polentaGold, K.fireEnd, 1, 2, 2)
     },
-    muzzle(at) {
+    muzzle(at, turret) {
+      flashLight(at, K.spark, 6, 7, 0.06)
+      if (!turret) return
       const f = flashes[flashCursor++ % flashes.length]
+      f.anchor = turret
       f.s.position.set(at[0], at[1], at[2])
       f.s.material.rotation = Math.random() * 6.28
       f.s.scale.setScalar(rnd(0.35, 0.5))
       f.s.visible = true
       f.t = 0
-      flashLight(at, K.spark, 6, 7, 0.06)
     },
-    explosion(at, kind, ground) {
-      const [x, y, z] = at3(at)
-      const R = BLAST[kind]
-      if (kind === "gjaline") {
-        // no fire: a white poof and a snowfall of slowly drifting feathers
-        flashLight(at, K.white, 30, R * 4, 0.25)
-        add.spawn(x, y, z, 0, 0, 0, 0.2, R * 0.4, R * 1.2, K.white, K.featherEnd, 0.8)
-        burst(smoke, n(22), at, R * 2.2, 1, [0.8, 1.5], [R * 0.25, R * 0.45, R * 0.6, R * 0.9], K.featherDust, K.featherEnd, 0.85, -0.3, 3, 0, 0.3 * R)
-        const floor = ground ?? y - 3
-        for (let i = 0; i < n(70); i++) {
-          const a = Math.random() * 6.283
-          const v = rnd(1.5, 6)
-          const len = rnd(0.07, 0.16)
-          debris.spawn(x, y, z, Math.cos(a) * v, rnd(1, 5), Math.sin(a) * v, rnd(2.5, 4.5), len * 0.45, 0.006, len, Math.random() < 0.15 ? K.crisp : K.feather, 1.1, 2.2, floor)
-        }
-        return
-      }
-      const blue = kind === "sgnape"
-      // on the ground if the floor is close; in the air no fire or scorch
-      const onGround = ground !== null && y - ground < 2.5
-      const floor = ground ?? y - 0.25
-      const hot = blue ? K.flameHot : K.core
-      const fire = blue ? K.flame : K.fire
-      const fireEnd = blue ? K.flameEnd : K.fireEnd
-
-      flashLight(at, blue ? K.flame : K.fire, 160, R * 7, 0.8)
-      // white flash and a fireball as big as the damage radius
-      add.spawn(x, y, z, 0, 0, 0, 0.16, R * 0.6, R * 2, hot, fire, 1)
-      add.spawn(x, y + 0.3, z, 0, 1, 0, 0.45, R * 0.9, R * 1.5, fire, fireEnd, 0.9)
-      burst(add, n(46), at, R * 3.2, 2, [0.4, 0.9], [R * 0.3, R * 0.5, R * 0.6, R], fire, fireEnd, 0.85, -1.5, 5, 0.25, 0.4 * R)
-      // solid body of the fireball (not additive: visible even by day), fading into black smoke
-      burst(smoke, n(28), at, R * 2.6, 2.5, [0.8, 1.4], [R * 0.35, R * 0.55, R * 0.7, R * 1.1], fire, blue ? K.smokeEnd : K.blackSmoke, 0.95, -1.5, 4, 0, 0.35 * R)
-      // rising column
-      burst(add, n(18), at, 2.5, 7, [0.7, 1.2], [R * 0.25, R * 0.4, R * 0.5, R * 0.8], fire, fireEnd, 0.8, -4, 1.8, 0.5, 0.2 * R)
-      if (blue) burst(add, n(14), at, 4, 4, [0.4, 0.8], [0.6, 1.2, 0.2, 0.5], K.flameHot, K.violet, 1, -1, 2, 0.4, 0.5)
-      else burst(add, n(16), at, 5, 4, [0.6, 1.1], [0.3, 0.5, 0.12, 0.25], K.cheese, K.cheeseEnd, 1, 2, 1.5, 0.4, 0.5)
-
-      // fragmentation: radial sparks, bouncing chunks, smoking shards
-      burst(add, n(80), at, R * 7, 5, [0.5, 1.2], [0.06, 0.11, 0.02, 0.04], K.spark, K.sparkEnd, 1, 12, 0.5, 0.3)
-      chunks(n(44), at, R * 4, 10, [2, 3.5], [0.05, 0.15], blue ? K.glass : K.crisp, blue ? K.white : K.crispDark, blue ? 0.15 : 0.35, floor, 0.25)
-      chunks(n(16), at, R * 2.5, 8, [2.5, 4], [0.08, 0.2], K.ash, K.blackSmoke, 0.6, floor, 0.25)
-      for (let i = 0; i < n(14); i++) {
-        const k = trailCursor++ % TRAILS
-        const a = Math.random() * 6.283
-        const v = rnd(9, 17)
-        tr.x[k] = x; tr.y[k] = y + 0.2; tr.z[k] = z
-        tr.vx[k] = Math.cos(a) * v; tr.vy[k] = rnd(5, 13); tr.vz[k] = Math.sin(a) * v
-        tr.t[k] = 0; tr.life[k] = rnd(0.9, 1.6); tr.floor[k] = floor; tr.blue[k] = blue ? 1 : 0
-      }
-
-      // shockwave and dust racing along the ground
-      const ring = rings[ringCursor++ % rings.length]
-      ring.m.position.set(x, onGround ? floor + 0.08 : y, z)
-      ;(ring.m.material as THREE.MeshBasicMaterial).color.copy(blue ? K.flameHot : K.spark)
-      ring.t = 0
-      ring.size = R * 2.2
-      ring.m.visible = true
-      if (onGround) {
-        for (let i = 0; i < n(28); i++) {
-          const a = (i / 28) * 6.283 + rnd(-0.1, 0.1)
-          const v = rnd(9, 15)
-          smoke.spawn(x + Math.cos(a) * 0.6, floor + 0.25, z + Math.sin(a) * 0.6, Math.cos(a) * v, rnd(0.3, 1.2), Math.sin(a) * v, rnd(1.4, 2.4), 0.8, 2.8, K.dust, K.dustEnd, 0.75, 0, 2.6)
-        }
-      }
-      // smoke: thick and dark for frico, light for sgnape
-      burst(smoke, n(30), at, 4, 3, [2.8, 5], [R * 0.3, R * 0.5, R * 0.9, R * 1.5], blue ? K.smokeEnd : K.blackSmoke, blue ? K.steamEnd : K.smokeEnd, blue ? 0.45 : 0.8, -0.9, 1.1, 0, 0.3 * R)
-
-      if (onGround) {
-        const f = fires[fireCursor++ % fires.length]
-        Object.assign(f, { x, y: floor, z, r: R * 0.6, t: 0, acc: 0, smokeAcc: 0, blue })
-        const sc = scorches[scorchCursor++ % scorches.length]
-        sc.m.position.set(x, floor + 0.03, z)
-        sc.m.scale.setScalar(R * 0.85)
-        sc.m.rotation.y = Math.random() * 6.283
-        ;(sc.m.material as THREE.MeshBasicMaterial).opacity = 1
-        sc.t = 0
-        sc.m.visible = true
+    explosion(at, kind, ground, normal) {
+      const radius = BLAST[kind]
+      blasts.start(at, kind, radius, ground, normal)
+      const hue = kind === "sgnape" ? K.flame : kind === "gjaline" ? K.white : K.fire
+      if (kind === "gjaline") flashLight(at, hue, 32, radius * 3, 0.19)
+      else {
+        const grounded = ground !== null && at[1] - ground < 2.5
+        flashLight(at, hue, kind === "mine" ? 168 : 248, radius * 4.2, grounded && kind !== "mine" ? 5.4 : 0.85, true)
       }
     },
     projectiles(list) {
@@ -749,7 +630,7 @@ export function createFx(scene: THREE.Scene): Fx {
       }
       add.spawn(x, y + 0.3, z, 0, 0, 0, 0.25, 0.6, 1.4, c, c, 0.8)
     },
-    update(dt, _camera) {
+    update(dt, camera) {
       dt = Math.min(dt, 0.1)
       time += dt
       // trails of projectiles in flight: steam from the frico, sparks from the fuse
@@ -766,59 +647,7 @@ export function createFx(scene: THREE.Scene): Fx {
           add.spawn(p.x, p.y, p.z, 0, 0.3, 0, 0.3, 0.14, 0.05, K.flame, K.flameEnd, 0.6, 0, 1, 0.5)
         }
       }
-      // trailing shards
-      for (let k = 0; k < TRAILS; k++) {
-        if (tr.t[k] >= tr.life[k]) continue
-        tr.t[k] += dt
-        tr.vy[k] -= 14 * dt
-        tr.x[k] += tr.vx[k] * dt; tr.y[k] += tr.vy[k] * dt; tr.z[k] += tr.vz[k] * dt
-        if (tr.y[k] < tr.floor[k]) tr.t[k] = tr.life[k]
-        const fade = 1 - tr.t[k] / tr.life[k]
-        add.spawn(tr.x[k], tr.y[k], tr.z[k], 0, 0, 0, 0.18, 0.22 * fade + 0.05, 0.02, tr.blue[k] ? K.flameHot : K.ember, tr.blue[k] ? K.flame : K.emberEnd, 1)
-        if (Math.random() < 0.3) smoke.spawn(tr.x[k], tr.y[k], tr.z[k], rnd(-0.2, 0.2), 0.3, rnd(-0.2, 0.2), rnd(0.7, 1.2), 0.15, 0.7 * fade + 0.2, K.ash, K.smokeEnd, 0.55 * fade, -0.3, 1)
-      }
-      // ground fires
-      for (const f of fires) {
-        if (f.t >= FIRE_LIFE) continue
-        f.t += dt
-        const k = f.t / FIRE_LIFE
-        const strength = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4
-        f.acc += dt * 40 * strength * detail
-        while (f.acc >= 1) {
-          f.acc -= 1
-          const a = Math.random() * 6.283
-          const r = Math.sqrt(Math.random()) * f.r * (0.6 + 0.4 * strength)
-          const s0 = rnd(2, 3.4) * (1 - (r / f.r) * 0.45)
-          const fx = f.x + Math.cos(a) * r
-          const fz = f.z + Math.sin(a) * r
-          // solid tongue of flame (raised: the quad must not end up half underground), plus a halo
-          smoke.spawn(fx, f.y + s0 * 0.22, fz, rnd(-0.2, 0.2), rnd(1.2, 2.4), rnd(-0.2, 0.2), rnd(0.6, 1), s0, s0 * 0.35, f.blue ? K.flame : K.fire, f.blue ? K.flameEnd : K.fireEnd, 0.95, -1, 1.5)
-          if (Math.random() < 0.5) add.spawn(fx, f.y + s0 * 0.5, fz, 0, rnd(0.8, 1.6), 0, rnd(0.3, 0.5), s0 * 1.1, s0 * 0.6, f.blue ? K.flameHot : K.cheese, f.blue ? K.flame : K.fireEnd, 0.8, 0, 1, 0.5)
-          if (Math.random() < 0.15) add.spawn(f.x + Math.cos(a) * r, f.y + 0.2, f.z + Math.sin(a) * r, rnd(-0.6, 0.6), rnd(2, 4), rnd(-0.6, 0.6), rnd(0.6, 1.2), 0.05, 0.01, f.blue ? K.flameHot : K.ember, f.blue ? K.violet : K.emberEnd, 1, 1, 0.5)
-        }
-        f.smokeAcc += dt * 5 * strength * detail
-        while (f.smokeAcc >= 1) {
-          f.smokeAcc -= 1
-          smoke.spawn(f.x + rnd(-f.r, f.r) * 0.5, f.y + 0.8, f.z + rnd(-f.r, f.r) * 0.5, rnd(-0.3, 0.3), rnd(1, 1.8), rnd(-0.3, 0.3), rnd(2, 3.2), 0.6, 2.2, f.blue ? K.smokeEnd : K.blackSmoke, K.smokeEnd, f.blue ? 0.25 : 0.5, -0.4, 0.8)
-        }
-      }
-      for (const r of rings) {
-        if (!r.m.visible) continue
-        r.t += dt
-        const k = r.t / r.life
-        if (k >= 1) {
-          r.m.visible = false
-          continue
-        }
-        r.m.scale.setScalar(0.3 + r.size * (1 - (1 - k) * (1 - k)))
-        ;(r.m.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.85
-      }
-      for (const sc of scorches) {
-        if (!sc.m.visible) continue
-        sc.t += dt
-        if (sc.t >= sc.life) sc.m.visible = false
-        else (sc.m.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (sc.life - sc.t) / 5)
-      }
+      blasts.update(dt, camera)
       add.update(dt)
       smoke.update(dt)
       debris.update(dt)
@@ -827,7 +656,10 @@ export function createFx(scene: THREE.Scene): Fx {
         if (!f.s.visible) continue
         f.t += dt
         f.s.material.opacity = 1 - f.t / 0.05
-        if (f.t > 0.05) f.s.visible = false
+        if (f.t > 0.05) {
+          f.s.visible = false
+          f.anchor = null
+        } else f.anchor?.getWorldPosition(f.s.position)
       }
       for (const x of lights) {
         if (x.t >= x.life) {
@@ -836,7 +668,13 @@ export function createFx(scene: THREE.Scene): Fx {
         }
         x.t += dt
         const k = Math.min(1, x.t / x.life)
-        x.l.intensity = x.peak * (1 - k) * (1 - k)
+        if (x.blast) {
+          const t = x.t
+          const flicker = 1 + 0.18 * Math.sin(24 * t) + 0.12 * Math.sin(41 * t)
+          x.l.position.y = x.height + 0.58 + 0.72 * Math.sin(Math.min(1, t) * Math.PI)
+          const light = 0.74 * Math.exp(-t * 12) + 0.2 * Math.exp(-t * 3.1) + 0.06 * flicker
+          x.l.intensity = x.peak * light * (1 - k * k)
+        } else x.l.intensity = x.peak * (1 - k) * (1 - k)
       }
     }
   }

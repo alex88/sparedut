@@ -10,8 +10,10 @@ import * as THREE from "three"
 import { buildingBlocks, type Block, type Building, type MapDef, type Mat } from "../shared/map.ts"
 import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/glemone.ts"
 import type { WorldFrame, WorldScene, Quality } from "./contracts.ts"
-import { makeSky, makeTerrain, makeTown, nearGround, SKIES } from "./world/backdrop.ts"
+import { makeSky, makeTown, nearGround, SKIES } from "./world/backdrop.ts"
+import { atmosphere } from "./world/atmosphere.ts"
 import { createDynamic } from "./world/dynamic.ts"
+import { buildGlemone, chest, cistern, foothills, plazaWall, townElevation } from "./world/maps/glemone.ts"
 import { SCENERY } from "./world/maps/index.ts"
 import type { K, SceneryKit, SceneryLive } from "./world/scenery.ts"
 import { archPanel, archRing, Batch, boxAt, cylBetween, face, faceMatrix, Inst, orient, quad, rng, spandrel, sphere, tri, vault, type V } from "./world/geo.ts"
@@ -84,6 +86,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   const R = rng(2024)
   const gemona = map.id === "glemone"
   const scenery = map.id === "glemone" ? null : SCENERY[map.id]
+  const town = gemona || map.id === "venzone" || map.id === "sagre"
   const groundAt = groundOf(map)
   const open = openOf(map)
   const { blocks: BLOCKS, wedges: WEDGES, buildings: BUILDINGS, jumpPads: JUMP_PADS, bounds: BOUNDS } = map
@@ -94,12 +97,15 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
 
   // Late-afternoon light (low sun from the south-west, warm sky, haze) or a moonlit night.
   const skyKind = scenery?.light?.sky ?? "di"
-  const palette = SKIES[skyKind]
-  const sunDir = new THREE.Vector3(...(scenery?.light?.sun ?? [-0.62, 0.4, 0.68])).normalize()
+  const palette = gemona
+    ? { ...SKIES.di, horizon: "#c5d3df", hemi: { sky: "#d0e4ff", ground: "#cbb39a", intensity: 1.68 }, sun: { color: "#ffe3bd", intensity: 3.82 } }
+    : SKIES[skyKind]
+  const sunDir = new THREE.Vector3(...(scenery?.light?.sun ?? (gemona ? [-.75,.61,.41] : [-0.77, 0.44, 0.54]))).normalize()
   const horizon = new THREE.Color(palette.horizon)
-  scene.fog = new THREE.FogExp2(horizon.getHex(), scenery?.light?.fog ?? 0.0011)
+  scene.fog = new THREE.FogExp2(horizon.getHex(), scenery?.light?.fog ?? 0.00145)
   scene.background = horizon
   const sky = makeSky(sunDir, skyKind)
+  if (gemona) foothills(sky.material as THREE.ShaderMaterial)
   root.add(sky)
   const hemi = new THREE.HemisphereLight(palette.hemi.sky, palette.hemi.ground, palette.hemi.intensity)
   root.add(hemi)
@@ -110,8 +116,9 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   sun.castShadow = true
   const sm = renderer.capabilities.maxTextureSize >= 8192 ? 4096 : 2048
   sun.shadow.mapSize.set(sm, sm)
-  sun.shadow.bias = -0.0003
-  sun.shadow.normalBias = 0.05
+  sun.shadow.bias = -0.00016
+  sun.shadow.normalBias = 0.037
+  sun.shadow.radius = 1.55
   {
     // The shadow frustum tightly wraps the playable town (plus the bell tower and nearby castle).
     const cam = new THREE.OrthographicCamera()
@@ -145,7 +152,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     pietra: lam(tex.pietra, { bumpMap: tex.pietra, bumpScale: 1.2 }),
     pietraChiara: lam(tex.pietraChiara),
     intonaco: lam(tex.intonaco),
-    porfido: lam(tex.porfido, { bumpMap: tex.porfido, bumpScale: 1.5 }),
+    porfido: new THREE.MeshStandardMaterial({ map: tex.porfido, vertexColors: true, roughness: 0.82, bumpMap: tex.porfido, bumpScale: 0.033 }),
     legno: lam(tex.legno),
     cassa: lam(tex.cassa),
     fen: lam(tex.fen),
@@ -166,7 +173,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     atlas: lam(atlas.texture, { alphaTest: 0.5, side: THREE.DoubleSide })
   }
   for (const [k, m] of Object.entries(MATS)) m.name = k
-  const B = new Batch<K>(SCALES, ["atlas"])
+  const B = new Batch<K>(gemona ? {...SCALES,porfido:3.7} : SCALES, ["atlas"])
 
   // Repeated instances.
   const I = {
@@ -236,8 +243,9 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   const key = (b: Block) => `${b.min.join()}|${b.max.join()}`
   BUILDINGS.forEach((b, bi) => {
     for (const blk of buildingBlocks(b)) if (blk.look === "muro") buildingKeys.add(key(blk))
-    drawBuilding(b, bi)
+    if (!gemona) drawBuilding(b, bi)
   })
+  if (gemona) buildGlemone(B,root,BUILDINGS)
 
   /** Break points along an axis: a different house every 6-10 m. */
   function breaks(a0: number, a1: number, seed: number): number[] {
@@ -327,8 +335,16 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
         B.add("pietraChiara", boxAt([Math.min(lo[0], hi[0]), lo[1], Math.min(lo[2], hi[2])], [Math.max(lo[0], hi[0]), hi[1], Math.max(lo[2], hi[2])]))
       }
       if (f.y0 <= top + 0.01 && f.y1 > top + 1 && p && !f.inner && outside(f, (f.a0 + f.a1) / 2)) {
-        const lo = at(f, f.a0, top + 0.05), hi = at(f, f.a1, top + 0.3, 0.12)
+        const lo = at(f, f.a0, top + 0.05),
+          hi = at(f, f.a1, top + 0.3, 0.12)
         B.add("pietraChiara", boxAt([Math.min(lo[0], hi[0]), lo[1], Math.min(lo[2], hi[2])], [Math.max(lo[0], hi[0]), hi[1], Math.max(lo[2], hi[2])]))
+      }
+      if (ground && !f.inner && outside(f, f.a0 + 0.28)) {
+        // Copper rainwater pipe with iron clasps, close against the wall.
+        const pipe = (y: number, out = 0.12) => at(f, f.a0 + 0.28, y, out)
+        B.add("ferro", cylBetween(pipe(f.y0), pipe(f.y1 - 0.6), 0.076), C("#995638"))
+        B.add("ferro", cylBetween(pipe(f.y1 - 0.6), pipe(f.y1 - 0.28, 0.56), 0.076), C("#995638"))
+        for (let y = f.y0 + 0.5; y < f.y1 - 0.6; y += 2.4) B.add("ferro", cylBetween(pipe(y), pipe(y + 0.095), 0.092), C("#443638"))
       }
       for (let i = 0; i < n; i++) {
         const a = f.a0 + (len * (i + 0.5)) / n
@@ -346,13 +362,16 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
               else win(f.n, at(f, a, f.y0 + 1.5), 1.6, 1.8, null, false)
               return
             }
-            if (yc - 1.6 < gnd + 0.1) return
+            if (yc - 1.6 < gnd - 0.1) return
             if (i % 3 === 1 && Math.abs(gnd - f.y0) < 0.05) door(f.n, at(f, a, f.y0), 1.2, 2.4, shutter)
-            else win(f.n, at(f, a, yc + 0.2), 0.9, 1.2, null, false)
+            else {
+              win(f.n, at(f, a, yc + 0.12), 1.12, 1.34, shutter, town && i % 2 === 0)
+              if (town && i % 3 === 0 && f.y1 > yc + 1.7) awning(f.n, at(f, a, yc + 1.45), bi + i)
+            }
             return
           }
           if (yc - 0.75 < gnd + 2) return
-          const balcony = fl === 1 && i % 3 === 1 && b.name.includes("Vie Bini")
+          const balcony = fl === 1 && i % 3 === 1 && (b.name.includes("Vie Bini") || (town && (bi + i) % 2 === 0))
           if (balcony) {
             balconyAt(f.n, at(f, a, yc - 1.0))
             win(f.n, at(f, a, yc - 0.0), 1.0, 2.0, shutter, false)
@@ -391,6 +410,10 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     const dirW = (sign: number): V => (alongZ ? [sign, 0, 0] : [0, 0, sign])
     for (const [we, sign] of [[w0 - o, -1], [w1 + o, 1]] as const) {
       const n = dirW(sign)
+      B.add("ferro", cylBetween(P(U0, ye - 0.06, we), P(U1, ye - 0.06, we), 0.095), C("#704638"))
+      for (let u = u0; u < u1; u += 1.3) {
+        B.add("legno", cylBetween(P(u, ye - 0.28, we), P(u, ye - 0.15, we - sign * 0.66), 0.105, 0.13, 4), C("#996c53"))
+      }
       const up: V = [n[0] * 0.5, 1, n[2] * 0.5]
       B.add("coppi", orient(quad(P(U0, ye, we), P(U1, ye, we), P(U1, yr, wc), P(U0, yr, wc), (U1 - U0) / 2.6, slope / 2.6), up), C("#ffffff"), true)
       B.add("legno", orient(quad(P(U0, ye - 0.18, we), P(U1, ye - 0.18, we), P(U1, yr - 0.18, wc), P(U0, yr - 0.18, wc)), [-up[0], -1, -up[2]]), C("#8a6a4a"))
@@ -410,7 +433,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   }
 
   function win(n: V, p: V, w: number, h: number, shutter: THREE.Color | null, vase: boolean) {
-    I.vetro.push(place(n, [p[0] + n[0] * 0.03, p[1], p[2] + n[2] * 0.03], w, h), C(R() < 0.12 ? "#ffd9a0" : "#ffffff"))
+    I.vetro.push(place(n, [p[0] + n[0] * 0.03, p[1], p[2] + n[2] * 0.03], w, h), C(R() < 0.21 ? "#ffa564" : "#a8d1ee"))
     I.cornice.push(place(n, p, w, h / 1.5))
     if (shutter) I.scuri.push(place(n, p, w, h / 1.5), shutter)
     if (vase) I.vaso.push(place(n, [p[0], p[1] - h / 2 - 0.05, p[2]], w, 1))
@@ -418,6 +441,19 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   function door(n: V, p: V, w: number, h: number, tint: THREE.Color) {
     I.porta.push(place(n, [p[0], p[1] + h / 2, p[2]], w, h), tint.clone().lerp(C("#8a5a32"), 0.55))
     I.cornice.push(place(n, [p[0], p[1] + h / 2, p[2]], w, h / 1.5))
+  }
+  function awning(n: V, p: V, seed: number) {
+    const m = faceMatrix(n, p)
+    const dye = C(["#b33722", "#186760", "#ca7033", "#264659"][seed % 4])
+    const canvas = C("#fff4d6")
+    for (let i = 0; i < 9; i++) {
+      const u = (i - 4.5) * 0.25
+      const color = i % 2 === 0 ? dye : canvas
+      B.add("stoffa", quad([u, 0, 0], [u + 0.25, 0, 0], [u + 0.25, -0.4, 0.94], [u, -0.4, 0.94]).applyMatrix4(m), color)
+      B.add("stoffa", quad([u, -0.4, 0.94], [u + 0.25, -0.4, 0.94], [u + 0.25, -0.55, 0.94], [u, -0.55, 0.94]).applyMatrix4(m), color)
+      B.add("stoffa", tri([u, -0.55, 0.94], [u + 0.25, -0.55, 0.94], [u + 0.125, -0.61, 0.94]).applyMatrix4(m), color)
+    }
+    for (const x of [-1.08, 1.08]) B.add("ferro", cylBetween([x, -0.66, 0], [x, -0.41, 0.94], 0.022).applyMatrix4(m), C("#32271d"))
   }
   function balconyAt(n: V, p: V) {
     const m = faceMatrix(n, p)
@@ -440,7 +476,8 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     const [x0, y0, z0] = b.min
     const [x1, y1, z1] = b.max
     if (b.look === "fontana") {
-      fountain(b)
+      if (gemona) cistern(B, b)
+      else fountain(b)
       continue
     }
     if (b.look === "bancarele") {
@@ -451,6 +488,11 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
       // wooden crates: the box split into ~1.4 m crates
       const nx = Math.max(1, Math.round((x1 - x0) / 1.4)), nz = Math.max(1, Math.round((z1 - z0) / 1.4))
       for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+        if (gemona) {
+          const w=(x1-x0)/nx, d=(z1-z0)/nz
+          chest(B,x0+i*w+.015,y0,z0+j*d+.015,w-.03,y1-y0,d-.03)
+          continue
+        }
         const g = new THREE.BoxGeometry((x1 - x0) / nx, y1 - y0, (z1 - z0) / nz)
         g.translate(x0 + ((x1 - x0) * (i + 0.5)) / nx, (y0 + y1) / 2, z0 + ((z1 - z0) * (j + 0.5)) / nz)
         B.add("cassa", g, C("#ffffff").offsetHSL(0, 0, (R() - 0.5) * 0.12), true)
@@ -459,17 +501,23 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     }
     if (b.look === "cassa" && b.mat === "legno") {
       // church pews: seat, backrest and sides within the same volume
-      B.add("legno", boxAt(b.min, b.max), C("#e8c8a8"))
-      B.add("legno", boxAt([x0 - 0.04, y0, z1 - 0.12], [x1 + 0.04, y1 + 0.02, z1]), C("#c89a78"))
+      B.add("legno", boxAt(b.min, b.max), C("#735443"))
+      B.add("legno", boxAt([x0 - 0.04, y0, z1 - 0.12], [x1 + 0.04, y1 + 0.02, z1]), C("#624632"))
+      continue
+    }
+    if (gemona && b.look === "cassa" && b.mat === "pietraChiara") {
+      plazaWall(B, b)
       continue
     }
     if (comuneUpper(b)) {
-      for (const s of ["east", "west", "south", "north", "bottom"] as const) B.add("intonaco", face(b.min, b.max, s), col)
+      // councilFront owns the entire north wall, including the recessed windows.
+      for (const s of ["east", "west", "south", "bottom"] as const) B.add("intonaco", face(b.min, b.max, s), C("#d0bfa5"))
       B.add("pietraChiara", face(b.min, b.max, "top"), C("#e8dcc8"))
       continue
     }
     if (b.look === "pilastro") {
-      B.add(k, boxAt(b.min, b.max), col)
+      if (gemona) B.add("pietra", boxAt(b.min, b.max), C(inDuomo(b) ? "#87837c":"#ccc0ad"))
+      else B.add(k, boxAt(b.min, b.max), col)
       const w = x1 - x0
       I.capitello.push(new THREE.Matrix4().compose(new THREE.Vector3((x0 + x1) / 2, y1 - 0.2 * w, (z0 + z1) / 2), new THREE.Quaternion(), new THREE.Vector3(w, w, z1 - z0)))
       I.base.push(new THREE.Matrix4().compose(new THREE.Vector3((x0 + x1) / 2, y0, (z0 + z1) / 2), new THREE.Quaternion(), new THREE.Vector3(w, w, z1 - z0)))
@@ -480,12 +528,16 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
       B.add("pietraChiara", boxAt([x0 - 0.05, y1, z0 - 0.05], [x1 + 0.05, y1 + 0.06, z1 + 0.05]), C("#f0e8da"))
       continue
     }
+    if (gemona && b.min[2] === COMUNE.minZ + COMUNE.loggiaDepth && y0 === COMUNE.floor && b.mat === "intonacoBianco") {
+      B.add("pietra",boxAt(b.min,b.max), C("#958876"))
+      continue
+    }
     B.add(k, boxAt(b.min, b.max), k === "pietra" && inDuomo(b) ? C("#e6e0d6") : col)
   }
 
   // --- 4-6. Gemona only: Duomo, bell tower, Comune -------------------------------------------
-  const altarLight = new THREE.PointLight("#ffb46a", 70, 22, 1.3)
-  const naveLight = new THREE.PointLight("#ffc888", 45, 20, 1.3)
+  const altarLight = new THREE.PointLight("#ffb46a", 27, 22, 1.3)
+  const naveLight = new THREE.PointLight("#ffc888", 23, 20, 1.3)
   const clockHands: THREE.Mesh[] = []
   if (gemona) {
   // --- 4. Duomo of Santa Maria Assunta ----------------------------------------------------
@@ -495,131 +547,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     const fz = maxZ
     const stone = C("#f1ece2")
     const add = (k: K, g: THREE.BufferGeometry, c = stone) => B.add(k, g, c)
-    // pilaster strips and a cornice of blind arches
-    for (const x of [-13.6, -10.7, 10.1, 13.0]) add("pietraChiara", boxAt([x, f, fz], [x + 0.6, top, fz + 0.25]))
-    add("pietraChiara", boxAt([minX - 0.1, top - 0.6, fz], [maxX + 0.1, top, fz + 0.35]))
-    for (let x = minX + 0.6; x < maxX - 0.4; x += 0.9) add("pietraChiara", archRing(0.32, 0.42, 0.18, 0).translate(x, top - 1.1, fz + 0.1))
-    // pediment and gable roof above the roofline
-    const roofBase = top + 0.8
-    const r = roof(minX, minZ, maxX, maxZ - 1.2, roofBase, C("#d8d2c6"), 6.5, "pietra")
-    {
-      const s = new THREE.Shape()
-      s.moveTo(minX - 0.3, 0)
-      s.lineTo(maxX + 0.3, 0)
-      s.lineTo(0, r.ridge - roofBase + 0.6)
-      s.closePath()
-      const g = new THREE.ExtrudeGeometry(s, { depth: 1.2, bevelEnabled: false })
-      g.translate(0, roofBase - 0.8, fz - 1.2)
-      add("pietra", g)
-      // sloped cornice of the pediment
-      const ang = Math.atan2(r.ridge - roofBase + 0.6, maxX + 0.3)
-      for (const sx of [-1, 1]) {
-        const len = Math.hypot(maxX + 0.3, r.ridge - roofBase + 0.6)
-        const c = new THREE.BoxGeometry(len + 0.3, 0.35, 1.5)
-        c.rotateZ(sx * -ang)
-        c.translate((sx * (maxX + 0.3)) / 2, roofBase - 0.8 + (r.ridge - roofBase + 0.6) / 2 + 0.2, fz - 0.55)
-        add("pietraChiara", c)
-      }
-      // cross and pinnacles
-      const cy = r.ridge + 0.2
-      add("pietraChiara", boxAt([-0.12, cy, fz - 0.7], [0.12, cy + 2.2, fz - 0.45]))
-      add("pietraChiara", boxAt([-0.7, cy + 1.3, fz - 0.7], [0.7, cy + 1.55, fz - 0.45]))
-      for (const x of [minX + 0.3, maxX - 0.3]) {
-        const pin = new THREE.ConeGeometry(0.45, 2.2, 4).rotateY(Math.PI / 4).translate(x, roofBase + 1.1, fz - 0.4)
-        add("pietraChiara", pin)
-      }
-    }
-    // main portal: splay, colonnettes, pointed archivolt, lunette
-    const doorTop = f + 6
-    for (const s of [-1, 1]) {
-      add("pietraChiara", boxAt([s < 0 ? -3.5 : 2.5, f, fz], [s < 0 ? -2.5 : 3.5, doorTop, fz + 0.35]))
-      for (const x of [2.72, 3.25]) add("pietraChiara", cylBetween([s * x, f, fz + 0.42], [s * x, doorTop, fz + 0.42], 0.13, 0.13, 8), C("#e9dfca"))
-    }
-    add("pietraChiara", archRing(2.5, 3.5, 0.5, 0.6).translate(0, doorTop, fz + 0.22))
-    add("pietraChiara", archRing(2.75, 3.25, 0.2, 0.66).translate(0, doorTop, fz + 0.52), C("#d9cdb6"))
-    add("pietraChiara", archPanel(2.5, 0, 0.6).translate(0, doorTop, fz + 0.02), C("#cfc6b4"))
-    // enthroned Madonna in the lunette
-    add("pietraChiara", cylBetween([0, doorTop + 0.2, fz + 0.1], [0, doorTop + 1.6, fz + 0.1], 0.55, 0.32), C("#ece2cc"))
-    add("pietraChiara", sphere([0, doorTop + 1.9, fz + 0.12], 0.26), C("#ece2cc"))
-    add("marmo", new THREE.TorusGeometry(0.38, 0.04, 6, 20).translate(0, doorTop + 1.95, fz + 0.05), C("#d9b45a"))
-    // smaller portals
-    for (const s of [-1, 1]) {
-      const x = s * 7.75
-      add("pietraChiara", boxAt([x - 1.65, f, fz], [x - 1.25, f + 4.5, fz + 0.3]))
-      add("pietraChiara", boxAt([x + 1.25, f, fz], [x + 1.65, f + 4.5, fz + 0.3]))
-      add("pietraChiara", archRing(1.25, 1.75, 0.4, 0.3).translate(x, f + 4.5, fz + 0.2))
-      add("pietraChiara", archPanel(1.25, 0, 0.3).translate(x, f + 4.5, fz + 0.02), C("#cfc6b4"))
-      // open door leaves, inside, against the façade
-      for (const d of [-1, 1]) add("legno", boxAt([x + d * 1.25 + (d < 0 ? -1.3 : 0), f, fz - 1.32], [x + d * 1.25 + (d < 0 ? 0 : 1.3), f + 4.4, fz - 1.22]), C("#7a4a2c"))
-    }
-    for (const d of [-1, 1]) add("legno", boxAt([d < 0 ? -5.1 : 2.5, f, fz - 1.32], [d < 0 ? -2.5 : 5.1, doorTop - 0.1, fz - 1.22]), C("#6a3e22"))
-
-    // Epiphany gallery above the portal: ledge, niches and statuettes
-    const gy = 16.55 + f - 6
-    add("pietraChiara", boxAt([-4.7, gy - 0.25, fz], [4.7, gy, fz + 0.6]))
-    for (let i = 0; i < 7; i++) {
-      const x = -3.9 + i * 1.3
-      add("pietra", archPanel(0.5, 1.3, 0).translate(x, gy + 1.4, fz + 0.01), C("#8a8276"))
-      add("pietraChiara", archRing(0.5, 0.62, 0.2, 0).translate(x, gy + 1.4, fz + 0.1))
-      if (i < 6) add("pietraChiara", cylBetween([x + 0.65, gy, fz + 0.12], [x + 0.65, gy + 1.4, fz + 0.12], 0.07))
-      // the figure: robe, head; the Magi wear crowns, in the centre the Madonna and Child
-      const fc = C(i === 3 ? "#efe6d2" : "#e2d8c4")
-      const hgt = i === 3 ? 1.05 : 1.25
-      add("pietraChiara", cylBetween([x, gy, fz + 0.3], [x, gy + hgt * 0.78, fz + 0.3], 0.26, 0.13), fc)
-      add("pietraChiara", sphere([x, gy + hgt * 0.78 + 0.12, fz + 0.3], 0.12), fc)
-      if (i >= 4) add("marmo", new THREE.CylinderGeometry(0.11, 0.09, 0.1, 6).translate(x, gy + hgt * 0.78 + 0.25, fz + 0.3), C("#d9b45a"))
-      if (i === 3) add("pietraChiara", sphere([x + 0.12, gy + 0.62, fz + 0.42], 0.09), fc)
-      if (i === 2) add("pietraChiara", sphere([x + 0.2, gy + 0.55, fz + 0.38], 0.08), C("#d9b45a"))
-    }
-    // three rose windows: Buzeta's large one and the two smaller ones
-    const rose = (x: number, y: number, rad: number) => {
-      add("atlas", atlasDisc(atlas.rose, rad, 40).translate(x, y, fz + 0.02))
-      add("pietraChiara", new THREE.TorusGeometry(rad + 0.12, 0.2, 8, 40).translate(x, y, fz + 0.1))
-      add("pietraChiara", new THREE.TorusGeometry(rad + 0.42, 0.1, 6, 40).translate(x, y, fz + 0.06), C("#d8ccb4"))
-    }
-    rose(0, f + 15.0, 2.1)
-    rose(-7.75, f + 9.6, 1.15)
-    rose(7.75, f + 9.6, 1.15)
-
-    // San Cristoforo (1331): giant relief to the right of the portal, with the Child on his shoulder
-    {
-      const parts: [THREE.BufferGeometry, string][] = []
-      const P = (g: THREE.BufferGeometry, c = "#e8e0cf") => parts.push([g, c])
-      P(boxAt([-1.15, 0, -0.1], [1.15, 0.35, 0.65]), "#d6ccb8")
-      // river water at his feet
-      for (let i = 0; i < 4; i++) P(new THREE.TorusGeometry(0.3 + i * 0.05, 0.05, 4, 12, Math.PI).translate(-0.6 + i * 0.4, 0.4, 0.45), "#c8c2b4")
-      P(cylBetween([-0.32, 0.35, 0.2], [-0.3, 3.0, 0.15], 0.24, 0.3))
-      P(cylBetween([0.36, 0.35, 0.3], [0.28, 3.0, 0.15], 0.24, 0.3))
-      P(cylBetween([0, 1.7, 0.1], [0, 3.6, 0.1], 0.95, 0.68), "#d9c6a8")
-      P(cylBetween([0, 3.55, 0.1], [0, 5.5, 0.1], 0.66, 0.74), "#d9c6a8")
-      P(new THREE.TorusGeometry(0.68, 0.07, 5, 16).rotateX(Math.PI / 2).translate(0, 3.65, 0.1), "#b89a6a")
-      // cloak
-      P(boxAt([-0.9, 2.2, -0.15], [0.9, 5.4, 0.05]), "#c9b08a")
-      // right arm with the flowering staff, left one holding the Child
-      P(cylBetween([-0.78, 5.3, 0.1], [-1.05, 4.3, 0.25], 0.2, 0.22))
-      P(cylBetween([-1.05, 4.3, 0.25], [-1.0, 4.85, 0.6], 0.18, 0.2))
-      P(cylBetween([-1.0, 0.35, 0.6], [-1.0, 7.0, 0.6], 0.09, 0.1), "#b8a582")
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2
-        P(cylBetween([-1.0, 7.0, 0.6], [-1.0 + Math.cos(a) * 0.6, 6.7 + Math.abs(Math.sin(a)) * 0.3, 0.6 + Math.sin(a) * 0.2], 0.05, 0.02, 4), "#b8a582")
-      }
-      P(cylBetween([0.78, 5.3, 0.1], [1.0, 4.5, 0.25], 0.2, 0.22))
-      P(cylBetween([1.0, 4.5, 0.25], [0.85, 5.55, 0.45], 0.18, 0.2))
-      P(cylBetween([0, 5.45, 0.1], [0, 5.8, 0.12], 0.25))
-      P(sphere([0, 6.15, 0.15], 0.46, 1.1, 12))
-      P(new THREE.ConeGeometry(0.32, 0.6, 8).rotateX(Math.PI).translate(0, 5.75, 0.38), "#cdbf9f")
-      P(new THREE.CylinderGeometry(0.75, 0.75, 0.06, 24).rotateX(Math.PI / 2).translate(0, 6.2, -0.2), "#d9b45a")
-      // the Child on his shoulder
-      P(cylBetween([0.7, 5.55, 0.15], [0.72, 6.15, 0.2], 0.22, 0.16), "#e0d2b8")
-      P(sphere([0.74, 6.38, 0.22], 0.18))
-      P(new THREE.CylinderGeometry(0.3, 0.3, 0.04, 16).rotateX(Math.PI / 2).translate(0.74, 6.42, 0.04), "#d9b45a")
-      P(cylBetween([0.82, 6.0, 0.25], [1.05, 6.45, 0.35], 0.06))
-      for (const [g, c] of parts) {
-        g.scale(1, 1, 0.55).translate(4.85, f + 0.05, fz)
-        add(c === "#d9b45a" ? "marmo" : "pietraChiara", g, C(c))
-      }
-    }
-
+    roof(minX, minZ, maxX, maxZ - 1.2, top + .8, C("#d8d2c6"), 6.5, "pietra")
     // sides: pilaster strips and pointed lancet windows
     for (const [x, nx] of [[minX, -1], [maxX, 1]] as const) {
       for (let z = minZ + 3; z < maxZ - 2; z += 6) {
@@ -627,7 +555,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
         if (nx > 0 && z > -83 && z < -76) continue
         const zc = z + 3
         if (zc > maxZ - 1.5) continue
-        const m = faceMatrix([nx, 0, 0], [x + nx * 0.02, f + 13, zc])
+        const m = faceMatrix([nx, 0, 0], [x + nx * 0.088, f + 13, zc])
         B.add("vetro", archPanel(0.45, 2.6, 0.25).applyMatrix4(m), C("#c8a070"))
         B.add("pietraChiara", archRing(0.45, 0.65, 0.2, 0.25).applyMatrix4(m), stone)
       }
@@ -635,7 +563,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     add("pietraChiara", archRing(2.5, 3.0, 0.4, 0.4).rotateY(Math.PI / 2).translate(maxX + 0.1, f + 4.5 - 1.6, -79.5))
 
     // interior: diamond floor, arcades above the columns, beams, altar and lights
-    B.add("pavimento", face([minX + 1.2, f, -91], [maxX - 1.2, f + 0.015, fz - 1.2], "top"))
+    B.add("pietra", face([minX + 1.2, f, minZ+1.2], [maxX - 1.2, f + 0.015, fz - 1.2], "top"),C("#736860"))
     const cols = [-93, -87, -81, -75, -69]
     const spans: [number, number][] = []
     let prev = minZ + 1.2
@@ -650,10 +578,20 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     }
     for (const z of cols) add("legno", boxAt([minX + 1.2, top - 0.5, z - 0.25], [maxX - 1.2, top, z + 0.25]), C("#6a4630"))
     for (let z = minZ + 2; z < fz - 1.2; z += 2) add("legno", boxAt([minX + 1.2, top - 0.25, z - 0.1], [maxX - 1.2, top - 0.05, z + 0.1]), C("#7a5638"))
-    // gilded altarpiece
-    add("marmo", boxAt([-3.2, f + 1.6, minZ + 1.2], [3.2, f + 7.4, minZ + 1.45]), C("#d4a84a"))
-    B.add("stoffa", face([-2.8, f + 2.0, minZ + 1.2], [2.8, f + 7.0, minZ + 1.47], "south"), C("#2b3a6a"))
-    for (let i = 0; i < 3; i++) B.add("stoffa", face([-2.4 + i * 1.75, f + 2.4, minZ + 1.2], [-1.4 + i * 1.75, f + 5.8, minZ + 1.49], "south"), C(i === 1 ? "#9b2a2a" : "#c8a060"))
+    // Recessed apse with three stone tabernacles.
+    for(const x of [-3.9,0,3.9]){
+      const high=x===0?9:6.8
+      const wall=minZ+1.24
+      B.add("legno",archPanel(1.72,high,.14).translate(x,f,wall),C("#54382e"))
+      for (const [r,d] of [[1.55,.14],[1.84,.045]]) {
+        B.add("pietra",archRing(r,r+d,.24,.14).translate(x,f+high,wall+.13),C("#c7b598"))
+        for(const s of [-1,1]) B.add("pietra",cylBetween([x+s*r,f,wall+.11],[x+s*r,f+high,wall+.11],d+.06),C("#b5a488"))
+      }
+      for(const h of [high*.29,high-.6,high]) B.add("pietra",boxAt([x-1.82,f+h,wall],[x+1.82,f+h+.15,wall+.47]),C("#b7a688"))
+      const gold=C("#c0a376")
+      add("marmo",boxAt([x-.09,f+high*.36,wall+.12],[x+.09,f+high*.86,wall+.28]),gold)
+      add("marmo",boxAt([x-1,f+high*.68,wall+.12],[x+1,f+high*.71,wall+.28]),gold)
+    }
     // candles on the altar
     const altarTop = f + 1.4
     for (let i = 0; i < 6; i++) {
@@ -700,7 +638,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     // slit windows
     for (const [n, px, pz] of [[[0, 0, 1], (minX + maxX) / 2, maxZ], [[0, 0, -1], (minX + maxX) / 2, minZ], [[1, 0, 0], maxX, (minZ + maxZ) / 2], [[-1, 0, 0], minX, (minZ + maxZ) / 2]] as [V, number, number][]) {
       for (const y of [f + 9, f + 17, f + 27]) {
-        const m = faceMatrix(n, [px + n[0] * 0.02, y, pz + n[2] * 0.02])
+        const m = faceMatrix(n, [px + n[0] * 0.07, y, pz + n[2] * 0.07])
         B.add("vetro", archPanel(0.28, 1.1, 0).applyMatrix4(m), C("#555"))
         B.add("pietraChiara", archRing(0.28, 0.42, 0.12, 0).applyMatrix4(m))
       }
@@ -743,12 +681,12 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     for (let i = 0; i < colsX.length - 1; i++) {
       const a = (colsX[i + 1] - (colsX[i] + 1)) / 2
       const xm = colsX[i] + 1 + a
-      B.add("pietraChiara", spandrel(a, a + 0.15, 1).translate(xm, f + lh - a - 0.15, minZ + 0.5), C("#efe7d8"))
+      B.add("pietra", spandrel(a, a + 0.15, 1).translate(xm, f + lh - a - 0.15, minZ + 0.5), C("#c9bdac"))
       B.add("intonaco", vault(a, 0.9, loggiaDepth - 1).translate(xm, f + lh - 0.9, minZ + 1), wh)
     }
     for (const x of [minX + 0.5, maxX - 0.5]) {
       const a = (loggiaDepth - 1) / 2
-      B.add("pietraChiara", spandrel(a, a + 0.15, 1).rotateY(Math.PI / 2).translate(x, f + lh - a - 0.15, minZ + 1 + a), C("#efe7d8"))
+      B.add("pietra", spandrel(a, a + 0.15, 1).rotateY(Math.PI / 2).translate(x, f + lh - a - 0.15, minZ + 1 + a), C("#efe7d8"))
     }
     // main doors at the back of the loggia
     for (const x of [-6, 0, 6]) door([0, 0, -1], [x, f, minZ + loggiaDepth], 1.8, 3.2, C("#5a3a22"))
@@ -759,20 +697,9 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
       const wq = ((y - f) / 0.6) % 2 < 1 ? 0.9 : 0.6
       B.add("pietraChiara", boxAt([x < 0 ? x - 0.04 : x - wq, y, minZ - 0.04], [x < 0 ? x + wq : x + 0.04, y + 0.55, minZ + 0.6]))
     }
-    // Renaissance windows with pediments
-    for (const x of [-12, -6, 0, 6, 12]) {
-      const p: V = [x, f + lh + 3, minZ]
-      win([0, 0, -1], p, 1.2, 2.0, null, false)
-      const ped = new THREE.Shape()
-      ped.moveTo(-0.95, 0)
-      ped.lineTo(0.95, 0)
-      ped.lineTo(0, 0.45)
-      ped.closePath()
-      B.add("pietraChiara", new THREE.ExtrudeGeometry(ped, { depth: 0.2, bevelEnabled: false }).rotateY(Math.PI).translate(x, p[1] + 1.15, minZ))
-    }
     balconyAt([0, 0, -1], [0, f + lh + 1.9, minZ])
     // sign and flags (Italy and Friuli)
-    B.add("atlas", atlasQuad(atlas.signs.municipio, 0.7).rotateY(Math.PI).translate(0, f + lh + 0.95, minZ - 0.03))
+    B.add("atlas", atlasQuad(atlas.signs.municipio, 0.7).rotateY(Math.PI).translate(0, f + lh + 0.95, minZ - 0.21))
     for (const [x, cols] of [[-1.6, ["#2a8a4a", "#f2f2f2", "#c83a3a"]], [1.6, ["#2a5ab8", "#2a5ab8", "#2a5ab8"]]] as const) {
       const base: V = [x, f + lh + 2.1, minZ - 0.6]
       const tip: V = [x + (x < 0 ? -0.6 : 0.6), f + lh + 3.8, minZ - 1.6]
@@ -830,12 +757,19 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
       const c = cols[i]
       // transverse rib from the column to the wall
       const rib = spandrel(depth / 2, depth / 2 + 0.15, 0.45).rotateY(0).translate(ribX, top - depth / 2 - 0.15, (c.min[2] + c.max[2]) / 2)
-      B.add("pietraChiara", rib, C("#ece4d4"))
+      B.add(gemona ? "pietra" : "pietraChiara", rib, C(gemona ? "#aaa193" : "#ece4d4"))
       if (i === cols.length - 1) break
       const za = c.max[2], zb = cols[i + 1].min[2]
       const a = (zb - za) / 2
       const zm = za + a
-      B.add("pietraChiara", spandrel(a, a + 0.15, 0.8).rotateY(Math.PI / 2).translate(outerX, top - a - 0.15, zm), C("#efe7d8"))
+      B.add(gemona ? "pietra" : "pietraChiara", spandrel(a, a + 0.15, 0.8).rotateY(Math.PI / 2).translate(outerX, top - a - 0.15, zm), C(gemona ? "#c9bdac" : "#efe7d8"))
+      if (gemona) {
+        const sign = p.side === "east" ? 1 : -1
+        const spring = top - a - 0.15
+        const front = outerX + sign * 0.42
+        B.add("pietraChiara", archRing(a, a + 0.15, 0.157, 0, 24).rotateY(Math.PI / 2).translate(front, spring, zm), C("#b4a897"))
+        B.add("pietraChiara", boxAt([front - 0.131, top - 0.221, zm - 0.115], [front + 0.131, top, zm + 0.115]), C("#cabba3"))
+      }
       B.add("intonaco", vault(a, 0.7, depth).rotateY(Math.PI / 2).translate(vaultX, top - 0.7, zm), C("#f6f0e4"))
       // sign hanging mid-arcade, readable as you walk
       if (i % 3 === 1) {
@@ -938,7 +872,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     const top = new THREE.SphereGeometry(0.8, 12, 8).scale(1.2, 0.7, 0.8).translate(0, 0.45, 0)
     hayParts.push(top)
     const hayBatch = new Batch<"fen">({ fen: 1.2 })
-    for (const g of hayParts) hayBatch.add("fen", g)
+    for (const g of hayParts) hayBatch.add("fen", g, gemona ? C("#c7b9a2") : undefined)
     const hayMesh = hayBatch.build({ fen: MATS.fen })[0]
     for (const pad of JUMP_PADS) {
       const [px, py, pz] = pad.at
@@ -954,7 +888,13 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
         [new THREE.CylinderGeometry(0.06, 0.06, 2 * W + 0.4, 6).rotateX(Math.PI / 2).translate(0, 0.55, 0), "#4a3a2a"]
       ]
       for (const s of [-1, 1]) {
-        parts.push([new THREE.CylinderGeometry(0.55, 0.55, 0.1, 16).rotateX(Math.PI / 2).translate(0, 0.55, s * (W + 0.12)), "#6a4428"])
+        if (gemona) {
+          const z = s * (W + .17)
+          B.add("ferro",new THREE.TorusGeometry(.531,.033,6,32).translate(0,.55,z).applyMatrix4(m),C("#534c44"))
+          parts.push([new THREE.TorusGeometry(.49,.04,5,28).translate(0,.55,z),"#937455"])
+          parts.push([cylBetween([0,.55,z-.114],[0,.55,z+.114],.108),"#ac947d"])
+          for(const x of [-1.25,-.6,.6,1.25])parts.push([boxAt([x-.05,bed,s*W-.05],[x+.05,bed+.71,s*W+.05]),"#94785e"])
+        } else parts.push([new THREE.CylinderGeometry(0.55, 0.55, 0.1, 16).rotateX(Math.PI / 2).translate(0, 0.55, s * (W + 0.12)), "#6a4428"])
         for (let k = 0; k < 6; k++) parts.push([boxAt([-0.03, 0, -0.03], [0.03, 0.5, 0.03]).rotateZ((k / 6) * Math.PI * 2).translate(0, 0.55, s * (W + 0.18)), "#5a3a22"])
         parts.push([cylBetween([-L, bed + 0.05, s * 0.5], [-L - 1.6, 0.05, s * 0.4], 0.05), "#7a5434"])
       }
@@ -969,48 +909,14 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     }
   }
 
-  // --- 9. banners, bunting, signs, lanterns (Gemona) -------------------------------------------
+  // --- 9. signs and lanterns (Gemona) -------------------------------------------
   if (gemona) {
-  const banner = (reg: Region, n: V, p: V, h: number) => {
-    const m = faceMatrix(n, [p[0] + n[0] * 0.05, p[1], p[2] + n[2] * 0.05])
-    B.add("atlas", atlasQuad(reg, h).applyMatrix4(m))
-    B.add("ferro", cylBetween([-h * reg.aspect * 0.6, h / 2 + 0.02, 0.05], [h * reg.aspect * 0.6, h / 2 + 0.02, 0.05], 0.03, 0.03, 6).applyMatrix4(m), C("#c9a040"))
-  }
-  // Benandanti around the churchyard, Malandanti around the square.
-  for (const z of [-68, -82, -96]) banner(atlas.bannerB, [1, 0, 0], [-20, G_DUOMO + 6.5, z], 5)
-  for (const z of [-50, -64, -78]) banner(atlas.bannerB, [-1, 0, 0], [30, G_DUOMO + 6.5, z], 5)
-  for (const z of [52, 66]) {
-    banner(atlas.bannerM, [1, 0, 0], [-34, G_LOW + 5.5, z], 4.5)
-    banner(atlas.bannerM, [-1, 0, 0], [34, G_LOW + 5.5, z], 4.5)
-  }
-  for (const x of [-28, -21, 21, 28]) banner(atlas.bannerM, [0, 0, -1], [x, G_LOW + 5.5, 80], 4.5)
-
-  // Bunting strung between the houses.
-  const bunting = (a: V, b: V, sag: number, cols: string[]) => {
-    const len = Math.hypot(b[0] - a[0], b[2] - a[2])
-    const n = Math.floor(len / 0.8)
-    const P = (s: number): V => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s - sag * 4 * s * (1 - s), a[2] + (b[2] - a[2]) * s]
-    for (let i = 0; i < n; i++) {
-      const p0 = P(i / n), p1 = P((i + 0.6) / n), p2 = P((i + 1) / n)
-      B.add("ferro", cylBetween(p0, p2, 0.012, 0.012, 3), C("#3a3028"))
-      B.add("stoffa", tri(p0, p1, [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2 - 0.42, (p0[2] + p1[2]) / 2]), C(cols[i % cols.length]))
-    }
-  }
-  const GREEN = ["#7fd16b", "#f4ead2", "#e8c84a"]
-  const RED = ["#d0435a", "#f4ead2", "#e8b04a"]
-  const FRIUL = ["#2a5ab8", "#f0c830"]
-  bunting([-28, G_DUOMO + 9, -48], [30, G_DUOMO + 9.5, -48], 2.2, GREEN)
-  bunting([-28, G_DUOMO + 8, -38], [30, G_DUOMO + 8.5, -41], 2, GREEN)
-  for (const z of [-24, -17, -11]) bunting([-5, G_MID + 8.5, z], [5, G_MID + 8.5, z + 1], 0.6, FRIUL)
-  for (const z of [24, 32, 40]) bunting([-5, G_LOW + 8, z], [5, G_LOW + 8, z + 1], 0.6, FRIUL)
-  for (const z of [52, 60, 70]) bunting([-34, G_LOW + 8, z], [34, G_LOW + 8, z + 2], 2.5, RED)
-
   // Wall signs.
   const sign = (reg: Region, n: V, p: V, h: number) => B.add("atlas", atlasQuad(reg, h).applyMatrix4(faceMatrix(n, [p[0] + n[0] * 0.04, p[1], p[2] + n[2] * 0.04])))
   sign(atlas.signs.cineteca, [1, 0, 0], [-28, G_DUOMO + 3.9, -45], 0.75)
   sign(atlas.signs.viebini, [1, 0, 0], [-5, G_MID + 4.9, -26.5], 0.35)
-  sign(atlas.signs.viebini, [-1, 0, 0], [5, G_LOW + 4.9, 21.5], 0.35)
-  sign(atlas.signs.place, [1, 0, 0], [-34, G_LOW + 3.2, 47], 0.35)
+  sign(atlas.signs.viebini, [-1, 0, 0], [5, G_LOW + 4.9, 24.5], 0.35)
+  sign(atlas.signs.place, [1, 0, 0], [-27, G_LOW + 3.2, 47], 0.35)
   sign(atlas.signs.farmacie, [-1, 0, 0], [28, G_LOW + 3.0, 28], 0.6)
   sign(atlas.signs.ostarie, [-1, 0, 0], [28, G_MID + 3.0, -2], 0.6)
 
@@ -1026,7 +932,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     ]
     for (const [k, g, c] of parts) B.add(k, g.applyMatrix4(m), c)
   }
-  for (const z of [-24, -14, -4]) {
+  for (const z of [-24, -14]) {
     lantern([1, 0, 0], [-5, G_MID + 5.6, z])
     lantern([-1, 0, 0], [5, G_MID + 5.6, z + 5])
   }
@@ -1036,7 +942,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   }
   for (const x of [-12, 12]) lantern([0, 0, -1], [x, G_LOW + 4.8, COMUNE.minZ + 6])
   lantern([1, 0, 0], [-28, G_DUOMO + 3.5, -38])
-  lantern([-1, 0, 0], [30, G_DUOMO + 3.5, -46])
+  lantern([-1, 0, 0], [20, G_DUOMO + 3.5, -46])
 
   }
 
@@ -1048,6 +954,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     return { material, regions }
   }
   const kit: SceneryKit = { map, B, I, root, MATS, tex, atlas, R, C, groundAt, face, orient, cylBetween, sphere, roof, win, door, paint }
+  const air = atmosphere(kit)
   const live: SceneryLive = scenery?.build(kit) ?? {}
 
   // --- 10. assembly --------------------------------------------------------------------
@@ -1061,7 +968,11 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
       boxAt([-0.62, 0.75, -0.02], [0.62, 0.93, 0.12]),
       boxAt([-0.68, -0.85, -0.02], [0.68, -0.75, 0.2]),
       boxAt([-0.62, -0.75, -0.02], [-0.5, 0.75, 0.08]),
-      boxAt([0.5, -0.75, -0.02], [0.62, 0.75, 0.08])
+      boxAt([0.5, -0.75, -0.02], [0.62, 0.75, 0.08]),
+      boxAt([-0.71, 0.89, 0], [0.71, 0.98, 0.18]),
+      boxAt([-0.73, 0.96, 0], [0.73, 1.01, 0.22]),
+      boxAt([-0.023, -0.75, 0.034], [0.023, 0.75, 0.071]),
+      boxAt([-0.5, 0.2, 0.034], [0.5, 0.245, 0.071])
     ]
     const b = new Batch<"x">({ x: 1 })
     for (const p of g) b.add("x", p, undefined, true)
@@ -1073,14 +984,41 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
       const g = new THREE.BoxGeometry(0.5, 1.5, 0.04)
       g.translate(s * 0.88, 0, 0.04)
       b.add("x", g, undefined, true)
+      for (const y of [-0.61, 0, 0.61]) b.add("x", new THREE.BoxGeometry(0.49, 0.07, 0.046).translate(s * 0.88, y, 0.081), C("#baa883"), true)
+      for (const u of [-0.2, 0.2]) b.add("x", new THREE.BoxGeometry(0.052, 1.48, 0.036).translate(s * 0.88 + u, 0, 0.066), C("#d2bca4"), true)
     }
     return b.build({ x: MATS.legno })[0].geometry
   })()
-  const doorGeo = new THREE.BoxGeometry(1, 1, 0.06).translate(0, 0, 0.01)
+  const doorGeo = (() => {
+    const b = new Batch<"x">({ x: 1 })
+    b.add("x", new THREE.BoxGeometry(1, 1, 0.06).translate(0, 0, 0.01), C("#c5a686"), true)
+    for (const x of [-0.23, 0.23]) {
+      for (const y of [-0.28, 0.092, 0.35]) {
+        b.add("x", new THREE.BoxGeometry(0.405, y === 0.35 ? 0.15 : 0.31, 0.028).translate(x, y, 0.066), C("#ffebc1"), true)
+        b.add("x", new THREE.BoxGeometry(0.34, y === 0.35 ? 0.12 : 0.27, 0.032).translate(x, y, 0.068), C("#cead88"), true)
+      }
+      b.add("x", sphere([x * 0.34, -0.024, 0.106], 0.046, 0.47), new THREE.Color(3, 2, 0.63), true)
+    }
+    return b.build({ x: MATS.legno })[0].geometry
+  })()
   const vaseGeo = (() => {
     const b = new Batch<"x">({ x: 1 })
     b.add("x", boxAt([-0.4, -0.18, 0.12], [0.4, 0, 0.34]), C("#b0603a"), true)
     const r = rng(9)
+    b.add("x", boxAt([-0.435, -0.055, 0.11], [0.435, 0.005, 0.37]), C("#d97b4c"), true)
+    for (let i = 0; i < 10; i++) {
+      const x = r() * 0.74 - 0.37
+      const y = r() * 0.2
+      b.add(
+        "x",
+        new THREE.IcosahedronGeometry(0.1)
+          .scale(0.86, 1.65, 0.85)
+          .rotateZ(r() - 0.5)
+          .translate(x, y, 0.28),
+        C(i % 2 ? "#53832a" : "#224822")
+      )
+      b.add("x", new THREE.IcosahedronGeometry(0.079).translate(x, y + 0.13, 0.34), C(i % 3 ? "#f43627" : "#ffbc42"))
+    }
     for (let i = 0; i < 9; i++) {
       const s = new THREE.SphereGeometry(0.09 + r() * 0.04, 6, 4).translate(-0.34 + i * 0.085, 0.04 + r() * 0.06, 0.2 + r() * 0.1)
       b.add("x", s, C(i % 3 === 1 ? "#4a7a2a" : r() < 0.6 ? "#d8303a" : "#f07aa0"), true)
@@ -1107,10 +1045,29 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     b.add("x", boxAt([-0.4, 2.85, -0.4], [0.4, 2.95, 0.4]), C("#8a4a36"), true)
     return b.build({ x: MATS.intonaco })[0].geometry
   })()
-  const shutterMat = new THREE.MeshLambertMaterial({ map: tex.dipinto })
-  const doorMat = new THREE.MeshLambertMaterial({ map: tex.legno })
+  const shutterMat = new THREE.MeshLambertMaterial({ map: tex.dipinto, vertexColors: true })
+  const doorMat = new THREE.MeshLambertMaterial({ map: tex.legno, vertexColors: true })
   const vaseMat = new THREE.MeshLambertMaterial({ vertexColors: true })
-  const glassMat = new THREE.MeshStandardMaterial({ color: "#2a3440", roughness: 0.1, metalness: 0.5, envMap, envMapIntensity: 1.3 })
+  const glassMat = new THREE.MeshStandardMaterial({ color: "#455769", roughness: 0.19, metalness: 0.35, envMap, envMapIntensity: 1.35 })
+  // A pale reflected sky over a dark interior, with fine warm curtains at the edges.
+  glassMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = "varying vec2 vPane;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vPane = uv;")
+    sh.fragmentShader =
+      "varying vec2 vPane;\n" +
+      sh.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
+      #include <color_fragment>
+      float drape = smoothstep(.34,.37,abs(vPane.x-.5) - .055*sin(vPane.y*3.14));
+      float ripple = sin(vPane.x*130.)*.08;
+      diffuseColor.rgb *= .26 + vPane.y*.76;
+      diffuseColor.rgb += drape * vec3(.32,.23,.15) * (.44+ripple);
+      #ifdef USE_COLOR
+      if (vColor.r > .8) totalEmissiveRadiance += vec3(.65,.27,.078) * (.43+.55*vPane.y+ripple);
+      #endif
+    `
+      )
+  }
   root.add(
     I.vetro.build(glassGeo, glassMat),
     I.cornice.build(frameGeo, new THREE.MeshLambertMaterial({ map: tex.pietraChiara, vertexColors: true }), true),
@@ -1124,7 +1081,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
 
   // Backdrop.
   if (scenery) root.add(...scenery.backdrop(kit))
-  else root.add(makeTerrain(), makeTown(tex))
+  else root.add(makeTown({ ...tex, facciata:townElevation() }))
 
   // Dynamic parts.
   const dyn = createDynamic(root, envMap, map)
@@ -1168,17 +1125,20 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     const shadows = q !== "bassa"
     const changed = renderer.shadowMap.enabled !== shadows
     renderer.shadowMap.enabled = shadows
-    renderer.shadowMap.type = q === "alta" ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
+    renderer.shadowMap.type = THREE.PCFShadowMap
     // On "media" the town doesn't move: the shadow map is rendered once and that's it.
     renderer.shadowMap.autoUpdate = q === "alta"
     renderer.shadowMap.needsUpdate = true
     const size = q === "alta" ? sm : 2048
+    sun.shadow.radius = size === 4096 ? 1.6 : 1.1
+    sun.shadow.normalBias = size === 4096 ? 0.037 : 0.061
     if (sun.shadow.mapSize.x !== size) {
       sun.shadow.mapSize.set(size, size)
       sun.shadow.map?.dispose()
       sun.shadow.map = null
     }
     altarLight.visible = naveLight.visible = q !== "bassa"
+    air.setQuality(q)
     live.setQuality?.(q)
     if (changed) root.traverse((o) => {
       const m = (o as THREE.Mesh).material
@@ -1188,13 +1148,14 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
 
   return {
     setQuality,
+    light: { sun, hemisphere: hemi, direction: sunDir, environment: envMap },
     update(dt: number, t: number, frame: WorldFrame) {
       ;(sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t
       for (const [i, h] of hay.entries()) {
         const b = Math.sin(t * 2.1 + i * 1.3)
         h.scale.set(1 - b * 0.015, 1 + b * 0.05, 1 - b * 0.015)
       }
-      altarLight.intensity = 70 * (0.9 + 0.06 * Math.sin(t * 13) + 0.04 * Math.sin(t * 29 + 1))
+      altarLight.intensity = 27 * (0.9 + 0.06 * Math.sin(t * 13) + 0.04 * Math.sin(t * 29 + 1))
       // the clock shows the real time
       const d = new Date()
       const min = d.getMinutes() + d.getSeconds() / 60
@@ -1203,19 +1164,22 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
         clockHands[0].rotation.z = -(hr / 12) * Math.PI * 2
         clockHands[1].rotation.z = -(min / 60) * Math.PI * 2
       }
+      air.update(t)
       live.update?.(t)
       dyn.update(dt, t, frame)
     },
-    turretMuzzle: (i, target) => dyn.turretMuzzle(i, target),
+    turretMuzzle: dyn.turretMuzzle,
     dispose() {
       scene.remove(root)
       root.traverse((o) => {
         const mesh = o as THREE.Mesh
+        if (mesh instanceof THREE.InstancedMesh) mesh.dispose()
         mesh.geometry?.dispose()
         const m = mesh.material
         if (m) for (const x of Array.isArray(m) ? m : [m]) x.dispose()
       })
       sun.shadow.map?.dispose()
+      air.dispose()
       envMap.dispose()
     },
     menuCamera(t: number, camera: THREE.PerspectiveCamera) {

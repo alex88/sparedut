@@ -21,7 +21,8 @@ import type { StationId } from "../shared/training/index.ts"
 import { FRESH_TRAINING, trainingProgressed } from "./settings.ts"
 import { entryChoice, listOnEntry, stationButtonId, stationEntries, stationListHtml } from "./training-menu.ts"
 import { PANEL_HP, PRIMARIES, usesAmmo, WEAPONS, type PrimaryId, type Slot, type WeaponId } from "../shared/weapons.ts"
-import { firstPerson } from "./firstperson.ts"
+import { firstPerson, stepDistance } from "./firstperson.ts"
+import { drawShot, type ShotEffect } from "./shot-effects.ts"
 import type { Avatar, Fx, GameAudio, MotoseeEngine, P3, SoundName, TurretVisual, Viewmodel, WorldScene } from "./contracts.ts"
 import { Controls, trackedIn } from "./controls.ts"
 import { boardHtml, esc, fmtClock, Hud, primaryHtml, rosterHtml } from "./hud.ts"
@@ -175,6 +176,7 @@ export class Game {
   private avatars = new Map<string, { avatar: Avatar; blob: THREE.Mesh; team: Team; stepAcc: number; last: { x: number; z: number } | null; rev: number }>()
   /** Real player shadows only on high quality; otherwise a dark disc at their feet. */
   private dynamicShadows = false
+  private readonly shotEffects: ShotEffect[] = []
   private snapArrivals: number[] = []
   private names = new Map<string, string>()
   private teams = new Map<string, Team>()
@@ -241,6 +243,7 @@ export class Game {
   private readonly wake = new ScreenWake((navigator as { wakeLock?: WakeLocker }).wakeLock)
   private readonly blobGeo = new THREE.CircleGeometry(0.42, 20).rotateX(-Math.PI / 2)
   private readonly blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false })
+  private fallTime = 0
   private readonly deathCam = new THREE.Vector3()
   private readonly deathLook = new THREE.Vector3()
 
@@ -360,6 +363,7 @@ export class Game {
       a.avatar.dispose()
     }
     this.avatars.clear()
+    this.shotEffects.length = 0
     this.hud.show(false)
     this.openOverlay("none")
     $<DialogElement>(MENU_PARTS.end[0]).open = false
@@ -637,14 +641,9 @@ export class Game {
       case "shot": {
         for (let i = 0; i < e.e.length; i++) if (e.hw[i]) fx.impact(e.e[i])
         if (e.s === me) return
-        const muzzle: P3 = e.o
-        for (const end of e.e) fx.tracer(muzzle, end, e.w)
-        if (WEAPONS[e.w].mode !== "beam") {
-          fx.muzzle(muzzle)
-          this.avatars.get(e.s)?.avatar.flash()
-        }
+        this.shotEffects.push(e)
         const snd = SHOT_SOUND[e.w]
-        if (snd) audio.play(snd, { at: muzzle })
+        if (snd) audio.play(snd, { at: e.o })
         return
       }
       case "melee": {
@@ -666,7 +665,8 @@ export class Game {
         if (e.s === me) return
         const at = this.posOf(e.s)
         if (at) audio.play(e.k === "frico" ? "launch_frico" : e.k === "gjaline" ? "launch_gjaline" : "throw", { at })
-        this.avatars.get(e.s)?.avatar.flash()
+        if (e.k === "gjaline" || e.k === "frico")
+          this.shotEffects.push({ s: e.s, w: e.k === "gjaline" ? "gjalinis" : "lanciafrico", e: [] })
         return
       }
       case "hit": {
@@ -700,7 +700,7 @@ export class Game {
         return
       case "boom": {
         const down = this.physics.raycast({ x: e.p[0], y: e.p[1] + 0.3, z: e.p[2] }, { x: 0, y: -1, z: 0 }, 4)
-        fx.explosion(e.p, e.k, down ? e.p[1] + 0.3 - down.dist : null)
+        fx.explosion(e.p, e.k, down ? e.p[1] + 0.3 - down.dist : null, down?.normal)
         const hen = e.k === "gjaline"
         audio.play(hen ? "boom_gjaline" : "boom", { at: e.p })
         const b = this.predictor.body
@@ -1358,7 +1358,7 @@ export class Game {
     if (group && group.value !== chosen) group.value = chosen
     const s = t()
     const tile = view.picker.tiles.find((x) => x.primary === chosen)!
-    $("m-chosen").innerHTML = `<span class="tag">${s.muster.primary}</span><b>${s.weapons[chosen].name}</b><span class="blurb">${s.weapons[chosen].blurb}</span>${this.classBarsHtml(tile)}`
+    $("m-chosen").innerHTML = `<img class="gear-art" alt="" src="/catalog/${chosen}.webp"><span class="tag">${s.muster.primary}</span><b>${s.weapons[chosen].name}</b><span class="blurb">${s.weapons[chosen].blurb}</span>${this.classBarsHtml(tile)}`
   }
 
   /**
@@ -1730,7 +1730,7 @@ export class Game {
       this.wasGrounded = after.grounded
       if (after.grounded) {
         this.stepAcc += Math.hypot(after.x - before.x, after.z - before.z)
-        if (this.stepAcc > (after.crouch ? 3.5 : 2.3)) {
+        if (this.stepAcc > stepDistance(after.crouch)) {
           this.stepAcc = 0
           this.d.audio.play("step", { volume: after.crouch ? 0.15 : 0.35, rate: 0.9 + Math.random() * 0.2 })
         }
@@ -1780,7 +1780,7 @@ export class Game {
   }
 
   private localShot(id: WeaponId, input: PlayerInput) {
-    const { audio, fx, viewmodel } = this.d
+    const { audio, viewmodel } = this.d
     const physics = this.physics
     const def = WEAPONS[id]
     viewmodel.fire()
@@ -1812,15 +1812,14 @@ export class Game {
         const hit = rayPose(eye, dir, { x: p.x, y: p.y, z: p.z, crouch: (p.f & FLAG_BIT.crouch) !== 0 })
         if (hit && hit.dist < reach) reach = hit.dist
       }
-      const muzzle = this.muzzle()
-      fx.tracer([muzzle.x, muzzle.y, muzzle.z], [eye.x + dir.x * reach, eye.y + dir.y * reach, eye.z + dir.z * reach], id)
+      this.shotEffects.push({ s: this.me, w: id, e: [[eye.x + dir.x * reach, eye.y + dir.y * reach, eye.z + dir.z * reach]] })
       return
     }
     audio.play(SHOT_SOUND[id] ?? "shot_mandi")
     const b = this.predictor.body
     if (!b) return
     const eye = { x: b.x, y: b.y + this.eye, z: b.z }
-    const muzzle = this.muzzle()
+    const ends: P3[] = []
     const aiming = (input.buttons & BUTTON.aim) !== 0
     const spread = aiming ? def.spread.aimed : Math.hypot(b.vx, b.vz) > 1.5 ? def.spread.moving : def.spread.still
     for (let i = 0; i < def.pellets; i++) {
@@ -1834,15 +1833,9 @@ export class Game {
         if (hit && hit.dist < reach) reach = hit.dist
       }
       const end: P3 = [eye.x + dir.x * reach, eye.y + dir.y * reach, eye.z + dir.z * reach]
-      fx.tracer([muzzle.x, muzzle.y, muzzle.z], end, id)
+      ends.push(end)
     }
-    fx.muzzle([muzzle.x, muzzle.y, muzzle.z])
-  }
-
-  /** Where my shots leave from: the mitraie's own muzzle on a turret, the carried weapon's otherwise. */
-  private muzzle() {
-    const turret = this.mounted()
-    return turret >= 0 ? this.world.turretMuzzle(turret, new THREE.Vector3()) : this.d.viewmodel.muzzleWorld(new THREE.Vector3())
+    this.shotEffects.push({ s: this.me, w: id, e: ends })
   }
 
   // ---------------------------------------------------------------- interpolation
@@ -1902,11 +1895,18 @@ export class Game {
     const you = s?.you ?? null
     const myTeam = this.teams.get(this.me)
 
-    // The others' avatars, and the Motosees in hand.
+    // The local body is visible only during the death camera.
+    const showFall = you && !you.alive && this.played
+    const localAvatar = this.avatars.get(this.me)
+    if (!showFall && localAvatar) {
+      this.takeAwayBody(localAvatar)
+      this.avatars.delete(this.me)
+    }
     const engines: MotoseeEngine[] = []
     if (s) {
       for (const p of s.players) {
-        if (p.id === this.me) continue
+        const local = p.id === this.me
+        if (local && !showFall) continue
         let entry = this.avatars.get(p.id)
         if (!entry) {
           const team = this.teams.get(p.id) ?? "benandanti"
@@ -1919,24 +1919,30 @@ export class Game {
           this.avatars.set(p.id, entry)
         }
         const q = this.interpolated(p.id) ?? p
-        entry.avatar.setLabelVisible(entry.team === myTeam)
-        entry.avatar.update(dt, {
+        entry.avatar.setLabelVisible(!local && entry.team === myTeam)
+        entry.avatar.update(paused ? 0 : dt, {
           x: q.x,
           y: q.y,
           z: q.z,
           yaw: q.yaw,
           pitch: q.pitch,
           vx: q.vx,
+          vy: q.vy,
           vz: q.vz,
+          surface: this.physics.raycast,
           crouch: (q.f & FLAG_BIT.crouch) !== 0,
           grounded: (q.f & FLAG_BIT.grounded) !== 0,
-          alive: (q.f & FLAG_BIT.alive) !== 0,
+          alive: !local && (q.f & FLAG_BIT.alive) !== 0,
           weapon: q.w,
           firing: (q.f & FLAG_BIT.firing) !== 0,
           shield: (q.f & FLAG_BIT.shield) !== 0,
           carrier: (q.f & FLAG_BIT.carrier) !== 0,
           sgnape: (q.f & FLAG_BIT.sgnape) !== 0
         })
+        if (local) {
+          entry.blob.visible = false
+          continue
+        }
         entry.blob.visible = !this.dynamicShadows && (q.f & FLAG_BIT.alive) !== 0
         if (entry.blob.visible) {
           // The disc sits on the ground under the feet: it shrinks while airborne.
@@ -2014,6 +2020,7 @@ export class Game {
     const seat = view.mitraie?.seat
     const drawn = seat ? { x: seat[0], y: seat[1], z: seat[2] } : this.predictor.render(this.acc / DT)
     if (you?.alive && b && drawn) {
+      this.fallTime = 0
       this.eye += ((b.crouch ? EYE_CROUCH : EYE_STAND) - this.eye) * Math.min(1, dt * 14)
       const sm = this.predictor.smooth
       const shakeAmp = this.shake * 0.08
@@ -2026,13 +2033,28 @@ export class Game {
       const roll = you.arsenal.sgnape > 0 ? Math.sin(t * 1.7) * 0.06 : 0
       camera.rotation.set(c.pitch + this.kickPitch, c.yaw, roll, "YXZ")
     } else if (you && b) {
-      // When dead: the camera rises and looks at whoever made frico of you.
+      // Rise clear of the head, follow the fall briefly, then return to the killer.
+      if (!paused) this.fallTime += dt
       const killer = you.killer ? this.interpolated(you.killer) : null
+      const center = this.avatars.get(this.me)?.avatar.fallenAt
       this.deathLook.set(killer?.x ?? b.x, (killer?.y ?? b.y) + 1.2, killer?.z ?? b.z - 1)
-      camera.position.lerp(this.deathCam.set(b.x, b.y + 4.5, b.z), Math.min(1, dt * 2))
+      const follow = center ? 1 - THREE.MathUtils.smoothstep(this.fallTime, 0.78, 1.65) : 0
+      if (center) this.deathLook.lerp(center, follow)
+      this.deathCam.set(b.x, b.y + 4.5, b.z)
+      if (follow > 0) {
+        const offset = this.deathCam.set(Math.cos(c.yaw) * 1.45, 2.35, -Math.sin(c.yaw) * 1.45)
+        const eye = { x: b.x, y: b.y + 1.4, z: b.z }
+        const distance = offset.length()
+        const hit = this.physics.raycast(eye, offset.normalize(), distance)
+        offset.multiplyScalar(hit ? Math.max(0, hit.dist - 0.2) : distance)
+        this.deathCam.set(b.x + offset.x * follow, b.y + 4.5 + (offset.y - 3.1) * follow, b.z + offset.z * follow)
+      }
+      camera.position.lerp(this.deathCam, Math.min(1, dt * (2 + 7 * follow)))
+      camera.up.set(0, 1, 0)
       camera.lookAt(this.deathLook)
     }
     camera.updateMatrixWorld()
+    if (you?.alive) viewmodel.illuminate(dt, world.light, this.physics.raycast)
 
     const lookDx = c.lookDx
     const lookDy = c.lookDy
@@ -2097,6 +2119,13 @@ export class Game {
         gates: this.gates,
         camera
       })
+      // Resolve both local and remote effects against this frame's animation.
+      for (const shot of this.shotEffects) {
+        const rig = shot.s === this.me ? viewmodel : this.avatars.get(shot.s)?.avatar
+        const mount = shot.w === "mitraie" ? s.turrets.findIndex((tu) => tu.gunner === shot.s) : -1
+        drawShot(shot, rig, mount < 0 ? undefined : world.turretMuzzle(mount), fx)
+      }
+      this.shotEffects.length = 0
       // The casot's disco: audible only nearby, and muffled while the door is closed.
       audio.disco(this.room?.map === "maran" ? DISCO : null, (s.doors[0] ?? 1) <= 0)
       fx.projectiles(s.proj)

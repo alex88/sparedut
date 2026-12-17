@@ -6,7 +6,7 @@ i **Benandanti** (fusti di finocchio, salvano il raccolto) contro i **Malandanti
 
 Multigiocatore online e in rete locale, fino a 16 giocatori, con bot a tre livelli di bravura; contro i bot si gioca anche offline, senza server.
 Interfaccia in **friulano** o **italiano** (selettore in alto a destra nel menu); `Esc` torna indietro in tutti i menu.
-Due stili grafici, dal selettore in basso a destra: **Cumò** (l'originale) e **Vêr** (realistico: superfici fotografate e armi modellate in Blender). La scelta resta salvata nel browser.
+Il selettore in alto permette di scegliere tra **Vêr**, lo stile predefinito con superfici fotografiche e modelli Blender, e **Cumò**, più leggero, con texture disegnate e versioni semplificate degli stessi modelli. La scelta resta salvata nel browser. Ogni mappa ha la sua luce, dal tramonto di Vençon alla notte in laguna a Maran.
 
 ## Avvio
 
@@ -203,7 +203,8 @@ Stack dalle linee guida (`giovannilondero/game-dev-guidelines`, 3D): **Ritmo** (
 - `client/offline.ts`, `client/host.worker.ts`: le stanze offline, ospitate in un worker del browser dallo stesso `Hub` del server (vedi `docs/adr/0001-offline-rooms-hosted-in-the-browser.md`)
 - `server/nav-graphs.ts`: i grafi dei bot precalcolati (costano decine di secondi di CPU); `pnpm nav` li rifà quando cambia una mappa, il movimento o la fisica, e `test/nav.test.ts` controlla che siano aggiornati
 - `client/`: rendering Three.js (mondo, avatar, arma in prima persona, effetti), audio sintetizzato con Howler, predizione e interpolazione, HUD e menu
-- `client/looks.ts`: i due stili grafici; **Vêr** carica le superfici fotografate di `client/public/tex/` e le armi di `client/public/models/`, esportate dagli script Blender di `assets/blender/` (`pnpm models`)
+- `client/looks.ts`: i due stili grafici; **Vêr** carica le superfici fotografate di `client/public/tex/` e le armi di `client/public/models/`, esportate dagli script Blender di `assets/blender/` (`pnpm models`). Lo stesso comando genera i modelli leggeri di **Cumò** in `client/public/carvings/`
+- `client/world/maps/glemone.ts` e `client/models/people.ts` costruiscono il borgo e i personaggi in entrambi gli stili. Le texture delle facciate, del panorama e dei costumi in `client/public/glemone/` e `client/public/viandants.webp` sono immagini generate con IA. Le aperture del Duomo seguono le collisioni in `shared/maps/glemone.ts`
 - `client/public/manifest.webmanifest`, `client/public/icons/`, `client/installed.ts`: il gioco installabile; le icone vengono da `favicon.svg` (`pnpm icons` le ridisegna con Brave senza finestra)
 - `test/`: test senza browser della simulazione, del grafo dei bot e di partite intere fra bot
 

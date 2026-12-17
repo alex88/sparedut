@@ -8,7 +8,7 @@
  */
 import * as THREE from "three"
 import { FORT, O_BASTION, O_LOW, O_RAMPART, O_TOP } from "../../../shared/maps/osoppo.ts"
-import { fbm, makeHeightfield, smooth } from "../backdrop.ts"
+import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
 import { boxAt, quad, rng, type V } from "../geo.ts"
 import type { K, Scenery, SceneryKit } from "../scenery.ts"
 
@@ -97,7 +97,7 @@ export const scenery: Scenery = {
         const s = 0.8 + R() * 0.6
         if (R() < 0.7) {
           B.add("legno", cylBetween([x, y, z], [x, y + 2.4 * s, z], 0.22 * s, 0.16 * s, 6), C("#6a4a32"))
-          B.add("erba", new THREE.ConeGeometry(2.3 * s, 7.5 * s, 7).translate(x, y + 2 * s + 3.75 * s, z), C("#3b5a2c").offsetHSL(0, 0, (R() - 0.5) * 0.06))
+          for (let j=0;j<4;j++) B.add("erba", new THREE.ConeGeometry((2.45-j*.43)*s, 3.7*s, 9).rotateY(j).translate(x,y+(3.5+1.5*j)*s,z),C("#578463").offsetHSL(0,0,j*.025))
         } else {
           B.add("legno", cylBetween([x, y, z], [x, y + 3 * s, z], 0.25 * s, 0.18 * s, 6), C("#6a4a32"))
           B.add("erba", sphere([x, y + 4.2 * s, z], 2.6 * s, 0.85, 8), C("#55743a").offsetHSL(0, 0, (R() - 0.5) * 0.06))
@@ -250,9 +250,10 @@ export const scenery: Scenery = {
     const height = heightOf(map.bounds)
     // Near the fort the fine escarpment from `build` draws the relief: here it sinks below it.
     const far = (x: number, z: number) => height(x, z) - 6 * (1 - smooth(NEAR - 20, NEAR, outside(map.bounds, x, z)))
-    return [makeHeightfield(far, map.bounds, 911)]
+    return [makeHeightfield(far, map.bounds, 911), treeline(map.bounds,height,470,140)]
   },
 
+  light: { sky: "alba", sun: [0.65, 0.33, -0.8], fog: 0.00165 },
   menu: {
     path: [[0, 34, -118], [72, 30, -62], [80, 38, 24], [24, 28, 116], [-62, 32, 72], [-78, 30, -28]],
     look: [[0, 8, -40], [0, 8, -20], [12, 9, 0], [0, 8, 32], [-22, 12, 4], [-24, 16, -12]]

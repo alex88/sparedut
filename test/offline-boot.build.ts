@@ -10,6 +10,7 @@ import { expect, test } from "bun:test"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { deployOrigin } from "../scripts/deploy-origin.ts"
+import { WEAPON_IDS } from "../shared/weapons.ts"
 import { STRINGS } from "../client/i18n.ts"
 import { readOpening } from "../client/opening.ts"
 import { readPrecache } from "../scripts/service-worker.ts"
@@ -45,6 +46,7 @@ test("every file needed to boot and play in Cumò is in the precache list", () =
   // The walk above must have found the in-browser host and its physics, or it proves nothing.
   expect([...needed].some((url) => /^\/assets\/host\.worker-.*\.js$/.test(url))).toBe(true)
   expect([...needed].some((url) => /^\/assets\/rapier_wasm3d_bg-.*\.wasm$/.test(url))).toBe(true)
+  for (const id of WEAPON_IDS) needed.add(`/carvings/${id}.glb`)
   expect(needed).toContain("/boot.js")
   expect(needed).toContain("/favicon.svg")
   expect([...needed].filter((url) => !listed.has(url))).toEqual([])

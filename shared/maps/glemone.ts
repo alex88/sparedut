@@ -28,11 +28,15 @@ const buildings: Building[] = [
   { name: "Canoniche e Museu de Pieve", min: [-40, G_DUOMO, -104], max: [-20, G_DUOMO + 11, -60], mat: "intonacoBianco", roof: "falde" },
   { name: "Palaç Gurisatti (Cineteche dal Friûl)", min: [-40, G_DUOMO, -56], max: [-28, G_DUOMO + 11, -34], mat: "intonacoOcra", roof: "falde" },
   { name: "Cjase dal Plevan", min: [30, G_DUOMO, -104], max: [40, G_DUOMO + 12, -40], mat: "intonacoRosa", roof: "falde" },
+  // A pair of narrow lanes around the sacristy and the old print shop.
+  { name: "Sagrestie", min: [-28, G_DUOMO, -56], max: [-19, G_DUOMO + 8.3, -48], mat: "intonacoBianco", roof: "falde" },
+  { name: "Stamparie", min: [20, G_DUOMO, -47], max: [30, G_DUOMO + 10, -38], mat: "intonacoBianco", roof: "falde" },
+  { name: "Ostarie dai Pelegrins", min: [30, G_DUOMO, -40], max: [40, G_DUOMO + 7.7, -28], mat: "intonacoGiallo", roof: "falde" },
   // Upper Via Bini
-  { name: "Palaç Elti", min: [-40, G_MID, -28], max: [-26, G_MID + 10, 10], mat: "intonacoGiallo", roof: "falde" },
+  { name: "Palaç Elti", min: [-40, G_MID, -28], max: [-26, G_MID + 13.1, 10], mat: "intonacoGiallo", roof: "falde" },
   {
     name: "Cjasis di Vie Bini (ovest)",
-    min: [-20, G_MID, -28],
+    min: [-18.6, G_MID, -28],
     max: [-5, G_MID + 11, -7],
     mat: "intonacoOcra",
     roof: "falde",
@@ -41,7 +45,7 @@ const buildings: Building[] = [
   {
     name: "Palaç Boton",
     min: [5, G_MID, -28],
-    max: [22, G_MID + 12, -7],
+    max: [21, G_MID + 13.6, -7],
     mat: "intonacoRosa",
     roof: "falde",
     portico: { side: "west", depth: 3.5, height: 3.8, spacing: 3.5 }
@@ -52,20 +56,24 @@ const buildings: Building[] = [
   {
     name: "Cjasis di Vie Bini (bas, ovest)",
     min: [-20, G_LOW, 20],
-    max: [-5, G_LOW + 10, 45],
+    max: [-5, G_LOW + 12.4, 45],
     mat: "intonacoGiallo",
     roof: "falde",
     portico: { side: "east", depth: 3.5, height: 3.8, spacing: 3.5 }
   },
   {
     name: "Cjasis di Vie Bini (bas, est)",
-    min: [5, G_LOW, 20],
-    max: [22, G_LOW + 10, 45],
+    min: [5, G_LOW, 22.8],
+    max: [20.6, G_LOW + 11.6, 45],
     mat: "intonacoBianco",
     roof: "falde",
     portico: { side: "west", depth: 3.5, height: 3.8, spacing: 3.5 }
   },
   { name: "Cjasis dal Borc (est)", min: [28, G_LOW, 10], max: [40, G_LOW + 10, 45], mat: "intonacoOcra", roof: "falde" },
+  // Two offset shopfronts pinch the eastern and western lanes of the lower piazza.
+  { name: "For dal pan", min: [-34, G_LOW, 45], max: [-27, G_LOW + 8.25, 52], mat: "intonacoOcra", roof: "falde" },
+  { name: "Farie", min: [28, G_LOW, 62], max: [34, G_LOW + 8.9, 77], mat: "intonacoBianco", roof: "falde" },
+  { name: "Palaç de Sede", min: [-34, G_LOW, 62], max: [-28, G_LOW + 12.8, 77], mat: "intonacoBianco", roof: "falde" },
   // Piazza del Municipio
   { name: "Cjase de Place (ovest)", min: [-40, G_LOW, 45], max: [-34, G_LOW + 10, 80], mat: "intonacoGiallo", roof: "falde" },
   { name: "Cjase de Place (est)", min: [34, G_LOW, 45], max: [40, G_LOW + 10, 80], mat: "intonacoRosa", roof: "falde" },
@@ -163,6 +171,17 @@ export const COMUNE = { minX: -16, maxX: 16, minZ: 80, maxZ: 94, floor: G_LOW, l
   box([-3, roof, 88], [3, roof + 9, 94], "intonacoBianco", "muro")
 }
 
+// Lindens in stone wells. The trunk and kerb are solid, the canopy is above head height.
+export const LINDENS: readonly V3[] = [
+  [-15.6, G_DUOMO, -56], [15.8, G_DUOMO, -54.4], [-17, G_DUOMO, -36.8], [13.3, G_DUOMO, -34.2],
+  [-18.4, G_MID, -1.7], [18, G_MID, 4.7], [-8.8, G_LOW, 48], [10, G_LOW, 49],
+  [-15, G_LOW, 68], [16, G_LOW, 69], [29.5, G_LOW, 52], [-30.3, G_LOW, 57.8]
+]
+for (const [x,y,z] of LINDENS) {
+  box([x-.76,y,z-.76],[x+.76,y+.56,z+.76],"invisibile")
+  box([x-.19,y+.56,z-.19],[x+.19,y+6,z+.19],"invisibile")
+}
+
 // --- Cover, market stalls, fountain ---------------------------------------
 // Churchyard
 box([-14, G_DUOMO, -45], [-11, G_DUOMO + 1.1, -43.5], "pietraChiara", "cassa")
@@ -218,7 +237,7 @@ const spawns: Record<Team, readonly Spawn[]> = {
     { at: [10, G_LOW, 72], yaw: 0 },
     { at: [-8, G_LOW, 84], yaw: 0 },
     { at: [8, G_LOW, 84], yaw: 0 },
-    { at: [-28, G_LOW, 52], yaw: 0 }
+    { at: [-25, G_LOW, 53], yaw: 0 }
   ]
 }
 
@@ -245,9 +264,12 @@ const pickups: PickupSpot[] = [
 ]
 
 const navPoints: V3[] = [
+  // Crossings at the returns of the new wings.
+  [-23, G_DUOMO, -58], [-17, G_DUOMO, -51], [18, G_DUOMO, -49], [24, G_DUOMO, -35],
+  [-25, G_LOW, 49], [-25, G_LOW, 60], [26, G_LOW, 60], [25, G_LOW, 74],
   // Churchyard and Duomo
   [-17, G_DUOMO, -64], [-10, G_DUOMO, -58], [0, G_DUOMO, -58], [10, G_DUOMO, -58], [24, G_DUOMO, -62],
-  [-18, G_DUOMO, -44], [0, G_DUOMO, -44], [18, G_DUOMO, -44], [26, G_DUOMO, -46],
+  [-18, G_DUOMO, -44], [0, G_DUOMO, -44], [18, G_DUOMO, -44], [26, G_DUOMO, -51],
   [-23, G_DUOMO, -31], [0, G_DUOMO, -31], [25, G_DUOMO, -31],
   [0, G_DUOMO, -66], [0, G_DUOMO, -78], [0, G_DUOMO, -90], [-9, G_DUOMO, -78], [9, G_DUOMO, -79.5],
   [17, G_DUOMO, -79.5], [16, G_DUOMO, -70], [27, G_DUOMO, -72],

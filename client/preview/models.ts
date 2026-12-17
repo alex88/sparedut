@@ -5,13 +5,14 @@
  * it stays on one weapon.
  */
 import * as THREE from "three"
-import { createAvatar, setDetailedWeapon } from "../avatars.ts"
+import { createAvatar } from "../avatars.ts"
 import type { AvatarPose } from "../contracts.ts"
 import { firstPerson } from "../firstperson.ts"
 import { createFx } from "../fx.ts"
 import { createLook, lookFromUrl } from "../looks.ts"
 import { loadDetailed } from "../models/detailed.ts"
 import { createViewmodel } from "../viewmodel.ts"
+import { MOVE } from "../../shared/movement.ts"
 import type { PickupKind } from "../../shared/map.ts"
 import { WEAPONS, WEAPON_IDS, type WeaponId } from "../../shared/weapons.ts"
 
@@ -52,15 +53,7 @@ scene.add(fpCam)
 
 const fx = createFx(scene)
 const vm = createViewmodel(fpCam)
-if (style.id === "ver")
-  loadDetailed((id, model) => {
-    const far = model.getObjectByName("far")
-    if (far) {
-      far.removeFromParent()
-      setDetailedWeapon(id, far)
-    }
-    vm.remodel(id, model)
-  })
+loadDetailed(style.id === "ver", (id, model) => vm.remodel(id, model))
 
 // ?aw=doplete: every actor holds that weapon; ?cam=x,y,z,lx,ly,lz: a fixed camera on them, without the first-person weapon
 const params = new URLSearchParams(location.search)
@@ -115,8 +108,9 @@ function poseOf(a: Actor, t: number): AvatarPose {
     case "crouch":
       return { ...base, y: 0, crouch: true, ...circle(0.6, 2.2 / 0.6) }
     case "jump": {
-      const ph = (t * 1.2) % 1
-      return { ...base, x: a.ox, z: a.oz, y: Math.max(0, Math.sin(ph * Math.PI) * 1.1), vx: 0, vz: -2, yaw: 0, grounded: ph > 0.95 }
+      const time = t % 1.25
+      const y = Math.max(0, time * (MOVE.jump - MOVE.gravity * time / 2))
+      return { ...base, x: a.ox, z: a.oz, y, vx: 0, vy: y ? MOVE.jump - MOVE.gravity * time : 0, vz: -2, yaw: 0, grounded: y === 0 }
     }
     case "death":
       return { ...base, x: a.ox, z: a.oz, y: 0, vx: 0, vz: 0, yaw: t * 0.3, alive: t % 5 < 1.5 }
@@ -164,11 +158,12 @@ function shoot() {
   }
   ammo.lastShot = t
   vm.fire()
-  if (WEAPONS[id].mode === "melee") return
+  const mode = WEAPONS[id].mode
+  if (mode === "melee" || mode === "held") return
   vm.muzzleWorld(muzzle)
   const m: [number, number, number] = [muzzle.x, muzzle.y, muzzle.z]
-  fx.muzzle(m)
-  if (WEAPONS[id].mode === "projectile") return
+  if (mode !== "beam") fx.muzzle(m)
+  if (mode === "projectile") return
   for (let i = 0; i < WEAPONS[id].pellets; i++) {
     target.set((Math.random() - 0.5) * 3, 1 + Math.random() * 2.2, -8.7)
     const end: [number, number, number] = [target.x, target.y, target.z]

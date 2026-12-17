@@ -1,6 +1,7 @@
 /**
  * Rebuilds the weapons modelled in Blender: every `assets/blender/<id>.py` (but the shared
- * `kit.py`) becomes `client/public/models/<id>.glb`. `bun scripts/models.ts cramar mandi`
+ * `kit.py`) writes both `client/public/models/<id>.glb` and the compact
+ * `client/public/carvings/<id>.glb`. `bun scripts/models.ts cramar mandi`
  * rebuilds only those. `BLENDER` overrides the binary.
  */
 import { readdirSync } from "node:fs"

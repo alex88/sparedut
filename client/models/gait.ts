@@ -1,0 +1,160 @@
+/** Locomotion in the avatar's facing frame. +X is right, -Z is forward.
+ * A foot has a planted interval, a roll onto the toe, then a bent-knee
+ * recovery. Solve from those ankle targets back to the two hip sockets. */
+import * as THREE from "three"
+import type { AvatarPose } from "../contracts.ts"
+import { damp } from "./kit.ts"
+
+export const THIGH = 0.44
+export const SHANK = 0.34
+const SOLE = 0.456 - SHANK
+const TAU = Math.PI * 2
+const { smoothstep, clamp, lerp } = THREE.MathUtils
+const down = new THREE.Vector3(0, -1, 0)
+interface Leg {
+  thighP: THREE.Object3D
+  knee: THREE.Object3D
+  ankle: THREE.Object3D
+}
+
+export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: Leg[]) {
+  const feet = legs.map(() => ({ target: new THREE.Vector3(), pitch: 0, yaw: 0, ground: 0 }))
+  const reach = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3()
+  const basis = new THREE.Matrix4()
+  const origin = new THREE.Vector3()
+  let phase = 0, weight = 0, run = 0, crouch = 0, forward = 1, side = 0
+  let airborne = false, flight = 0, lead = 0, vertical = 0, elapsed = 1, impact = 0
+  const pose = { crouch: 0, lean: 0, twist: 0, roll: 0, swing: 0, drive: 0 }
+
+  function solve({ thighP, knee, ankle }: Leg, i: number) {
+    const { target, pitch, yaw } = feet[i]
+    reach.subVectors(target, hips.position).sub(thighP.position)
+    const length = clamp(reach.length(), Math.abs(THIGH - SHANK) + 0.001, THIGH + SHANK - 0.001)
+    reach.normalize()
+    // The local X axis is the knee hinge. Project a forward, slightly
+    // outward pole onto the bend plane to avoid knees flipping on strafes.
+    back.set(Math.sin(yaw), 0, Math.cos(yaw))
+    right.crossVectors(back, reach).normalize()
+    up.copy(reach).negate()
+    back.crossVectors(right, up)
+    const cosHip = (THIGH ** 2 + length ** 2 - SHANK ** 2) / (2 * THIGH * length)
+    const cosKnee = (length ** 2 - THIGH ** 2 - SHANK ** 2) / (2 * THIGH * SHANK)
+    thighP.quaternion.setFromRotationMatrix(basis.makeBasis(right, up, back))
+    thighP.rotateX(Math.acos(clamp(cosHip, -1, 1)))
+    knee.rotation.x = -Math.acos(clamp(cosKnee, -1, 1))
+    // Cancel both parents before applying the orientation of the sole.
+    ankle.quaternion.multiplyQuaternions(thighP.quaternion, knee.quaternion).invert()
+    ankle.rotateY(yaw)
+    ankle.rotateX(pitch)
+  }
+
+  return function step(dt: number, p: AvatarPose, yaw: number, reset: boolean) {
+    const speed = Math.hypot(p.vx, p.vz)
+    const sy = Math.sin(yaw), cy = Math.cos(yaw)
+    const blend = reset ? 1 : 1 - Math.exp(-14 * dt)
+    if (speed > 0.08) {
+      forward = lerp(forward, (-p.vx * sy - p.vz * cy) / speed, blend)
+      side = lerp(side, (p.vx * cy - p.vz * sy) / speed, blend)
+    }
+    crouch = lerp(crouch, Number(p.crouch), blend)
+    run = lerp(run, smoothstep(speed, 4.1, 9.1) * (1 - crouch), blend)
+    weight = lerp(weight, smoothstep(speed, 0.06, 1.24), blend)
+    if (reset) {
+      phase = elapsed = impact = vertical = 0
+      flight = Number(!p.grounded)
+      airborne = false
+      for (const foot of feet) foot.ground = 0
+    }
+
+    if (!p.grounded && !airborne) {
+      lead = phase < 0.5 ? 1 : 0
+      impact = 0
+    }
+    if (p.grounded && airborne) {
+      impact = clamp(-vertical / 8, 0.25, 1.25)
+      elapsed = 0
+      phase = lead === 0 ? 0.94 : 0.44
+    }
+    airborne = !p.grounded
+    vertical = p.vy ?? 0
+    elapsed += dt
+    const age = elapsed / 0.076
+    const compress = impact * age * Math.exp(1 - age)
+    flight = damp(flight, Number(airborne), airborne ? 16 : 29, dt)
+    const ascent = smoothstep(vertical, 0, 7.6)
+    const tuck = smoothstep(vertical, -6.5, 0.5) * (1 - 0.41 * ascent)
+    const falling = 1 - smoothstep(vertical, -6, -1)
+    // Keep cadence readable at arcade speeds. Shorten ground contact as
+    // speed increases so the planted boot travels back at ground speed.
+    const hz = Math.min(2.07, 0.9 + speed * 0.101 + 0.19 * crouch, speed / 1.21)
+    const stride = Math.max(1.21, speed / Math.max(hz, 0.01))
+    const range = (0.338 + 0.041 * run - 0.098 * crouch) * (1 - 0.43 * Math.abs(side))
+    const contact = Math.min(0.59, 2 * range / stride)
+    if (p.grounded) phase = (phase + dt * hz) % 1
+    const moving = weight * (1 - flight)
+    const beat = Math.sin(TAU * phase) * moving
+    const support = Math.cos(TAU * phase) * moving
+    const sway = -support * (0.036 - 0.021 * run)
+    const twist = beat * forward * (0.092 + run * 0.067)
+    const roll = -support * 0.042
+    pelvis.rotation.set(0, twist, roll, "YXZ")
+    const bob = Math.cos(2 * TAU * phase) * (0.022 - 0.052 * run)
+    let height = 0.909 - 0.345 * crouch + moving * (bob - 0.044 - 0.034 * run) - flight * 0.038 - compress * 0.145
+    const sit = 0.103 * crouch + 0.067 * compress
+
+    for (let i = 0; i < legs.length; i++) {
+      const socket = legs[i].thighP.position
+      const foot = feet[i], s = i ? 1 : -1
+      socket.set(s * 0.094, -0.02, 0).applyQuaternion(pelvis.quaternion)
+      const t = (phase + 0.5 * i + contact / 2) % 1
+      const liftOff = t > contact
+      const swing = clamp((t - contact) / (1 - contact), 0, 1)
+      const stance = Math.min(1, t / contact)
+      const half = stride * contact / 2
+      const carry = Math.sin(Math.PI * swing)
+      // Late extension lets the shin fold behind the thigh on the way up.
+      const sweep = liftOff
+        ? half * (2 * smoothstep(swing, 0.14, 0.91) - 1) - (0.042 + run * 0.035) * Math.sin(swing * TAU)
+        : half - t * stride
+      const push = 0.39 + 0.2 * run
+      let pitch = liftOff
+        ? -push + (push + 0.19) * smoothstep(swing, 0.25, 0.86) - carry * (1 - swing) * (0.37 + 0.45 * run)
+        : 0.19 * (1 - smoothstep(stance, 0, 0.31)) - push * smoothstep(stance, 0.53, 1)
+      pitch *= weight * forward * (1 - 0.74 * crouch)
+      let lift = carry * carry * (0.094 + 0.159 * run - 0.045 * crouch) * (1.39 - 0.78 * swing) * weight
+      let z = -s * 0.08 * (1 - weight) - sweep * forward * weight + s * 0.11 * side * weight
+      const leading = i === lead
+      z = lerp(z, leading ? -0.205 - 0.069 * ascent : 0.194 + 0.119 * tuck, flight)
+      lift = lerp(lift, (leading ? 0.315 : 0.196) * tuck + 0.039 * (1 - falling), flight)
+      pitch = lerp(pitch, leading ? 0.09 - tuck * 0.34 : -0.09 - tuck * 0.7, flight)
+      const x = s * (0.132 + 0.071 * crouch + 0.064 * Math.abs(side)) + side * sweep * moving * 0.73
+      foot.yaw = -s * (0.094 + crouch * 0.28) - side * moving * 0.26
+      // Only accept nearby changes in floor height (ramps, low steps).
+      let ground = 0
+      if (p.grounded && p.surface) {
+        origin.set(p.x + x * cy + z * sy, p.y + 0.28, p.z + z * cy - x * sy)
+        const hit = p.surface(origin, down, 0.56)
+        if (hit && hit.normal.y > 0.65) ground = 0.28 - hit.dist
+      }
+      // Clear a rising step immediately. Ease down when stepping off a ledge.
+      foot.ground = reset || ground > foot.ground ? ground : damp(foot.ground, ground, 32, dt)
+      foot.pitch = pitch
+      // Roll around the heel at touchdown, then around the toe at push-off.
+      const sole = SOLE * Math.cos(pitch) + (pitch > 0 ? 0.063 : -0.19) * Math.sin(pitch)
+      foot.target.set(x, foot.ground + lift + sole, z)
+      // Lower the pelvis if a planted foot would have to stretch a bone.
+      const lateral = x - socket.x - sway, depth = z - socket.z - sit
+      const limit = Math.sqrt(Math.max(0, (THIGH + SHANK - 0.003) ** 2 - lateral ** 2 - depth ** 2))
+      height = Math.min(height, foot.target.y - socket.y + limit)
+    }
+    hips.position.set(sway, height, sit)
+    legs.forEach(solve)
+    pose.crouch = crouch
+    pose.lean = 0.052 + crouch * 0.35 + moving * (0.087 + run * 0.16) * forward + compress * 0.23 + flight * tuck * 0.108
+    pose.twist = -twist * 0.87
+    pose.roll = -roll * 0.7 + side * moving * 0.11
+    pose.swing = beat * forward
+    pose.drive = run * weight + flight * 0.57
+    return pose
+  }
+}

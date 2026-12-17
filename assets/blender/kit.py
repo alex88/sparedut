@@ -6,6 +6,7 @@ Everything is authored in Blender's axes, in metres, with the right-hand grip at
 that into the game's axes (barrel towards -z, y up).
 """
 import math
+from math import sin, cos, copysign, tau
 import os
 
 import bmesh
@@ -169,6 +170,41 @@ def slab(name, outline, width, mat, bevel=0.004, segments=4, at=(0, 0, 0)):
     return _finish(o, bevel, segments)
 
 
+def carve(name, sections, mat, power=.67, n=24):
+    """Loft rounded cross sections with a changing waist, crown and sweep."""
+    verts, faces = [], []
+    def signed(a):
+        return copysign(abs(a) ** power, a)
+    for y, h, w, depth in sections:
+        for i in range(n):
+            angle = tau*i/n
+            verts.append((w*signed(cos(angle)), y, h+depth*signed(sin(angle))))
+    for row in range(len(sections)-1):
+        for i in range(n):
+            a, b = row*n+i, row*n+(i+1)%n
+            faces.append((a, a+n, b+n, b))
+    count = len(verts)
+    faces += [tuple(range(n)), tuple(reversed(range(count-n, count)))]
+    return _object(name, verts, faces, mat)
+
+
+def braid(points, radius, mat, sides=6):
+    """Sweep a coloured thread along a path in the artwork."""
+    verts, faces = [], []
+    points = [Vector(p) for p in points]
+    for i, p in enumerate(points):
+        tangent = (points[min(i+1, len(points)-1)]-points[max(0, i-1)]).normalized()
+        normal = tangent.orthogonal().normalized() if i == 0 else (normal-tangent*normal.dot(tangent)).normalized()
+        cross = tangent.cross(normal)
+        for k in range(sides):
+            a = tau*k/sides
+            verts.append(tuple(p+radius*(normal*cos(a)+cross*sin(a))))
+            if i:
+                j, l = i*sides+k, i*sides+(k+1)%sides
+                faces.append((j-sides, l-sides, l, j))
+    return _object("filigree", verts, faces, mat)
+
+
 def cut(o, cutters):
     """Removes the cutters' volume from `o`. The cut comes before the bevel: its edges are rounded too."""
     for c in cutters:
@@ -264,7 +300,8 @@ def far_copy():
     The whole model as one light mesh, named `far`: what the other players are seen
     holding. The parts are joined where they rest and thinned to a few thousand triangles.
     """
-    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    # Parts animated on other players are shared separately by the runtime.
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.get("articulated_far")]
     copies = []
     for o in meshes:
         c = o.copy()
@@ -277,25 +314,91 @@ def far_copy():
     far = bpy.context.view_layer.objects.active
     far.name = "far"
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    far.data.calc_loop_triangles()
-    triangles = len(far.data.loop_triangles)
-    if triangles > FAR_TRIANGLES:
-        d = far.modifiers.new("thin", "DECIMATE")
-        d.ratio = FAR_TRIANGLES / triangles
-        bpy.ops.object.modifier_apply(modifier=d.name)
-    for p in far.data.polygons:
-        p.use_smooth = True
-    far.data.set_sharp_from_angle(angle=math.radians(40))
+    thin(far, FAR_TRIANGLES)
     return far
+
+
+def thin(obj, budget):
+    _select([obj])
+    obj.data.calc_loop_triangles()
+    triangles = len(obj.data.loop_triangles)
+    if triangles > budget:
+        d = obj.modifiers.new("thin", "DECIMATE")
+        d.ratio = budget / triangles
+        bpy.ops.object.modifier_apply(modifier=d.name)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    obj.data.set_sharp_from_angle(angle=math.radians(40))
+
+
+def patina():
+    """Bake soft contact in creases, keeping hard edges bright, for both levels of detail."""
+    from mathutils.bvhtree import BVHTree
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH":
+            continue
+        me = obj.data
+        tree = BVHTree.FromPolygons([v.co for v in me.vertices], [p.vertices[:] for p in me.polygons])
+        colors = me.color_attributes.new(name="Patina", type="BYTE_COLOR", domain="POINT")
+        me.color_attributes.active_color = colors
+        for vertex in me.vertices:
+            n = vertex.normal
+            if n.length_squared < 0.5:
+                colors.data[vertex.index].color = (1, 1, 1, 1)
+                continue
+            a = n.orthogonal().normalized()
+            b = n.cross(a)
+            start = vertex.co + n * 0.00036
+            shade = 0
+            for offset in (a, -a, b, -b):
+                _, _, _, distance = tree.ray_cast(start, n * 0.65 + offset, 0.022)
+                if distance is not None:
+                    shade += 0.14 * (1 - distance / 0.022)
+            colors.data[vertex.index].color = (1 - shade, 1 - shade, 1 - shade * 0.89, 1)
+
+
+def compact(path):
+    """Reuse the rig in Cumò. Bake tint and patina into vertex colours, one draw per moving part."""
+    matte = material("stained", (1, 1, 1), .16, .69)
+    parts = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    weights = [sum(len(p.vertices)-2 for p in o.data.polygons) for o in parts]
+    for obj, weight in zip(parts, weights):
+        thin(obj, max(180, round(4000 * weight / sum(weights))))
+        mesh = obj.data
+        palette = []
+        for m in mesh.materials:
+            base = m.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
+            # The texture sets are neutral to dark, especially on the old wood and hide.
+            tint = .47 if base.is_linked else 1
+            palette.append([v * tint for v in base.default_value[:3]])
+        colors = mesh.color_attributes.active_color.data
+        # Each component has a single material, and the join retains its own vertices.
+        tinted = set()
+        for f in mesh.polygons:
+            rgb = palette[f.material_index]
+            for i in f.vertices:
+                if i not in tinted:
+                    c = colors[i]
+                    c.color = (*[a*b for a,b in zip(rgb, c.color)], 1)
+                    tinted.add(i)
+        mesh.materials.clear()
+        mesh.materials.append(matte)
+    bpy.ops.object.select_all(action="SELECT")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_vertex_color="ACTIVE",
+                              export_texcoords=False, use_selection=True, export_yup=True)
 
 
 def export(path, far=True):
     drop_cutters()
     light = far_copy() if far else None
+    patina()
     bpy.ops.object.select_all(action="SELECT")
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_apply=True, use_selection=True, export_image_format="WEBP", export_image_quality=85, export_yup=True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_apply=True, export_vertex_color="ACTIVE", use_selection=True, export_image_format="WEBP", export_image_quality=85, export_yup=True)
     if light:
         bpy.data.objects.remove(light, do_unlink=True)
+    if os.path.basename(os.path.dirname(path)) == "models":
+        compact(os.path.join(os.path.dirname(os.path.dirname(path)), "carvings", os.path.basename(path)))
     print(f"exported {path}: {os.path.getsize(path) // 1024} KB")
 
 

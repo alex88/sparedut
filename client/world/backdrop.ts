@@ -9,7 +9,7 @@ import { G_DUOMO, G_LOW, G_MID, GLEMONE } from "../../shared/maps/glemone.ts"
 import { boxAt, Inst, rng } from "./geo.ts"
 
 /** A map's sky: by day (late afternoon, with a low sun) or by night (with the moon). */
-export type Sky = "di" | "gnot"
+export type Sky = "di" | "gnot" | "alba" | "storm" | "alpine" | "dusk" | "festa"
 
 export interface SkyPalette {
   readonly zenith: string
@@ -33,38 +33,69 @@ export interface SkyPalette {
 }
 type V3 = readonly [number, number, number]
 
-export const SKIES = {
-  di: {
-    zenith: "#4a79b8",
-    mid: "#a7bfd8",
-    horizon: "#f0c592",
+const day: SkyPalette = {
+    zenith: "#16466a",
+    mid: "#5299ad",
+    horizon: "#ffcf96",
     glow: [0.55, 0.341, 0.165],
     halo: [0.9, 0.72, 0.495],
     disc: [6, 5.52, 4.8],
     discCos: 0.9993,
-    cloudDark: [1.05, 0.82, 0.65],
-    cloudLit: [1.05, 0.98, 0.89],
+    cloudDark: [0.37, 0.38, 0.48],
+    cloudLit: [1.75, 1.21, 0.86],
     cloudAlpha: 0.75,
     stars: 0,
-    hemi: { sky: "#cfe0f5", ground: "#9a7a55", intensity: 1.25 },
-    sun: { color: "#ffd3a0", intensity: 3.1 }
+    hemi: { sky: "#abd6ee", ground: "#ac7e59", intensity: 1.25 },
+    sun: { color: "#ffbd7d", intensity: 3.7 }
+}
+export const SKIES: Record<Sky, SkyPalette> = {
+  di: day,
+  alba: {
+    ...day, zenith: "#245679", mid: "#6da9bc", horizon: "#ffd1b6",
+    cloudDark: [0.48, 0.39, 0.43], cloudLit: [1.65, 0.96, 0.72],
+    hemi: { sky: "#a9d8fa", ground: "#ab846b", intensity: 1.53 },
+    sun: { color: "#ffae74", intensity: 3.9 }
+  },
+  storm: {
+    ...day, zenith: "#192735", mid: "#627e8c", horizon: "#d1baa4",
+    cloudDark: [0.12, 0.16, 0.19], cloudLit: [0.87, 0.72, 0.56], cloudAlpha: 0.98,
+    hemi: { sky: "#b3cde3", ground: "#987659", intensity: 1.39 },
+    sun: { color: "#ffe0ba", intensity: 2.45 }
+  },
+  alpine: {
+    ...day, zenith: "#15325b", mid: "#578caa", horizon: "#c5e1f4",
+    cloudDark: [0.45, 0.56, 0.69], cloudLit: [1.4, 1.51, 1.6],
+    hemi: { sky: "#cce4ff", ground: "#9596ab", intensity: 1.38 },
+    sun: { color: "#fff0d9", intensity: 3.15 }
+  },
+  dusk: {
+    ...day, zenith: "#32345c", mid: "#917382", horizon: "#ffb673",
+    glow: [1.2, 0.39, 0.16], halo: [2.4, 0.66, 0.13],
+    cloudDark: [0.26, 0.19, 0.28], cloudLit: [1.6, 0.64, 0.33],
+    hemi: { sky: "#b9c9f3", ground: "#9e7677", intensity: 1.26 },
+    sun: { color: "#ffad66", intensity: 4.1 }
+  },
+  festa: {
+    ...day, zenith: "#0f5082", mid: "#53afd0", horizon: "#ffe6b9",
+    cloudDark: [0.78, 0.84, 0.91], cloudLit: [1.84, 1.6, 1.35], cloudAlpha: 0.65,
+    sun: { color: "#ffdea8", intensity: 3.1 }
   },
   gnot: {
     zenith: "#050a18",
-    mid: "#0f1a33",
-    horizon: "#1c2a44",
+    mid: "#11344c",
+    horizon: "#26445f",
     glow: [0.05, 0.07, 0.12],
     halo: [0.22, 0.26, 0.34],
     disc: [2.6, 2.6, 2.35],
     discCos: 0.9988,
     cloudDark: [0.06, 0.08, 0.13],
     cloudLit: [0.42, 0.46, 0.56],
-    cloudAlpha: 0.55,
+    cloudAlpha: 0.32,
     stars: 1,
-    hemi: { sky: "#5a6c98", ground: "#1c1c26", intensity: 0.75 },
+    hemi: { sky: "#688bb6", ground: "#1c1c26", intensity: 0.75 },
     sun: { color: "#a8bce8", intensity: 1.3 }
   }
-} as const satisfies Record<Sky, SkyPalette>
+}
 
 /** Sky on a unit sphere drawn at the far plane (no need to make it big). */
 export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
@@ -104,12 +135,22 @@ export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
         vec2 u = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
       }
+      float billows(vec2 q) {
+        mat2 r = mat2(1.64, -1.32, 1.32, 1.64);
+        float n = 0.0, a = 0.53;
+        for (int i = 0; i < 5; i++) {
+          n += a * noise(q);
+          q = r * q + 2.7;
+          a *= 0.5;
+        }
+        return n;
+      }
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
-        vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.22, h));
-        col = mix(col, uZenith, smoothstep(0.18, 0.75, h));
-        col = mix(col, uHorizon * 0.92, smoothstep(0.0, -0.2, h));
+        vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.21, h));
+        col = mix(col, uZenith, smoothstep(0.13, 0.65, h));
+        col = mix(col, uHorizon * 0.92, smoothstep(0.0, 0.2, -h));
         float s = max(dot(d, uSun), 0.0);
         // stars: a bunch of points on the sphere, twinkling
         if (uStars > 0.0 && h > 0.0) {
@@ -125,11 +166,13 @@ export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
         col += uDisc * disc * (1.0 - uStars * 0.3 * noise(d.xy * 1400.0 + d.z * 700.0));
         // streaky clouds, denser towards the horizon
         if (h > 0.0) {
-          vec2 q = d.xz / (h + 0.12) * 1.6 + vec2(uTime * 0.004, 0.0);
-          float n = noise(q * vec2(0.6, 2.2)) * 0.6 + noise(q * vec2(1.3, 4.0)) * 0.3 + noise(q * 5.0) * 0.1;
-          float c = smoothstep(0.55, 0.85, n) * smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.35, 0.7, h));
-          vec3 cloud = mix(uCloudDark, uCloudLit, pow(s, 3.0));
-          col = mix(col, cloud, c * uCloudAlpha);
+          vec2 q = d.xz / (h + 0.105) * vec2(2.1, 3.5) + vec2(uTime * 0.008, 0.);
+          float n = billows(q) + ${sky === "storm" ? "0.12" : "0.0"};
+          float cover = smoothstep(0.51, 0.72, n) * smoothstep(0.0, 0.105, h);
+          float rim = smoothstep(0.46, 0.56, n) * (1.0 - smoothstep(0.53, 0.67, n));
+          float light = clamp(0.32 + 0.52 * s * s + 0.23 * rim - 1.2 * (n - 0.55), 0.0, 1.0);
+          vec3 cloud = mix(uCloudDark, uCloudLit, light) + uGlow * rim * pow(s, 6.0);
+          col = mix(col, cloud, cover * uCloudAlpha);
         }
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -194,11 +237,70 @@ function height(x: number, z: number): number {
   const east = smooth(250, 540, x) * smooth(420, 40, z)
   const west = smooth(-500, -1000, x) * 0.55
   const m = Math.max(north, east, west)
-  const ridge = 150 + 170 * fbm(x / 260 + 3, z / 260) + 140 * smooth(-600, -1000, z) * fbm(x / 120, z / 120)
+  const spur = 1 - Math.abs(2 * fbm(x / 255, z / 265) - 1)
+  const ridge = 65 + 136 * fbm(x / 230 + 3, z / 260) + 50 * spur + 255 * smooth(-510, -870, z) * spur ** 2
   const plain = z > 120 ? -Math.min(30, (z - 120) * 0.06) + fbm(x / 200, z / 200) * 3 : near
   const far = m * ridge + (1 - m) * plain
   const b = smooth(0, 90, outside(x, z))
   return near + (far - near) * b + (z < -100 ? castleHill(x, z) : 0)
+}
+
+/** A tiered fir, from a dark lower skirt up to the lime-coloured tips. */
+export function fir() {
+  const geo = new THREE.LatheGeometry(
+    [
+      [0, 0],
+      [0.22, 0],
+      [0.18, 2.1],
+      [2, 1.8],
+      [1.08, 3.8],
+      [1.85, 3.28],
+      [0.82, 5.25],
+      [1.49, 4.76],
+      [0.58, 6.45],
+      [1, 6.04],
+      [0, 9.5]
+    ].map(([x, y]) => new THREE.Vector2(x, y)),
+    9
+  )
+  const p = geo.attributes.position
+  const colors = new THREE.Float32BufferAttribute(new Float32Array(p.count * 3), 3)
+  const rand = rng(22)
+  for (let i = 0; i < p.count; i++) {
+    const s = 0.82 + rand() * 0.39,
+      y = p.getY(i)
+    p.setXYZ(i, p.getX(i) * s, y + (y > 1 ? rand() * 0.47 : 0), p.getZ(i) * s)
+    const col = new THREE.Color(y < 1 ? "#533922" : "#144235")
+    if (y >= 1) col.lerp(new THREE.Color("#689450"), y * 0.061 + rand() * 0.2)
+    colors.setXYZ(i, col.r, col.g, col.b)
+  }
+  geo.setAttribute("color", colors)
+  geo.computeVertexNormals()
+  return geo
+}
+
+/** Seed small stands beyond the playable area, in one draw call. */
+export function treeline(hole: Bounds, height: (x: number, z: number) => number, seed: number, distance = 55) {
+  const trees = new Inst()
+  const m = new THREE.Matrix4()
+  const r = rng(seed)
+  for (let i = 0; i < 65; i++) {
+    const x = (r() - 0.5) * (hole.maxX - hole.minX + distance * 2) + (hole.minX + hole.maxX) / 2
+    const z = (r() - 0.5) * (hole.maxZ - hole.minZ + distance * 2) + (hole.minZ + hole.maxZ) / 2
+    for (let j = 0; j < 10; j++) {
+      const px = x + r() * 26 - 13,
+        pz = z + r() * 26 - 13
+      if (px > hole.minX - 5 && px < hole.maxX + 5 && pz > hole.minZ - 5 && pz < hole.maxZ + 5) continue
+      const y = height(px, pz),
+        s = 0.6 + r() * 1.34
+      if (y > 115) continue
+      m.makeRotationY(r() * 6.28)
+        .scale(new THREE.Vector3(s, s * (0.88 + r() * 0.42), s))
+        .setPosition(px, y - 1.6, pz)
+      trees.push(m, new THREE.Color("#e4efe1").multiplyScalar(0.55 + r() * 0.61))
+    }
+  }
+  return trees.build(fir(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }))
 }
 
 /** Prealps, hills and plain around Gemona. */
@@ -211,38 +313,52 @@ export const makeTerrain = () => makeHeightfield(height, BOUNDS)
  */
 export function makeHeightfield(height: (x: number, z: number) => number, hole: Bounds, seed = 301): THREE.Mesh {
   const BOUNDS = hole
-  const N = 110, SIZE = 2600, step = SIZE / N
+  const N = 154,
+    SIZE = 2600,
+    step = SIZE / N
   const pos: number[] = []
   const col: number[] = []
   const r = rng(seed)
   const c = new THREE.Color()
   const field = [new THREE.Color("#8e9a4a"), new THREE.Color("#b3a85a"), new THREE.Color("#6f8a3e"), new THREE.Color("#c2a463"), new THREE.Color("#7b8f52")]
-  const forest = new THREE.Color("#3d5e2a")
-  const forest2 = new THREE.Color("#4f7034")
+  const forest = new THREE.Color("#214e42")
+  const forest2 = new THREE.Color("#3b6950")
   const rock = new THREE.Color("#a59d8e")
+  const snow = new THREE.Color("#f6f7ff")
   const rock2 = new THREE.Color("#c4bcae")
   const P = (i: number, j: number): [number, number, number] => {
-    const x = -SIZE / 2 + i * step, z = -SIZE / 2 + j * step
-    return [x, height(x, z), z]
+    const x = -SIZE / 2 + i * step,
+      z = -SIZE / 2 + j * step
+    const y = height(x, z)
+    return [x, y + smooth(65, 230, y) * (hash2(i, j) - 0.5) * 18, z]
   }
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-    const a = P(i, j), b = P(i + 1, j), d = P(i, j + 1), e = P(i + 1, j + 1)
-    // cells under the town stay hidden: skip them
-    const cx = (a[0] + e[0]) / 2, cz = (a[2] + e[2]) / 2
-    if (cx > BOUNDS.minX && cx < BOUNDS.maxX && cz > BOUNDS.minZ && cz < BOUNDS.maxZ) continue
-    for (const t of [[a, d, b], [b, d, e]]) {
-      const y = (t[0][1] + t[1][1] + t[2][1]) / 3
-      const slope = Math.max(Math.abs(t[0][1] - t[1][1]), Math.abs(t[1][1] - t[2][1]), Math.abs(t[0][1] - t[2][1])) / step
-      if (y > 210 || slope > 1.5) c.copy(r() < 0.5 ? rock : rock2).lerp(forest, smooth(260, 120, y) * 0.7)
-      else if (y > 14) c.copy(r() < 0.5 ? forest : forest2)
-      else c.copy(field[Math.floor(hash2(Math.floor(cx / 60), Math.floor(cz / 45)) * field.length)])
-      c.offsetHSL(0, 0, (r() - 0.5) * 0.04)
-      for (const p of t) {
-        pos.push(...p)
-        col.push(c.r, c.g, c.b)
+  for (let i = 0; i < N; i++)
+    for (let j = 0; j < N; j++) {
+      const a = P(i, j),
+        b = P(i + 1, j),
+        d = P(i, j + 1),
+        e = P(i + 1, j + 1)
+      // cells under the town stay hidden: skip them
+      const cx = (a[0] + e[0]) / 2,
+        cz = (a[2] + e[2]) / 2
+      if (cx > BOUNDS.minX && cx < BOUNDS.maxX && cz > BOUNDS.minZ && cz < BOUNDS.maxZ) continue
+      for (const t of [
+        [a, d, b],
+        [b, d, e]
+      ]) {
+        const y = (t[0][1] + t[1][1] + t[2][1]) / 3
+        const slope = Math.max(Math.abs(t[0][1] - t[1][1]), Math.abs(t[1][1] - t[2][1]), Math.abs(t[0][1] - t[2][1])) / step
+        if (y > 210 || slope > 1.5) c.copy(r() < 0.5 ? rock : rock2).lerp(forest, smooth(260, 120, y) * 0.7)
+        else if (y > 14) c.copy(r() < 0.5 ? forest : forest2)
+        else c.copy(field[Math.floor(hash2(Math.floor(cx / 60), Math.floor(cz / 45)) * field.length)])
+        c.lerp(snow, smooth(268, 366, y) * smooth(2.2, 0.6, slope))
+        c.offsetHSL(0, 0, (r() - 0.5) * 0.04)
+        for (const p of t) {
+          pos.push(...p)
+          col.push(c.r, c.g, c.b)
+        }
       }
     }
-  }
   const g = new THREE.BufferGeometry()
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3))
@@ -250,7 +366,8 @@ export function makeHeightfield(height: (x: number, z: number) => number, hole: 
   const nor: number[] = []
   const e = 6
   for (let i = 0; i < pos.length; i += 3) {
-    const x = pos[i], z = pos[i + 2]
+    const x = pos[i],
+      z = pos[i + 2]
     const n = new THREE.Vector3(height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e)).normalize()
     nor.push(n.x, n.y, n.z)
   }
@@ -264,18 +381,17 @@ export function makeHeightfield(height: (x: number, z: number) => number, hole: 
   return m
 }
 
-/** The rest of Gemona: simple instanced houses beyond the BOUNDS, trees, the castle. */
+/** The rest of Gemona: simple instanced houses beyond the BOUNDS and the castle. */
 export function makeTown(tex: { facciata: THREE.Texture; coppi: THREE.Texture; pietra: THREE.Texture }): THREE.Object3D {
   const root = new THREE.Group()
   root.name = "paese"
   const r = rng(401)
   const walls = new Inst()
   const roofs = new Inst()
-  const trees = new Inst()
   const m = new THREE.Matrix4()
   const q = new THREE.Quaternion()
-  const plaster = ["#e9c98f", "#e7b7a5", "#efe8da", "#efd583", "#d9a86a", "#f0d9c0"].map((h) => new THREE.Color(h))
-  const roofCol = ["#c07a5e", "#b06a52", "#c8866a", "#a06a58"].map((h) => new THREE.Color(h))
+  const plaster = ["#e2c29b", "#d0b1a3", "#eee1d4", "#cfb891", "#be9869", "#efd8c6"].map((h) => new THREE.Color(h))
+  const roofCol = ["#88766e", "#816f61", "#927b6a", "#756857"].map((h) => new THREE.Color(h))
   const inBounds = (x: number, z: number, pad: number) => x > BOUNDS.minX - pad && x < BOUNDS.maxX + pad && z > BOUNDS.minZ - pad && z < BOUNDS.maxZ + pad
 
   for (let x = -190; x <= 190; x += 12) for (let z = -260; z <= 260; z += 12) {
@@ -285,33 +401,16 @@ export function makeTown(tex: { facciata: THREE.Texture; coppi: THREE.Texture; p
     const ground = height(px, pz)
     const out = outside(px, pz)
     if (out > 40 || ground > 30) continue
-    if (r() < 0.22) {
-      // a tree instead of the house
-      const s = 0.8 + r() * 0.8
-      trees.push(m.compose(new THREE.Vector3(px, ground, pz), q.identity(), new THREE.Vector3(s, s * (1 + r()), s)))
-      continue
-    }
+    if (r() < .19) continue
     const w = 7 + r() * 4, d = 7 + r() * 4, h = 6 + Math.floor(r() * 3) * 3
     const rot = r() < 0.5 ? 0 : Math.PI / 2
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot)
     walls.push(m.compose(new THREE.Vector3(px, ground + h / 2 - 0.5, pz), q, new THREE.Vector3(w, h + 1, d)), plaster[Math.floor(r() * plaster.length)])
     roofs.push(m.compose(new THREE.Vector3(px, ground + h, pz), q, new THREE.Vector3(w + 0.8, Math.min(w, d) * 0.35, d + 0.8)), roofCol[Math.floor(r() * roofCol.length)])
   }
-  // Poplars and cypresses on the plain and the slopes.
-  for (let i = 0; i < 260; i++) {
-    const px = (r() - 0.5) * 1400, pz = 160 + r() * 700
-    const s = 1 + r()
-    trees.push(m.compose(new THREE.Vector3(px, height(px, pz), pz), q.identity(), new THREE.Vector3(s, s * (1.5 + r()), s)))
-  }
-  for (let i = 0; i < 120; i++) {
-    const px = (r() - 0.5) * 400, pz = -200 - r() * 60
-    const y = height(px, pz)
-    if (y > 60) continue
-    const s = 1.2 + r()
-    trees.push(m.compose(new THREE.Vector3(px, y, pz), q.identity(), new THREE.Vector3(s, s * 1.2, s)))
-  }
-
   const wallGeo = new THREE.BoxGeometry(1, 1, 1)
+  const uv=wallGeo.getAttribute("uv")
+  for(let i=0;i<uv.count;i++) uv.setXY(i,.004+.492*uv.getX(i),.504+.492*uv.getY(i))
   const wallMat = new THREE.MeshLambertMaterial({ map: tex.facciata })
   root.add(walls.build(wallGeo, wallMat, true))
   // unit gable roof: 1×1 base at y=0, ridge at y=1
@@ -326,13 +425,12 @@ export function makeTown(tex: { facciata: THREE.Texture; coppi: THREE.Texture; p
     return g
   })()
   root.add(roofs.build(roofGeo, new THREE.MeshLambertMaterial({ map: tex.coppi }), true))
-  const treeGeo = (() => {
-    const crown = new THREE.ConeGeometry(1.6, 7, 7)
-    crown.translate(0, 5.5, 0)
-    return crown
-  })()
-  root.add(trees.build(treeGeo, new THREE.MeshLambertMaterial({ color: "#46622f", flatShading: true })))
-
+  // The sky already includes the distant ridges. Keep only the castle's foothill.
+  const hill = new THREE.PlaneGeometry(185,170,54,50).rotateX(-Math.PI/2).translate(CASTLE.x,G_DUOMO-.55,CASTLE.z)
+  const pos=hill.getAttribute("position")
+  for(let i=0;i<pos.count;i++) pos.setY(i,pos.getY(i)+castleHill(pos.getX(i),pos.getZ(i)))
+  hill.computeVertexNormals()
+  root.add(new THREE.Mesh(hill,new THREE.MeshLambertMaterial({color:"#626c40"})))
   root.add(makeCastle(tex.pietra))
   return root
 }

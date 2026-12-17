@@ -15,10 +15,9 @@
  * `touch` for its controls), optionally prepared by a script run in the page, and optionally
  * composed: the shot becomes the background of an HTML page, shot in turn.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pathToFileURL } from "node:url"
 import { SETTINGS_KEY } from "../client/settings.ts"
 import { shoot } from "./render-shot.ts"
 
@@ -59,19 +58,23 @@ function loaderTitleStyle(): string {
   return `${font} ${title}`
 }
 
+// The two compose pages are standalone files, outside the game's origin.
+const titleFont = `@font-face { font-family: Alegreya; font-weight: 900; src: url(data:font/woff2;base64,${readFileSync(join(ROOT, "client/public/fonts/alegreya-900.woff2")).toString("base64")}); }`
+
 /** The link preview: the Duomo of Glemone in Vêr, with the title as the loading screen draws it. */
 const linkPreview = ([width, height]: Size): string => `<!doctype html>
 <html><head><meta charset="utf-8"><style>
-  html, body { margin: 0; inline-size: ${width}px; block-size: ${height}px; overflow: hidden; background: #14110f; }
+  ${titleFont}
+  html, body { margin: 0; inline-size: ${width}px; block-size: ${height}px; overflow: hidden; background: #06171a; }
   .scene { position: absolute; inset: 0; background: url(scene.png) center / cover; }
-  .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20,17,15,0) 45%, rgba(20,17,15,0.82) 88%, #14110f 100%); }
+  .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6,23,26,0) 45%, rgba(6,23,26,0.82) 88%, #06171a 100%); }
   .title { position: absolute; inset-inline: 0; inset-block-end: 46px; text-align: center; ${loaderTitleStyle()}
     font-size: 150px; animation: none; filter: drop-shadow(0 4px 14px rgba(0,0,0,0.75)); }
 </style></head><body><div class="scene"></div><div class="shade"></div><div class="title">Sparedût</div></body></html>`
 
 /**
  * A returning player: a name typed, the training's invitation dealt with, Glemone chosen last
- * (the one-tap match plays there, the menu shows it behind); the page fills in the rest from its defaults.
+ * (the one-tap match plays there); the page fills in the rest from its defaults.
  */
 const PLAYER = `localStorage.setItem(${JSON.stringify(SETTINGS_KEY)}, JSON.stringify({ name: 'Toni', lastMap: 'glemone', trainingInvitation: 'dismissed' }))`
 
@@ -92,6 +95,8 @@ const match = (then = "") => `(async () => { ${PAUSE}
   for (let i = 0; i < 200 && !document.getElementById('m-start')?.checkVisibility(); i++) await pause(100);
   document.getElementById('m-start').click(); await pause(12000);
   if (document.getElementById('p-resume')?.checkVisibility()) { document.getElementById('p-resume').click(); await pause(500); }
+  // On a software renderer the first live frame can arrive well after the countdown.
+  for (let i = 0; i < 200 && document.getElementById('clickplay').classList.contains('hidden'); i++) await pause(100);
   document.head.insertAdjacentHTML('beforeend', '<style>#clickplay { display: none !important }</style>');
   ${then} })()`
 
@@ -101,9 +106,15 @@ const match = (then = "") => `(async () => { ${PAUSE}
  */
 const finger = (turn: number) => `const view = document.getElementById('view'), box = view.getBoundingClientRect();
   const at = (dx) => ({ pointerType: 'touch', pointerId: 7, isPrimary: true, bubbles: true, clientX: box.left + box.width * 0.62 + dx, clientY: box.top + box.height * 0.3 });
-  view.dispatchEvent(new PointerEvent('pointerdown', at(0)));
+  // A synthetic pointer has no browser capture. Each move below already targets the canvas.
+  view.setPointerCapture = () => {};
+  for (let i = 0; i < 10; i++) {
+    view.dispatchEvent(new PointerEvent('pointerdown', at(0)));
+    await pause(150);
+    if (document.getElementById('touch').checkVisibility()) break;
+  }
   for (let i = 1; i <= 20; i++) { await pause(16); view.dispatchEvent(new PointerEvent('pointermove', at(${turn} * i / 20))); }
-  view.dispatchEvent(new PointerEvent('pointerup', at(${turn}))); await pause(1500);`
+  view.dispatchEvent(new PointerEvent('pointerup', at(${turn}))); delete view.setPointerCapture; await pause(1500);`
 
 /** A phone held sideways (844×390, a 6.1" phone), at twice its pixels: the shape of every `narrow` screenshot. */
 const PHONE: Size = [844, 390]
@@ -113,9 +124,10 @@ const DESKTOP: Size = [1280, 720]
 /** The phone's menu held upright, in the shape of the `narrow` screenshots (Chrome wants one shape per form factor): framed beside the title. */
 const portraitInLandscape = ([width, height]: Size): string => `<!doctype html>
 <html><head><meta charset="utf-8"><style>
-  html, body { margin: 0; inline-size: ${width}px; block-size: ${height}px; overflow: hidden; background: #14110f; }
+  ${titleFont}
+  html, body { margin: 0; inline-size: ${width}px; block-size: ${height}px; overflow: hidden; background: #06171a; }
   body { display: flex; align-items: center; justify-content: center; gap: 120px; }
-  img { block-size: 92%; border-radius: 34px; box-shadow: 0 0 0 10px #2a241f, 0 18px 50px rgba(0,0,0,0.7); }
+  img { block-size: 92%; border-radius: 34px; box-shadow: 0 0 0 10px #255051, 0 18px 50px rgba(0,0,0,0.7); }
   .title { ${loaderTitleStyle()} font-size: 150px; animation: none; }
 </style></head><body><img src="scene.png" alt=""><div class="title">Sparedût</div></body></html>`
 
@@ -133,11 +145,17 @@ const PICTURES: Record<string, Picture> = {
   "desktop-menu": { file: "desktop-menu.png", ...IN_GAME, viewport: DESKTOP, scale: 1.5 },
   "link-preview": {
     file: "link-preview.png",
-    page: "/preview/world.html?map=glemone&look=ver&q=alta&cam=-2,13.6,-20,6,13.2,-60",
+    page: "/preview/world.html?map=glemone&look=ver&q=alta&cam=0,17,-32,5,19,-61",
     viewport: [1200, 630],
     scale: 2,
     wait: 10,
-    prepare: "document.getElementById('info').style.display = 'none'",
+    // The first pass requests the Glemone elevations. Wait for them and a painted frame.
+    prepare: `(async () => { ${PAUSE}
+      document.getElementById('info').style.display = 'none';
+      const loaded = (name) => performance.getEntriesByName(new URL('/glemone/' + name + '.webp', location.href).href).length;
+      for (let i = 0; i < 250 && !['prealpi','duomo','borgo','cjasis'].every(loaded); i++) await pause(100);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`,
     compose: { size: [1200, 630], page: linkPreview }
   }
 }
@@ -153,9 +171,24 @@ async function take(base: string, picture: Picture, work: string): Promise<strin
   const scene = picture.compose ? join(work, "scene.png") : out
   await shoot({ url: new URL(picture.page, base).href, out: scene, wait: picture.wait, setup: picture.setup, script: picture.prepare, size: picture.viewport, scale: picture.scale, touch: picture.touch })
   if (picture.compose) {
-    const page = join(work, "compose.html")
-    writeFileSync(page, picture.compose.page(picture.compose.size))
-    await shoot({ url: pathToFileURL(page).href, out, wait: 1, size: picture.compose.size, scale: 1 })
+    // Keep composition on loopback. Managed browsers can disable file: pages.
+    const html = picture.compose.page(picture.compose.size)
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        switch (new URL(request.url).pathname) {
+          case "/": return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } })
+          case "/scene.png": return new Response(Bun.file(scene))
+          default: return new Response(null, { status: 404 })
+        }
+      }
+    })
+    try {
+      await shoot({ url: server.url.href, out, wait: 1, size: picture.compose.size, scale: 1 })
+    } finally {
+      server.stop(true)
+    }
   }
   // The browser rounds a fractional pixel ratio its own way: the file is checked, not trusted.
   const [w, h] = pngSize(out)
