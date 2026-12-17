@@ -101,6 +101,7 @@ export const SKIES: Record<Sky, SkyPalette> = {
 
 export const cloudField = `
       uniform vec2 uFlow;
+      uniform vec4 uClimate;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p);
@@ -130,6 +131,7 @@ export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
       uHorizon: { value: new THREE.Color(p.horizon) },
       uSun: { value: sunDir.clone().normalize() },
       uTime: { value: 0 },
+      uClimate: { value: new THREE.Vector4() },
       uFlow: { value: new THREE.Vector2() },
       uGlow: { value: v(p.glow) },
       uHalo: { value: v(p.halo) },
@@ -177,11 +179,13 @@ export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
           vec2 drift = uFlow * uTime * .009;
           vec2 q = d.xz / (h + 0.105) * vec2(2.1, 3.5);
           float n = billows(q - drift) + (noise(q * 3.4 - drift * 1.52)-.5)*.11 + ${sky === "storm" ? "0.12" : "0.0"};
-          float cover = smoothstep(0.51, 0.72, n) * smoothstep(0.0, 0.105, h);
+          float cover = smoothstep(0.51, 0.72, n + .32*uClimate.x) * smoothstep(0.0, 0.105, h);
           float rim = smoothstep(0.46, 0.56, n) * (1.0 - smoothstep(0.53, 0.67, n));
           float light = clamp(0.32 + 0.52 * s * s + 0.23 * rim - 1.2 * (n - 0.55), 0.0, 1.0);
           vec3 cloud = mix(uCloudDark, uCloudLit, light) + uGlow * rim * pow(s, 6.0);
-          col = mix(col, cloud, cover * uCloudAlpha);
+          cloud = mix(cloud, uCloudDark*(.84+.37*n), .72*uClimate.x);
+          col = mix(col, cloud, cover * mix(uCloudAlpha,.94,uClimate.x));
+          col += vec3(.34,.44,.61)*uClimate.w*cover;
         }
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>

@@ -26,6 +26,8 @@ export interface FlagVisual {
   readonly state: "base" | "carried" | "dropped"
 }
 export interface WorldFrame {
+  /** Simulation time shared by clients, independent of the local animation clock. */
+  readonly weatherTime?: number
   /** One per `PICKUPS` point, same order: there, taken and coming back (drawn see-through), or not on the map (not drawn). */
   readonly pickups: readonly PickupView[]
   /** Only in "frico" mode. */

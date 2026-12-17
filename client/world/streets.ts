@@ -4,6 +4,7 @@ import { groundTiles, scans, type Scan } from "./ground.ts"
 import { streetMap } from "./ground-weather.ts"
 import type { Quality } from "../contracts.ts"
 import { reflections } from "./optics.ts"
+import { localWeather } from "./weather.ts"
 import { wayside } from "./wayside.ts"
 import { plate } from "./maps/glemone.ts"
 import type { SceneryKit } from "./scenery.ts"
@@ -36,11 +37,14 @@ const STONE_VERTEX = /* glsl */ `
         #ifdef LAYER
           float h2=textureLod(uLayerHeight,vRoad.xz/uLayerScale,1.5).r;
           #ifdef SNOW
-            float amount=smoothstep(.45,.72,textureLod(uWeather,vRoad.xz*.098,1.).r-region.g*.25)*(1.-region.b);
+            float amount=smoothstep(.45,.72,textureLod(uWeather,vRoad.xz*.098,1.).r-region.g*.25+.22*uClimate.z)*(1.-region.b);
           #else
             float amount=smoothstep(.22,.74,region.g);
           #endif
           dy=mix(dy,(h2-.48)*.029,amount);
+          #ifdef SNOW
+            dy+=.045*uClimate.z*amount*(1.-region.g);
+          #endif
         #endif
         #ifdef TRENCH
           dy+=.038*exp(-pow(abs(region.g-.32)*8.,2.))-.054*smoothstep(.44,.9,region.g);
@@ -63,7 +67,9 @@ const STONE_FRAGMENT = /* glsl */ `
     uniform vec3 uLayerTint;
   #endif
   uniform vec4 uRect;
-  uniform float uTime, uRadius;
+  uniform float uTime, uRadius, uFall;
+  uniform vec4 uClimate, uCatchment;
+  uniform sampler2D uRoof;
   #ifdef SCANNED_STONE
     uniform sampler2D uHeight;
   #endif
@@ -140,6 +146,9 @@ const WEATHER = /* glsl */ `
   #ifdef GLEMONE
     contact=max(street.g,contact);
   #endif
+  float roof = texture2D(uRoof,(p-uCatchment.xy)*uCatchment.zw).r;
+  float exposed=1.-smoothstep(.38,1.1,roof-vRoad.y);
+  float moisture=uClimate.y*exposed;
   float crown = .56;
   #ifdef SCANNED_STONE
     crown = texture2D(uHeight,vMapUv).r;
@@ -147,7 +156,8 @@ const WEATHER = /* glsl */ `
   #ifdef SNOW
     // Broken drifts accumulate at walls and thin out between the rails.
     float cover=smoothstep(.405,.695,patina.r+.29*(chips.r-.5)+.22*contact-.32*street.g-.18*street.r);
-    cover*=1.-street.b;
+    cover=mix(cover,1.,.88*uClimate.z*(1.-.8*street.g)*(1.-.54*street.r));
+    cover*=exposed*(1.-street.b);
     diffuseColor.rgb*=vec3(.54,.65,.76);
   #elif defined(MEADOW)
     float cover=smoothstep(.18,.73,street.g+.28*(chips.r-.5)+.17*(patina.r-.5));
@@ -176,8 +186,9 @@ const WEATHER = /* glsl */ `
   #elif defined(VENZONE)
     diffuseColor.rgb*=vec3(1.14,1.18,1.18);
   #endif
-  float depth = street.r + (patina.r-.5)*.49 + (chips.r-.5)*.25 - .32*crown;
+  float depth = street.r + .112*moisture + (patina.r-.5)*.49 + (chips.r-.5)*.25 - .32*crown;
   float damp = smoothstep(.08,.51,depth)*smoothstep(.06,.21,street.r);
+  damp=mix(damp,1.,moisture*(.48+.38*patina.r));
   float water = smoothstep(.51,.59,depth)*smoothstep(.25,.55,street.r);
   #ifdef SNOW
     water*=.45*(1.-cover);
@@ -198,6 +209,12 @@ const WATER = /* glsl */ `
   if(water>.001){
     vec3 eye = normalize(cameraPosition-vRoad);
     vec2 ripple = vec2(sin(p.x*11.+sin(p.y*6.)+uTime*1.8),cos(p.y*17.-p.x*3.+uTime*1.5));
+    #ifndef SNOW
+      vec2 cell=floor(p*2.7), d=fract(p*2.7)-.5;
+      float age=fract(uTime*1.73+fract(dot(cell,vec2(.7142,.451))));
+      float ring=length(d)-age*.45;
+      ripple+=d*48.*exp(-ring*ring*540.)*(1.-age)*uFall*exposed;
+    #endif
     vec3 wave = normalize(vec3(.007*ripple.x,1.,.007*ripple.y));
     vec3 ray = reflect(-eye,wave);
     float fresnel = .12+.86*pow(1.-clamp(dot(eye,wave),0.,1.),3.);
@@ -241,7 +258,7 @@ function materialFor(
       .filter(Boolean)
       .map((k) => "#define " + k + "\n")
       .join("")
-    Object.assign(sh.uniforms, reflections(kit.root.parent ?? kit.root), {
+    Object.assign(sh.uniforms, localWeather(kit.root, kit.map), reflections(kit.root.parent ?? kit.root), {
       uRadius: radius,
       uTime: time,
       uStreet: { value: street },
@@ -269,6 +286,7 @@ function materialFor(
       #endif
       varying vec3 vRoad;
       uniform float uRepeat, uRadius, uLayerScale;
+      uniform vec4 uClimate;
       uniform sampler2D uStreet, uLayerHeight, uWeather;
       uniform vec4 uRect;
     ` +

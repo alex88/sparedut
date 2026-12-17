@@ -9,7 +9,7 @@
   },
   "overrides": [
     {
-      "files": ["shared/sim/**", "shared/training/**", "shared/movement.ts", "shared/hitbox.ts", "shared/input.ts", "shared/map.ts", "shared/maps/**", "shared/weapons.ts", "shared/folklore.ts", "shared/vec.ts", "shared/devices.ts"],
+      "files": ["shared/sim/**", "shared/training/**", "shared/movement.ts", "shared/hitbox.ts", "shared/input.ts", "shared/map.ts", "shared/interior.ts", "shared/maps/**", "shared/weapons.ts", "shared/folklore.ts", "shared/vec.ts", "shared/devices.ts"],
       "rules": {
         "ritmo/use-clock-for-time": "error",
         "ritmo/use-random-for-randomness": "error",

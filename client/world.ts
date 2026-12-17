@@ -781,7 +781,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     return { material, regions }
   }
   const kit: SceneryKit = { map, B, I, root, flues, MATS, tex, atlas, R, C, groundAt, face, orient, cylBetween, sphere, roof, win, door, paint }
-  const air = atmosphere(kit)
+  const air = atmosphere(kit, sun, hemi, scene.fog)
   const live: SceneryLive = scenery?.build(kit) ?? {}
 
   // --- 10. assembly --------------------------------------------------------------------
@@ -1014,7 +1014,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
         clockHands[1].rotation.z = -(min / 60) * Math.PI * 2
       }
       cull(frame.camera, detailQuality)
-      air.update(t, frame.camera.position)
+      air.update(t, frame.camera.position, frame.weatherTime ?? t)
       live.update?.(t)
       dyn.update(dt, t, frame)
       // Refresh the cached town shadow once when the doorway opens or closes.
