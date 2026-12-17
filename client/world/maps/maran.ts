@@ -15,7 +15,6 @@ import {
   BOARDWALK_Y,
   BOARDWALKS,
   BRICOLE,
-  CASON_TOP,
   CASONS,
   CASOT,
   DISCO,
@@ -38,7 +37,9 @@ import {
   type Land
 } from "../../../shared/maps/maran.ts"
 import { fbm, makeHeightfield, smooth } from "../backdrop.ts"
-import { boxAt, quad, type V } from "../geo.ts"
+import { sprays } from "../foliage.ts"
+import { cason, guesthouse, hide } from "../lagoon.ts"
+import { boxAt, Inst, quad, rng, type V } from "../geo.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 
 const BPM = 124
@@ -254,37 +255,6 @@ function bricola(kit: SceneryKit, x: number, z: number, lean: number) {
   B.add("ferro", new THREE.TorusGeometry(0.16, 0.03, 4, 10).rotateX(Math.PI / 2).translate(top[0], top[1] - 0.4, top[2]), C("#3a3430"))
 }
 
-/** A fishermen's cason: reed walls and a thatched roof down almost to the ground, the black door. */
-function cason(kit: SceneryKit, c: (typeof CASONS)[number]) {
-  const { B, C } = kit
-  const alongX = c.maxX - c.minX >= c.maxZ - c.minZ
-  const y0 = LAND
-  const wallTop = y0 + 1.1
-  const ridge = y0 + CASON_TOP + 0.7
-  // low reed walls
-  B.add("fen", boxAt([c.minX + 0.2, y0, c.minZ + 0.2], [c.maxX - 0.2, wallTop, c.maxZ - 0.2]), C("#b8a070"))
-  // gable roof down to 30 cm from the ground, ridge along the long side
-  const shape = new THREE.Shape()
-  const half = alongX ? (c.maxZ - c.minZ) / 2 + 0.4 : (c.maxX - c.minX) / 2 + 0.4
-  shape.moveTo(-half, 0)
-  shape.lineTo(half, 0)
-  shape.lineTo(0, ridge - y0 - 0.3)
-  shape.closePath()
-  const len = (alongX ? c.maxX - c.minX : c.maxZ - c.minZ) + 0.6
-  const roof = new THREE.ExtrudeGeometry(shape, { depth: len, bevelEnabled: false })
-  roof.translate(0, 0, -len / 2)
-  if (alongX) roof.rotateY(Math.PI / 2)
-  roof.translate((c.minX + c.maxX) / 2, y0 + 0.3, (c.minZ + c.maxZ) / 2)
-  B.add("fen", roof, C("#a08a5a"))
-  // the door on the short end
-  const cx = (c.minX + c.maxX) / 2
-  const cz = (c.minZ + c.maxZ) / 2
-  const d = alongX ? boxAt([c.maxX + 0.25, y0, cz - 0.45], [c.maxX + 0.3, y0 + 1.9, cz + 0.45]) : boxAt([cx - 0.45, y0, c.maxZ + 0.25], [cx + 0.45, y0 + 1.9, c.maxZ + 0.3])
-  B.add("legno", d, C("#2a2018"))
-  // the chimney: a wooden pole with a cap
-  B.add("legno", kit.cylBetween([cx, ridge - 0.6, cz], [cx, ridge + 0.5, cz], 0.12), C("#5a4a3a"))
-}
-
 export const scenery: Scenery = {
   build(kit) {
     const { B, C, root, R, cylBetween, sphere, map } = kit
@@ -469,6 +439,9 @@ export const scenery: Scenery = {
     }
 
     // --- trees: the same as the physics (the trunk collides), the foliage up high --------------
+    const leaves = new Inst()
+    const sprig = rng(319)
+    const m = new THREE.Matrix4()
     for (const t of TREES) {
       const s = t.s
       const h = 3 * s
@@ -480,20 +453,30 @@ export const scenery: Scenery = {
         const r = (0.5 + R() * 0.7) * s
         const x = t.x + bend + Math.cos(a) * r, y = LAND + h + (0.2 + R() * 1.1) * s, z = t.z + Math.sin(a) * r
         B.add("legno", cylBetween([t.x + bend, LAND + h * 0.65, t.z], [x, y, z], 0.093 * s, 0.042 * s, 6), C("#885740"))
-        B.add("erba", sphere([x, y, z], (0.89 + R() * 0.5) * s, 0.72, 9), green)
-        for (let j = -1; j <= 1; j++) {
-          const u = a + j * 0.76
-          const tip = green.clone().offsetHSL(j * 0.026, 0.07, 0.06 + Math.cos(9 * u) * 0.06)
-          B.add("erba", sphere([x + Math.cos(u) * s * 0.8, y + s * (0.31 + j * 0.24), z + Math.sin(u) * s * 0.8], 0.57 * s, 0.78, 6), tip)
+        const spread = (0.89 + R() * 0.5) * s
+        // Layer sprays around diverging branch tips. Keep the lower trunk
+        // clear on trails and cast the same cutout into the moonlight.
+        for (let j = 0; j < 12; j++) {
+          const u = j * 2.39996 + a,
+            radius = spread * sprig()
+          const tx = x + Math.cos(u) * radius,
+            ty = y + s * (sprig() - 0.17),
+            tz = z + Math.sin(u) * radius
+          if (j % 3 === 0) B.add("legno", cylBetween([x, y, z], [tx, ty, tz], 0.052 * s, 0.016 * s, 5), C("#9c8068"))
+          const size = (1.07 + sprig() * 0.81) * s
+          m.makeRotationFromEuler(new THREE.Euler((sprig() - 0.5) * Math.PI, u, sprig() * 3))
+          m.scale(new THREE.Vector3(size, size, 1)).setPosition(tx, ty, tz)
+          leaves.push(m, green.clone().lerp(C("#ffffcc"), 0.32 + sprig() * 0.58))
         }
       }
-      B.add("erba", sphere([t.x + bend, LAND + h + 1.4 * s, t.z], 1.1 * s, 0.8, 7), green)
     }
+    root.add(leaves.build(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: sprays(), alphaTest: 0.37, side: THREE.DoubleSide }), true))
 
     // --- casons ------------------------------------------------------------------------------
     for (const c of CASONS) cason(kit, c)
 
     // --- foresterie ----------------------------------------------------------------------------
+    guesthouse(kit)
     const F = FORESTERIE
     // frames around doors and windows, on both faces of the wall
     for (const o of OPENINGS) {
@@ -542,7 +525,7 @@ export const scenery: Scenery = {
     B.add("marmo", boxAt([2.4, 0, F.minZ + F.t], [F.maxX - F.t, 0.04, F.maxZ - F.t]), C("#d8dcd8"))
     // sign on the façade
     const plaque = sign(["Foresterie", "Riserve naturâl des Focis dal Stele"], 5, 1.1, "#f4ecd8", "#3a4a2a")
-    plaque.position.set(-1, 3.0, F.maxZ + 0.06)
+    plaque.position.set(-0.64, 3.21, F.maxZ + 0.275)
     root.add(plaque)
     // the Friûl flag on the roof
     B.add("ferro", cylBetween([-18, F.roof, -80], [-18, F.roof + 6, -80], 0.05), C("#c8c8c8"))
@@ -620,9 +603,9 @@ export const scenery: Scenery = {
     // --- the casot (observation hut) -------------------------------------------------------
     const K = CASOT
     // the roof: thatch over the planks, and the sign over the door
-    B.add("fen", boxAt([K.minX - 0.5, K.top + 0.3, K.minZ - 0.5], [K.maxX + 0.5, K.top + 0.55, K.maxZ + 0.5]), C("#a89060"))
+    hide(kit)
     const casotSign = sign(["Casot di osservazion", "No sta disturbâ i fenicotars"], 2.6, 0.8, "#e8dcc0", "#3a2a1a")
-    casotSign.position.set(K.minX - 0.02, 2.7, 27)
+    casotSign.position.set(K.minX - 0.14, 2.7, 27)
     casotSign.rotation.y = -Math.PI / 2
     root.add(casotSign)
     // plank floor and the scjalin
@@ -843,6 +826,7 @@ export const scenery: Scenery = {
     ring.holes.push(new THREE.Path([new THREE.Vector2(minX, -minZ), new THREE.Vector2(minX, -maxZ), new THREE.Vector2(maxX, -maxZ), new THREE.Vector2(maxX, -minZ)]))
     const sea = new THREE.Mesh(new THREE.ShapeGeometry(ring).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#286778", roughness: 0.34, metalness: 0.37, transparent: true, opacity: 0.9 }))
     sea.material.onBeforeCompile = MATS.acqua.onBeforeCompile
+    sea.material.customProgramCacheKey = MATS.acqua.customProgramCacheKey
     sea.position.y = WATER
     sea.receiveShadow = true
     // Maran to the north-west: the houses and the thousand-year-old tower

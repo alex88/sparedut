@@ -12,6 +12,7 @@ import * as THREE from "three"
 import { CAMPANILE, CLOCK, COMUNE, DUOMO, GATE, SAN_MICHELE, WALL } from "../../../shared/maps/venzone.ts"
 import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
 import { archPanel, archRing, boxAt, faceMatrix, rng, spandrel, type V } from "../geo.ts"
+import { elevation } from "../masonry.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 import { atlasDisc, atlasQuad, type Region } from "../tex.ts"
 
@@ -25,7 +26,12 @@ function build(kit: SceneryKit) {
 
   /** Narrow Gothic window (lancet): dark opening with a pointed arch and its ring. */
   const lancet = (n: V, p: V, a: number, h: number) => {
-    onFace("pietra", archPanel(a, h, a * 0.6), n, [p[0] + n[0] * 0.02, p[1], p[2] + n[2] * 0.02], C(DARK))
+    const bay = elevation(kit, p, n)
+    for (const k of [-0.84, -0.5, -0.16]) bay.block("ferro", "#75604a", 0, k * h, 0.074, a * 2, 0.048, 0.077)
+    bay.column(0, -h, 0.083, h, 0.057)
+    for (const u of [-a, a]) bay.column(u, -h, 0.102, h, 0.076)
+    bay.arch(0, 0, 0.191, a, 0.135, 0.6 * a, 6)
+    onFace("vetro", archPanel(a, h, a * 0.6), n, [p[0] + n[0] * 0.02, p[1], p[2] + n[2] * 0.02], C(DARK))
     onFace("pietraChiara", archRing(a, a + 0.14, 0.12, a * 0.6), n, [p[0] + n[0] * 0.06, p[1], p[2] + n[2] * 0.06], C(STONE))
     onFace("pietraChiara", boxAt([-a - 0.1, -h - 0.12, 0], [a + 0.1, -h, 0.14]), n, p, C(STONE))
   }
@@ -40,6 +46,46 @@ function build(kit: SceneryKit) {
     const { minX, maxX, minZ, maxZ, height: h } = DUOMO
     const fz = maxZ
     const cx = (minX + maxX) / 2
+    const facade = elevation(kit, [0, 0, fz], [0, 0, 1])
+    // Deep archivolts with separate inner shafts and carved capitals.
+    for (const [x, r, top] of [
+      [17.5, 2, 5.5],
+      [11.5, 1, 4],
+      [23, 1, 4]
+    ]) {
+      facade.arch(x, top, 0.51, r + 0.038, 0.37, r * 0.45, 12)
+      for (const side of [-1, 1]) {
+        facade.column(x + side * (r + 0.096), 0, 0.41, top, 0.113)
+        facade.column(x + side * (r + 0.46), 0, 0.33, top, 0.165)
+        facade.block("pietraChiara", "#b9aa96", x + side * (r + 0.31), top - 0.14, 0.274, 0.78, 0.26, 0.56)
+      }
+      for (let j = 1; j < 10; j++) {
+        const a = (j * Math.PI) / 10
+        facade.rod([x, top, 0.115], [x + Math.cos(a) * r, top + Math.sin(a) * r * 1.12, 0.115], 0.033, "pietraChiara", "#d5bf98")
+      }
+      facade.ring(x, top + 0.67 * r, 0.18, 0.27 * r, 0.067)
+    }
+    facade.rose(cx, 10.6, 0.24, 2.1)
+    for (const x of [minX + 0.35, 14.35, 21.35, maxX - 0.35]) {
+      facade.lantern(x, 3.54, 0.34)
+      for (const y of [0.5, 4.73, 8.15, 12.76]) {
+        facade.block("pietraChiara", "#c9bea6", x, y, 0.2, 0.96, 0.19, 0.52)
+        facade.block("pietraChiara", "#a79a87", x, y - 0.134, 0.2, 0.83, 0.083, 0.4)
+      }
+    }
+    // Corbel tables follow both slopes up to the cross.
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 14; i++) {
+        const u = (i + 0.5) * 0.665,
+          y = h + 0.1 + ((9.5 - u) * 6.5) / 9.5
+        facade.block("pietraChiara", STONE, cx + s * u, y, 0.057, 0.27, 0.54, 0.42)
+        facade.block("pietraChiara", "#ad9c84", cx + s * u, y - 0.29, 0.031, 0.18, 0.112, 0.29)
+      }
+      facade.rod([cx, h + 6.78, 0.11], [cx + s * 9.5, h + 0.28, 0.11], 0.19, "pietraChiara", STONE)
+    }
+    facade.ring(cx, 16.9, 0.147, 0.97, 0.113)
+    facade.add("vetro", new THREE.CircleGeometry(0.94, 36).translate(cx, 16.9, 0.06), "#adc4d6")
+    facade.rose(cx, 16.9, 0.162, 0.79)
     // Main pointed portal with its lunette, and the two smaller ones.
     for (const [x, a, top] of [[17.5, 2, 5.5], [11.5, 1, 4], [23, 1, 4]] as const) {
       B.add("pietra", archPanel(a, 0, a * 0.45).translate(x, top, fz + 0.02), C("#6e665a"))
@@ -120,7 +166,31 @@ function build(kit: SceneryKit) {
   // --- San Michele: the round chapel of the mummies ------------------------------------------
   {
     const { x, z, r, height: h } = SAN_MICHELE
-    B.add("pietraChiara", new THREE.CylinderGeometry(r, r + 0.08, h, 20).translate(x, h / 2, z), C("#e4dccd"))
+    const drum = new THREE.CylinderGeometry(r, r + 0.08, h, 48, 1, true).rotateY(Math.PI / 2)
+    const uv = drum.attributes.uv
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 6, uv.getY(i) * 2)
+    B.add("pietra", drum.translate(x, h / 2, z), C("#d9cdb5"), true)
+    for (const [y, w, t] of [
+      [0.25, 0.182, 0.45],
+      [0.63, 0.148, 0.135],
+      [4.14, 0.083, 0.15],
+      [6.36, 0.127, 0.21]
+    ]) {
+      B.add("pietraChiara", new THREE.CylinderGeometry(r + w, r + w + 0.025, t, 48).translate(x, y, z), C("#c4b8a4"))
+    }
+    for (let i = 0; i < 24; i++) {
+      const a = (i * Math.PI) / 12
+      const x1 = x + Math.sin(a) * (r + 0.02),
+        z1 = z + Math.cos(a) * (r + 0.02)
+      const bay = elevation(kit, [x1, 0, z1], [Math.sin(a), 0, Math.cos(a)])
+      bay.block("pietraChiara", STONE, 0, 6.65, 0.048, 0.21, 0.4, 0.34)
+      if (i % 3 === 0 && i !== 18) bay.column(0, 0.66, 0.01, 5.78, 0.105)
+      if (i % 2 === 0) bay.rod([0, h + 0.164, 0.49], [0, h + 3.33, -r], 0.055, "coppi", "#c6a592")
+    }
+    const west = elevation(kit, [x - r, 0, z], [-1, 0, 0])
+    west.gate(0, 0, 0.135, 1.49, 2.4)
+    west.arch(0, 2.4, 0.285, 0.75, 0.3)
+    for (const side of [-1, 1]) west.column(side * 0.88, 0, 0.09, 2.4, 0.133)
     B.add("pietraChiara", new THREE.CylinderGeometry(r + 0.18, r + 0.18, 0.35, 20).translate(x, h - 0.1, z), C(STONE))
     B.add("coppi", new THREE.ConeGeometry(r + 0.5, 3.2, 20).translate(x, h + 1.7, z), C("#c88a6c"))
     B.add("pietraChiara", new THREE.CylinderGeometry(0.5, 0.55, 1.1, 8).translate(x, h + 3.5, z), C(STONE))
@@ -131,6 +201,7 @@ function build(kit: SceneryKit) {
     B.add("pietraChiara", archRing(0.75, 1.0, 0.2).translate(0, 2.4, 0.1).applyMatrix4(door), C(STONE))
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.5
+      elevation(kit, [x + Math.cos(a) * (r + 0.04), h - 1.6, z + Math.sin(a) * (r + 0.04)], [Math.cos(a), 0, Math.sin(a)]).ring(0, 0, 0.025, 0.345, 0.098)
       B.add("pietra", new THREE.CircleGeometry(0.28, 12).rotateY(-a + Math.PI / 2).translate(x + Math.cos(a) * (r + 0.02), h - 1.6, z + Math.sin(a) * (r + 0.02)), C(DARK))
     }
   }
@@ -140,6 +211,13 @@ function build(kit: SceneryKit) {
   {
     const { minX, maxX, minZ, maxZ, loggiaH, roof: top } = COMUNE
     const arch = (a: number) => spandrel(a, 2, 0.6, a * 0.35)
+    const loggia = elevation(kit, [maxX, 0, 0], [1, 0, 0])
+    for (const y of [5.08, 5.42, 10.98, 11.38]) loggia.block("pietraChiara", STONE, -65, y, 0.051, 14.31, 0.148, 0.32)
+    for (const z of [59, 62.83, 66.17, 71]) {
+      loggia.column(-z, 0, 0.04, 3, 0.214)
+      loggia.lantern(-z, 3.92, 0.201)
+    }
+    for (const z of [60.67, 65, 69.33]) loggia.arch(-z, 3, 0.16, 1.659, 0.184, 0.582, 9)
     // Street front (x = maxX): three arches between the pillars.
     for (const [z0, z1] of [[59, 62.33], [63.33, 66.67], [67.67, 71]] as const) {
       B.add("pietraChiara", arch((z1 - z0) / 2).rotateY(Math.PI / 2).translate(maxX - 0.3, loggiaH - 2, (z0 + z1) / 2), C(STONE))
@@ -195,10 +273,24 @@ function build(kit: SceneryKit) {
     B.add("pietra", spandrel(ph, 1.5, depth, ph * 0.4).translate(0, passH - 1.5, zc), C("#c8c0b2"))
     for (const z of [zo, zi]) {
       const out = Math.sign(z - zc)
+      const gate = elevation(kit, [0, 0, z], [0, 0, out])
+      gate.arch(0, passH - 1.5, 0.4, ph, 0.55, ph * 0.4, 15)
+      for (const s of [-1, 1]) {
+        gate.lantern(3.64 * s, 3.67, 0.17)
+        for (let i = 0; i < 7; i++)
+          gate.block("pietraChiara", i % 2 ? STONE : "#b6a894", (ph + 0.285) * s, ((i + 0.5) * 3) / 7, 0.14, i % 2 ? 0.62 : 0.54, 0.409, 0.389)
+        for (const y of [8.14, 9.43]) {
+          gate.block("vetro", DARK, 3.27 * s, y, 0.049, 0.19, 0.82, 0.13)
+          gate.block("pietraChiara", STONE, 3.27 * s, y - 0.462, 0.056, 0.55, 0.115, 0.26)
+        }
+        for (let i = 0; i < 20; i++)
+          gate.block("pietraChiara", i % 2 ? "#a39782" : "#c3b39c", 4.66 * s, (i + 0.5) * 0.56, 0.023, i % 2 ? 0.71 : 0.528, 0.54, 0.169)
+      }
+      gate.block("pietraChiara", STONE, 0, 11.85, 0.108, 10.4, 0.301, 0.416)
       B.add("pietraChiara", archRing(ph, ph + 0.6, 0.3, ph * 0.4).translate(0, passH - 1.5, z + out * 0.15), C(STONE))
     }
-    banner(s < 0 ? atlas.bannerB : atlas.bannerM, [0, 0, -s], [0, 8.8, zo], 3.6)
-    banner(s < 0 ? atlas.bannerB : atlas.bannerM, [0, 0, s], [0, 9.5, zi], 3.2)
+    banner(s < 0 ? atlas.bannerB : atlas.bannerM, [0, 0, s], [0, 8.8, zo], 3.6)
+    banner(s < 0 ? atlas.bannerB : atlas.bannerM, [0, 0, -s], [0, 9.5, zi], 3.2)
     // Tower crown: cornice on corbels.
     for (let x = -GATE.halfX + 0.3; x < GATE.halfX; x += 0.8) {
       for (const z of [Math.min(zo, zi), Math.max(zo, zi)]) B.add("pietra", boxAt([x, top - 0.5, z - 0.12], [x + 0.25, top - 0.1, z + 0.12]), C("#b8b0a2"))

@@ -205,6 +205,7 @@ Stack dalle linee guida (`giovannilondero/game-dev-guidelines`, 3D): **Ritmo** (
 - `client/`: rendering Three.js (mondo, avatar, arma in prima persona, effetti), audio sintetizzato con Howler, predizione e interpolazione, HUD e menu
 - `client/looks.ts`: i due stili grafici; **Vêr** carica le superfici fotografate di `client/public/tex/` e le armi di `client/public/models/`, esportate dagli script Blender di `assets/blender/` (`pnpm models`). Lo stesso comando genera i modelli leggeri di **Cumò** in `client/public/carvings/`
 - `client/world/maps/glemone.ts` e `client/models/people.ts` costruiscono il borgo e i personaggi in entrambi gli stili. Le texture delle facciate, del panorama e dei costumi in `client/public/glemone/` e `client/public/viandants.webp` sono immagini generate con IA. Le aperture del Duomo seguono le collisioni in `shared/maps/glemone.ts`
+- Le altre mappe in `client/world/maps/` riusano le facciate di Glemone e aggiungono edifici e dettagli locali. `masonry.ts` disegna archi e portali, `workyards.ts` le fabbriche e le caserme, `lagoon.ts` i casoni e la foresteria. Per **Vêr**, `client/world/surfaces.ts` associa i materiali di ogni mappa alle [texture fotografiche e alle mappe delle normali](client/public/tex/README.md).
 - `client/public/manifest.webmanifest`, `client/public/icons/`, `client/installed.ts`: il gioco installabile; le icone vengono da `favicon.svg` (`pnpm icons` le ridisegna con Brave senza finestra)
 - `test/`: test senza browser della simulazione, del grafo dei bot e di partite intere fra bot
 

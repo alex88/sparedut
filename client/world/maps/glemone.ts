@@ -2,8 +2,10 @@
  * including the returns underneath the porticoes. One indexed mesh per elevation sheet. */
 import * as THREE from "three"
 import { buildingBlocks, type Block, type Building } from "../../../shared/map.ts"
+import { SAGRE } from "../../../shared/maps/sagre.ts"
 import { COMUNE, DUOMO, LINDENS } from "../../../shared/maps/glemone.ts"
 import { archRing, boxAt, cylBetween, faceMatrix, orient, quad, rng, tri, type Batch, type V } from "../geo.ts"
+import { sprays } from "../foliage.ts"
 import { joinery, streetBays } from "../facades.ts"
 import type { K } from "../scenery.ts"
 
@@ -69,6 +71,7 @@ class Elevation {
     return g
   }
   mount(root: THREE.Group, name: string) {
+    if (!this.indices.length) return
     const g = this.geometry()
     const map = plate(name)
     const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: name === "duomo" ? 0.042 : 0.023, vertexColors: true, roughness: 0.93 }))
@@ -114,7 +117,7 @@ function roof(B: Masonry, b: Building, random: () => number) {
   }
   // Venetian chimney hoods, open on four sides.
   for (let i = 0; i < Math.ceil(Math.max(w, d) / 13); i++) {
-    const t = ((i + 0.35) * 13) / Math.max(w, d)
+    const t = Math.min(0.89, ((i + 0.35) * 13) / Math.max(w, d))
     const x = alongX ? x0 + t * w : x0 + w * 0.32,
       z = alongX ? z0 + d * 0.32 : z0 + t * d
     const top = ridge + 0.45 + random() * 1.25
@@ -163,11 +166,13 @@ export function councilFront() {
   return front
 }
 
-function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[]) {
+/** Town elevations share the same bay coordinates and fittings. The street
+ * frontage and roofline follow the buildings in the selected map. */
+export function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[], district: "glemone" | "sagre" | "venzone" | "predil" = "glemone") {
   const fittings = joinery(root, plate("prealpi"), sprays())
   const shop = new Elevation(),
     house = new Elevation(),
-    random = rng(521)
+    random = rng({ glemone: 521, venzone: 891, sagre: 625, predil: 777 }[district])
   const palette = ["#ffffff", "#eed3bb", "#e4dfd5", "#ecd6c9", "#dbd3bc", "#e4e6df"].map(C)
   for (const building of buildings) {
     roof(B, building, random)
@@ -180,8 +185,26 @@ function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[]) {
       const middle = upper ? (lower ? y0 + Math.min(3.82, (y1 - y0) * 0.39) : y0) : y1
       if (!lower) B.add("intonaco", boxAt([x0, y0, z0], [x1, y0 + 0.11, z1]), C("#948065"))
       function row(normal: V, origin: V, length: number) {
+        // Long terraced rows have hidden party walls. Close them with a
+        // single plane. Never spawn shop interiors behind the neighbouring bay.
+        const fair = district === "sagre"
         const space = faceMatrix(normal, origin)
+        const outside = new THREE.Vector3(length / 2, 0, 0.1).applyMatrix4(space)
+        const { minX, maxX, minZ, maxZ } = SAGRE.bounds
+        const buried =
+          fair &&
+          (outside.z < minZ ||
+            outside.z > maxZ ||
+            outside.x < minX ||
+            outside.x > maxX ||
+            buildings.some((b) => outside.x > b.min[0] && outside.x < b.max[0] && outside.z > b.min[2] && outside.z < b.max[2]))
+        if (buried) {
+          B.add("intonaco", quad([0, y0, 0], [length, y0, 0], [length, y1, 0], [0, y1, 0]).applyMatrix4(space), lime)
+          return
+        }
         const details = fittings.wall(space, length)
+        // Keep the street-level relief behind the training targets and signs.
+        const lowerDetails = fair ? fittings.wall(space.clone().scale(new THREE.Vector3(1,1,.29)), length) : details
         const put = (mat: K, g: THREE.BufferGeometry, tint: THREE.Color) => B.add(mat, g.applyMatrix4(space), tint)
         const rail = (a: V, b: V, r: number, c = iron) => put("ferro", cylBetween(a, b, r, r, 5), c)
         const count = Math.max(1, Math.round(length / 10.6)),
@@ -195,9 +218,12 @@ function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[]) {
           let tile = (random() * 4) | 0
           if (tile === last) tile = (tile + 1) % 4
           last = tile
-          const trade = service || (front && random() < 0.58)
+          const trade = district === "predil" ? building.name.includes("Ostarie") && front : service || (front && random() < (fair ? 0.68 : 0.58))
           const facade = trade ? shop : house
-          const tint = palette[Math.floor(random() * palette.length)]
+          const tint = palette[Math.floor(random() * palette.length)].clone()
+          if (district === "venzone") tint.lerp(C("#e8e3d8"), 0.46)
+          if (district === "predil") tint.multiply(C("#d1dae0"))
+          if (fair) tint.multiply(C(tile % 2 ? "#ffedc9" : "#f8dbbd"))
           const X = (u: number) => x + width * (u - 0.005) / 0.99
           const Y = (v: number) => middle + (y1 - middle) * (0.606 - v) / 0.601
           const point = (u: number, v: number, y: number, depth: number, light: number, grain: number) => {
@@ -224,7 +250,7 @@ function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[]) {
                   if (row && k) facade.cell(us.length)
                 }
               }
-              details.entrance(bay, X(u), r * width / 0.99, y0, height, !trade && tile === 2)
+              lowerDetails.entrance(bay, X(u), r * width / 0.99, y0, height, !trade && tile === 2)
               from = end
             }
           }
@@ -261,7 +287,7 @@ function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[]) {
               }
             }
           }
-          if (lower && trade && !service && random() < 0.53) {
+          if (lower && trade && !service && (!fair || Math.abs(origin[2]) > 10) && random() < 0.53) {
             const y = middle - 0.38,
               a = x + 0.055 * width,
               b = x + 0.355 * width
@@ -279,6 +305,7 @@ function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[]) {
             }
             for (const end of [a, b]) rail([end, y - 0.49, 1.26], [end, y - 1.1, 0], 0.024)
           }
+          if (fair) continue
           const a = x + 0.045 * width
           rail([a, y0 + 0.05, 0.105], [a, y1 - 0.32, 0.105], 0.068, copper)
           if (upper) rail([a, y1 - 0.32, 0.105], [a, y1, 0.43], 0.069, copper)
@@ -291,17 +318,19 @@ function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[]) {
       row([0, 0, -1], [x1, 0, z0], x1 - x0)
     }
   }
-  councilFront().mount(root, "cjasis")
-  const { minX, maxX, minZ, roof: cornice, loggiaHeight, floor } = COMUNE
-  const base = floor + loggiaHeight
-  const width = (maxX - minX) / 3
-  const windows = fittings.wall(faceMatrix([0, 0, -1], [maxX, 0, minZ]), maxX - minX)
-  const Y = (v: number) => base + (cornice - base) * (0.599 - v) / 0.296
-  for (let i = 0; i < 3; i++) {
-    for (const cx of frames) windows.window(width * (i + (cx - 0.005) / 0.99), Y(0.53), Y(0.352), width, false, 3)
+  if (district === "glemone") {
+    councilFront().mount(root, "cjasis")
+    const { minX, maxX, minZ, roof: cornice, loggiaHeight, floor } = COMUNE
+    const base = floor + loggiaHeight
+    const width = (maxX - minX) / 3
+    const windows = fittings.wall(faceMatrix([0, 0, -1], [maxX, 0, minZ]), maxX - minX)
+    const Y = (v: number) => base + (cornice - base) * (0.599 - v) / 0.296
+    for (let i = 0; i < 3; i++) {
+      for (const cx of frames) windows.window(width * (i + (cx - 0.005) / 0.99), Y(0.53), Y(0.352), width, false, 3)
+    }
+    for (const x of [-10.65, 10.65]) B.add("ferro", cylBetween([x, base, minZ - 0.24], [x, cornice, minZ - 0.24], 0.082), copper)
   }
   fittings.build()
-  for (const x of [-10.65, 10.65]) B.add("ferro", cylBetween([x, base, minZ - 0.24], [x, cornice, minZ - 0.24], 0.082), copper)
   shop.mount(root, "borgo")
   house.mount(root, "cjasis")
 }
@@ -444,42 +473,6 @@ function cathedral(B: Masonry, root: THREE.Group) {
   }
   B.add("pietraChiara", boxAt([-0.12, 31.42, z - 0.44], [0.12, 33.2, z - 0.18]), lime)
   B.add("pietraChiara", boxAt([-0.58, 32.51, z - 0.44], [0.58, 32.72, z - 0.18]), lime)
-}
-
-// Leaf sprays alpha-tested in the colour and shadow passes, instanced at twig tips.
-let foliage: THREE.CanvasTexture | undefined
-function sprays() {
-  if (foliage) return foliage
-  const canvas = document.createElement("canvas")
-  canvas.width = canvas.height = 256
-  const ctx = canvas.getContext("2d")!,
-    random = rng(1201)
-  for (let n = 0; n < 21; n++) {
-    ctx.save()
-    ctx.translate(128, 128)
-    ctx.rotate(n * 2.399)
-    const l = 48 + random() * 59
-    ctx.fillStyle = "#615c35"
-    ctx.fillRect(0, 0, l, 1.55)
-    for (let i = 0; i < 12; i++) {
-      ctx.save()
-      ctx.translate(12 + (0.85 * i * l) / 12, 0)
-      ctx.rotate((0.4 + random() * 0.92) * (i % 2 ? 1 : -1))
-      const size = 9 + random() * 12
-      ctx.scale(size, size * (0.31 + random() * 0.37))
-      ctx.fillStyle = "hsl(" + (64 + random() * 29) + ", " + (28 + random() * 23) + "%, " + (22 + random() * 33) + "%)"
-      ctx.beginPath()
-      ctx.moveTo(0, 0)
-      ctx.bezierCurveTo(0.04, -0.83, 0.56, -0.56, 1, 0)
-      ctx.bezierCurveTo(0.55, 0.65, 0.1, 0.76, 0, 0)
-      ctx.fill()
-      ctx.restore()
-    }
-    ctx.restore()
-  }
-  foliage = new THREE.CanvasTexture(canvas)
-  foliage.colorSpace = THREE.SRGBColorSpace
-  return foliage
 }
 
 function trees(B: Masonry, root: THREE.Group) {

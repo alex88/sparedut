@@ -171,6 +171,11 @@ const relieved: Restyle = (m) => {
  * the photograph repeats over one tile of the texture it replaces.
  */
 const PHOTOS: Record<string, number> = {
+  sacs: 1,
+  mattoni: 1,
+  canne: 1,
+  lamiera: 1,
+  ruderi: 1,
   pietra: 1,
   pietraChiara: 1,
   intonaco: 1,
@@ -247,6 +252,7 @@ const MOUNTAIN_FRAGMENT = /* glsl */ `
     float hi = max( tint.r, max( tint.g, tint.b ) ), lo = min( tint.r, min( tint.g, tint.b ) );
     float bare = 1.0 - smoothstep( 0.18, 0.4, ( hi - lo ) / max( hi, 1e-3 ) );
     float rocky = max( smoothstep( 0.3, 0.52, 1.0 - hn.y ), bare );
+    tint = mix( tint, dot(tint, vec3(0.25, 0.62, 0.13)) * vec3(0.89, 0.97, 1.0), 0.42 );
     // the cliff is projected along the three axes: on a wall a top-down photograph would smear
     vec3 w = pow( abs( hn ), vec3( 4.0 ) );
     w /= w.x + w.y + w.z;
@@ -417,10 +423,12 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
     relieved(m)
     if (!(m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial) || !m.map || !(m.name in PHOTOS)) return
     const drawn = meanOf(m.map.image as CanvasImageSource)
-    void photoOf(m.name === "pietraChiara" ? "pietraViva" : m.name).then((photo) => {
+    const file = m.userData.finish ?? (m.name === "pietraChiara" ? "pietraViva" : m.name)
+    void photoOf(file).then((photo) => {
       const k = (a: number, b: number) => THREE.MathUtils.clamp(a / Math.max(b, 1e-3), 0.3, 3)
       m.color.setRGB(m.color.r * k(drawn.r, photo.mean.r), m.color.g * k(drawn.g, photo.mean.g), m.color.b * k(drawn.b, photo.mean.b))
       m.map = photo.map
+      m.bumpMap = null
       m.normalScale.setScalar(m.name === "porfido" ? 0.82 : 0.92)
       m.normalMap = photo.normal
       m.needsUpdate = true

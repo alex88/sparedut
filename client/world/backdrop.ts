@@ -245,38 +245,58 @@ function height(x: number, z: number): number {
   return near + (far - near) * b + (z < -100 ? castleHill(x, z) : 0)
 }
 
-/** A tiered fir, from a dark lower skirt up to the lime-coloured tips. */
-export function fir() {
-  const geo = new THREE.LatheGeometry(
-    [
-      [0, 0],
-      [0.22, 0],
-      [0.18, 2.1],
-      [2, 1.8],
-      [1.08, 3.8],
-      [1.85, 3.28],
-      [0.82, 5.25],
-      [1.49, 4.76],
-      [0.58, 6.45],
-      [1, 6.04],
-      [0, 9.5]
-    ].map(([x, y]) => new THREE.Vector2(x, y)),
-    9
-  )
-  const p = geo.attributes.position
-  const colors = new THREE.Float32BufferAttribute(new Float32Array(p.count * 3), 3)
+/** A whorl of drooping, ridged boughs catches light along the spine and
+ * breaks the silhouette even when the stand is seen against bright sky.
+ * Keep the distant stands to three triangles per bough. */
+export function firStand(trees: Inst, near = false) {
+  const geo = new THREE.BufferGeometry()
+  const positions: number[] = [], colors: number[] = []
   const rand = rng(22)
-  for (let i = 0; i < p.count; i++) {
-    const s = 0.82 + rand() * 0.39,
-      y = p.getY(i)
-    p.setXYZ(i, p.getX(i) * s, y + (y > 1 ? rand() * 0.47 : 0), p.getZ(i) * s)
-    const col = new THREE.Color(y < 1 ? "#533922" : "#144235")
-    if (y >= 1) col.lerp(new THREE.Color("#689450"), y * 0.061 + rand() * 0.2)
-    colors.setXYZ(i, col.r, col.g, col.b)
+  const bark = new THREE.Color("#57412d")
+  const vertex = (p: THREE.Vector3, c: THREE.Color, value = 1) => {
+    positions.push(...p.toArray())
+    colors.push(c.r * value, c.g * value, c.b * value)
   }
-  geo.setAttribute("color", colors)
+  for (let i = 0; i < 7; i++) {
+    const base = (j: number) => new THREE.Vector3(Math.cos((j * 2 * Math.PI) / 7) * 0.17, 0, Math.sin((j * 2 * Math.PI) / 7) * 0.17)
+    vertex(base(i), bark)
+    vertex(new THREE.Vector3(0, 9.5, 0), bark)
+    vertex(base(i + 1), bark)
+  }
+  const count = near ? 122 : 65
+  for (let i = 0; i < count; i++) {
+    const t = i / count,
+      y = 2 + 7.3 * t,
+      a = i * 2.39996 + rand() * 0.36
+    const l = (2.2 - 1.88 * t) * (0.77 + rand() * 0.42)
+    const col = new THREE.Color("#224034").lerp(new THREE.Color("#73925c"), 0.5 * t + rand() * 0.45)
+    const point = (u: number, v: number, h: number) => new THREE.Vector3(l * u, h + y, l * v).applyAxisAngle(new THREE.Vector3(0, 1, 0), a)
+    const stem = point(0, 0, 0.39),
+      tip = point(1, 0, -0.43 * l + rand() * 0.4)
+    for (const s of [-1, 1]) {
+      const wing = point(0.57, 0.39 * s, -0.48 * l)
+      vertex(stem, col, 0.55)
+      vertex(wing, col, 0.79)
+      vertex(tip, col, 1.14)
+      if (near) {
+        for (let j = 1; j <= 4; j++) {
+          const u = j / 6
+          vertex(stem.clone().lerp(tip, u), col, 0.7)
+          vertex(wing.clone().lerp(j < 3 ? stem : tip, 0.24), col, 0.85)
+          vertex(point(u + 0.34, s * (0.29 + rand() * 0.23), -l * (0.44 + rand() * 0.22)), col, 1.32)
+        }
+      }
+    }
+    vertex(stem, col, 0.45)
+    vertex(tip, col)
+    vertex(point(0.4, 0, -l * 0.62), col, 0.67)
+  }
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
   geo.computeVertexNormals()
-  return geo
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+  mat.name = "fir"
+  return trees.build(geo, mat, near)
 }
 
 /** Seed small stands beyond the playable area, in one draw call. */
@@ -300,7 +320,7 @@ export function treeline(hole: Bounds, height: (x: number, z: number) => number,
       trees.push(m, new THREE.Color("#e4efe1").multiplyScalar(0.55 + r() * 0.61))
     }
   }
-  return trees.build(fir(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }))
+  return firStand(trees)
 }
 
 /** Prealps, hills and plain around Gemona. */

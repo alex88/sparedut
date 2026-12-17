@@ -89,7 +89,7 @@ function surfaces(kit: SceneryKit, relief: { value: number }) {
   const { mapTex, bounds } = footprints(kit)
   const detail = weathering()
   const alpine = kit.map.id === "predil"
-  for (const key of ["porfido", "terra", "erba", "intonaco", "pietra", "pietraChiara", "legno", "coppi", "roccia", "sacs", "cassa"] as const) {
+  for (const key of ["porfido", "terra", "erba", "intonaco", "pietra", "pietraChiara", "legno", "coppi", "roccia", "sacs", "cassa", "mattoni", "canne", "ruderi", "lamiera"] as const) {
     const mat = kit.MATS[key]
     const ground = key === "porfido" || key === "terra" || key === "erba"
     const plaster = key === "intonaco"
@@ -155,7 +155,7 @@ function surfaces(kit: SceneryKit, relief: { value: number }) {
 
 /** A single batch of tapering blades and little flower heads, kept low at the edges of cover. */
 function verge({ map, groundAt, root }: SceneryKit) {
-  const meadow = map.id === "osoppo" || map.id === "trincee"
+  const meadow = map.id === "osoppo" || map.id === "trincee" || map.id === "maran"
   const cold = map.id === "predil"
   const r = rng(736)
   const pos: number[] = [],
@@ -182,7 +182,8 @@ function verge({ map, groundAt, root }: SceneryKit) {
     }
   }
   for (const { min, max, look, mat } of map.blocks) {
-    if (look === "terreno" || look === "copertura" || mat === "invisibile") continue
+    const hut = map.id === "maran" && mat === "invisibile" && max[0] - min[0] >= 6
+    if (look === "terreno" || look === "copertura" || (mat === "invisibile" && !hut)) continue
     if (min[1] > groundAt(min[0], min[2]) + 0.25) continue
     const dx = max[0] - min[0],
       dz = max[2] - min[2]
@@ -254,9 +255,11 @@ export function atmosphere(kit: SceneryKit) {
   motes.frustumCulled = false
   root.add(motes)
   // Two travelling ripples catch the sky on the lagoon, lake and fountains.
+  MATS.acqua.customProgramCacheKey = () => marsh ? "lagoon" : "ripples"
   MATS.acqua.onBeforeCompile = (sh) => {
     sh.uniforms.uT = time
-    sh.vertexShader = "varying vec3 vWave;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vWave = position;")
+    sh.vertexShader =
+      "varying vec3 vWave;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vWave = (modelMatrix * vec4(position,1.)).xyz;")
     sh.fragmentShader =
       "uniform float uT; varying vec3 vWave;\n" +
       sh.fragmentShader.replace(
@@ -267,6 +270,23 @@ export function atmosphere(kit: SceneryKit) {
       vec2 ripple = vec2(sin(w.x*5.7 + sin(w.y*4.) + uT*1.7), cos(w.y*9. - w.x*2.7 + uT*2.));
       normal = normalize(normal + mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*.046);`
       )
+    if (marsh) {
+      // The visible disc and the reflected path share the same direction.
+      // Break up that path with shorter capillary waves close to the eye.
+      sh.fragmentShader = sh.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+        vec3 toEye = cameraPosition - vWave;
+        vec3 moon = normalize(vec3(.45,.5,.75));
+        float nearWater = 1. - smoothstep(13.,52.,length(toEye));
+        vec2 capillary = sin(w.yx * vec2(23., 18.) + ripple.yx * 3. + uT * 2.1);
+        vec3 waveN = normalize(vec3(ripple.x*.106,1.,ripple.y*.164) + vec3(capillary.x,0.,capillary.y)*.055*nearWater);
+        vec3 skyRay = reflect(-normalize(toEye), waveN);
+        float spec = max(0.,dot(skyRay,moon));
+        outgoingLight += vec3(.54,.75,1.) * (pow(spec,180.)*.74 + pow(spec,29.)*.114);
+        #include <opaque_fragment>`
+      )
+    }
   }
   return {
     update(t: number) {

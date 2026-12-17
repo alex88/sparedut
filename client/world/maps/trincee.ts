@@ -8,11 +8,14 @@ import * as THREE from "three"
 import { trackPoint, trackLength } from "../../../shared/map.ts"
 import { CUTS, NARROW_CUTS, T_FLOOR, T_TOP } from "../../../shared/maps/trincee.ts"
 import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
-import { boxAt, rng, type V } from "../geo.ts"
+import { ruins } from "../weathered.ts"
+import { workyard } from "../workyards.ts"
+import { elevation } from "../masonry.ts"
+import { boxAt, rng, cylBetween, type V } from "../geo.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 
 const RUST = "#6e3a22"
-const WOOD = "#8a6846"
+const WOOD = "#dccbb3"
 
 /** Horizontal planks and posts on every trench wall (where the ground beside it is lower). */
 function revetments({ map, B, C, groundAt }: SceneryKit, r: () => number) {
@@ -43,10 +46,28 @@ function revetments({ map, B, C, groundAt }: SceneryKit, r: () => number) {
           const p = P(a, y0, d0), q = P(c, y1, d1)
           return boxAt([Math.min(p[0], q[0]), p[1], Math.min(p[2], q[2])], [Math.max(p[0], q[0]), q[1], Math.max(p[2], q[2])])
         }
-        // planks
-        for (let y = 0.05; y < T_TOP - 0.1; y += 0.36) B.add("legno", box(s0, s1, y, y + 0.3, 0, 0.04), C(WOOD).offsetHSL(0, 0, (r() - 0.5) * 0.12))
-        // posts
-        for (let a = s0 + 0.15; a < s1 - 0.1; a += 1.7) B.add("legno", box(a, a + 0.12, 0, T_TOP + 0.15, 0.03, 0.13), C("#5c4430"))
+        // Stagger the ends, sink the bottom course into the bank and bind
+        // the rough posts in pairs. P follows either orientation of trench.
+        for(let i=0;i<6;i++) {
+          const y=i*.291
+          for(let a=s0;a<s1-.01;){
+            const end=Math.min(s1,a+2.35+r()*1.7)
+            B.add("legno",box(a,end-.008,y,y+.276,-.015,.034+.024*r()),C(WOOD).multiplyScalar((.74+.34*r())*(.71+.083*i)))
+            a=end
+          }
+        }
+        for(let a=s0+.23;a<s1-.13;a+=1.55+r()*.33) {
+          const top=T_TOP-.045+r()*.2, dx=.09*r()-.045
+          B.add("legno",cylBetween(P(a,0,.063),P(a+dx,top,.09),.121,.097,8),C("#c3af93"))
+          B.add("legno",cylBetween(P(a+dx,top,.09),P(a+dx,top+.018,.09),.088,.086,8),C("#dfc59c"))
+          for(const y of [.42,1.42]){
+            const u=a+dx*y/top
+            B.add("ferro",cylBetween(P(u,y,.085),P(u,y+.063,.085),.123,.12,8),C("#655747"))
+            B.add("ferro",cylBetween(P(u,y+.03,.191),P(u,y+.03,.23),.033,.026,6),C("#ad8d65"))
+          }
+        }
+        B.add("legno",box(s0,s1,1.69,1.785,.028,.118),C("#96806a"))
+        if(s1-s0>3)B.add("ferro",cylBetween(P(s0,1.43,.199),P(s1,1.43,.199),.015,.015,4),C("#483f35"))
       }
       for (let a = a0 + step / 2; a < a1; a += step) {
         const probe = alongX ? [a, plane + out * 0.3] : [plane + out * 0.3, a]
@@ -215,8 +236,41 @@ function nearGround({ map, B, C, face }: SceneryKit) {
   }
 }
 
+/** Separate the log revetment from the sawn boards on the two shelters.
+ * All posts sit beside the openings. The beams follow the ceilings. */
+function shelters(kit:SceneryKit){
+  const front=elevation(kit,[0,T_FLOOR,92],[0,0,-1])
+  const cave=elevation(kit,[13,T_FLOOR,-92],[0,0,1])
+  for(const s of [-1,1]){
+    for (let i=0;i<11;i++)front.rod([s*1.61,.12+i*.246,.036],[s*6.92,.12+i*.246,.036],.132,"legno",i%2?"#b69a75":"#ccb397",9)
+    for (const x of [1.71,4.59,6.81]){
+      front.block("legno","#9f805f",s*x,1.42,.176,.261,2.84,.216)
+      for (const y of [.34,2.3])front.block("ferro","#756552",s*x,y,.193,.283,.135,.239)
+    }
+    for (const x of [1.98,5.87])front.lantern(s*x,1.82,.226)
+    for(let i=0;i<4;i++){
+      const z=-.21-i*2.08
+      cave.rod([s*4.961,0,z],[s*4.961,3.2,z],.157,"legno",WOOD)
+      cave.rod([s*4.959,2.16,z],[s*3.94,3.11,z],.105,"legno",WOOD)
+      if(s>0)cave.block("legno",WOOD,0,3.11,z,10.22,.21,.326)
+    }
+    cave.lantern(s*5.45,2.37)
+  }
+  front.block("legno","#967c64",0,2.687,.166,14.18,.299,.36)
+  front.block("ferro","#7f654a",0,3.08,.119,14.07,.38,.26)
+  for(let j=0;j<20;j++)front.rod([j*.71-6.75,2.9,.05],[j*.71-6.75,2.9,.317],.068)
+  for(let j=0;j<3;j++){
+    const y=4.05+1.48*j
+    for(let u=-16;u<16;u+=2.21){
+      const rock=new THREE.DodecahedronGeometry(1).rotateY(u).scale(1.86,1.18,.87).rotateZ(.27*Math.cos(u))
+      cave.add("roccia",rock.translate(u,y+.1*Math.sin(u),Math.abs(u)<5?.04:-.84),"#b7b2ac")
+    }
+  }
+}
+
 export const scenery: Scenery = {
   build(kit) {
+    for (const b of kit.map.buildings) workyard(kit, b.min, b.max, "hut")
     const r = rng(1916)
     revetments(kit, r)
     duckboards(kit, r)
@@ -224,6 +278,27 @@ export const scenery: Scenery = {
     barbedWire(kit, r)
     craters(kit, r)
     ruin(kit, r)
+    for (const b of kit.map.blocks) if (b.mat === "pietra" && b.min[1] === T_TOP && b.min[0] >= -11 && b.max[0] <= -5) ruins(kit.B, b, r)
+    for (const side of [-1, 1]) {
+      const wall = elevation(kit, [side * 2, 0, side * 58], [-side, 0, 0])
+      for (let j = -2; j <= 2; j++) {
+        wall.lantern(j * 7.1, 1.03, 0.185)
+        for (let i = 0; i < 6; i++) {
+          const a = j * 7.1 + i - 3
+          const sag = (x: number) => 1.54 - 0.25 * Math.sin((x * Math.PI) / 6)
+          wall.rod([a, sag(i), 0.212], [a + 1, sag(i + 1), 0.212], 0.019)
+        }
+      }
+      const hut = elevation(kit, [side * 16.5, 0, side * 86], [0, 0, -side])
+      hut.block("legno", "#67412d", 0, 2.88, 0.21, 3.54, 0.56, 0.19)
+      hut.block("legno", "#615544", 0, 3.42, 0.325, 9.45, 0.21, 0.65)
+      for (const x of [-3.61, 3.61]) hut.rod([x, 0.32, 0.11], [x, 3.39, 0.403], 0.088, "legno", "#94805f")
+      for (let i = 0; i < 8; i++) {
+        const f = elevation(kit, [side * 1.94, 0, side * (43 + i * 4.2)], [-side, 0, 0])
+        f.block("legno", "#685843", 0, 0.124, 0.11, 2.15, 0.188, 0.23)
+      }
+    }
+    shelters(kit)
     guns(kit)
     nearGround(kit)
     // Lights: the dugout lamp and the fire in the cave.

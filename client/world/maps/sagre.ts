@@ -2,8 +2,8 @@
  * Sagre dal Frico, the training's fair, after the frico fair of Carpacco: bunting and festoon
  * bulbs over the street, a numbered board hung over the start of every station, and each
  * station dressed as its own stall. The houses, the stalls, the bar, the beam, the shed and the
- * crates come from the data (`shared/maps/sagre.ts`); here only paint and signs on the ground
- * and on the walls, and what hangs out of reach overhead, so nothing drawn can be walked into.
+ * crates come from the data (`shared/maps/sagre.ts`). Recess the counter displays within
+ * the stall volumes so their fittings leave the entire training lane clear.
  * At the end of the square, the church with its bell tower; beyond the edges, the Friulian plain.
  *
  * No lights: the bulbs glow by themselves (unlit), so the fair costs no more per pixel than a
@@ -14,6 +14,7 @@ import { SAGRE, SAGRE_STATIONS, SQUARE } from "../../../shared/maps/sagre.ts"
 import { STATION_IDS } from "../../../shared/training/index.ts"
 import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
 import { archPanel, archRing, Batch, boxAt, faceMatrix, tri, type V } from "../geo.ts"
+import { elevation } from "../masonry.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 import { atlasDisc, atlasQuad, type Region, type SignSpec } from "../tex.ts"
 
@@ -22,7 +23,7 @@ const STREET = 6
 /** Paint on the ground sits this high: under the lowest step a body notices. */
 const PAINT = 0.025
 /** Signs and paint on a wall stand this far off it. */
-const OFF = 0.04
+const OFF = 0.32
 const NORTH: V = [0, 0, 1]
 const SOUTH: V = [0, 0, -1]
 const WEST: V = [-1, 0, 0]
@@ -74,7 +75,7 @@ const PICKUP_COLOR = { frico: "#e8b648", gubane: "#b4692c", sgnape: "#9fd0b4", m
 const BUNTING = [["#7fd16b", "#f4ead2", "#e8c84a"], ["#d0435a", "#f4ead2", "#e8b04a"], ["#2a5ab8", "#f0c830"]] as const
 
 function dress(kit: SceneryKit) {
-  const { B, C, root, atlas, cylBetween, sphere, face, roof, door } = kit
+  const { B, C, root, atlas, cylBetween, sphere, face, roof } = kit
   const S = SAGRE_STATIONS
   /** The stations' places in the training's order. */
   const ALL = STATION_IDS.map((id) => S[id])
@@ -87,7 +88,12 @@ function dress(kit: SceneryKit) {
 
   /** A sign flat on a wall facing `n`, centred at `p`, `h` tall; its board a hair behind it. */
   const sign = (id: SignId, n: V, p: V, h: number) => {
-    const at: V = [p[0] + n[0] * OFF, p[1], p[2] + n[2] * OFF]
+    const offset = p[1] - h / 2 < 3.2 ? 0.113 : OFF
+    const at: V = [p[0] + n[0] * offset, p[1], p[2] + n[2] * offset]
+    const width = region[id].aspect * h
+    const f = elevation(kit, at, n, offset / OFF)
+    f.block("legno", "#67412b", 0, 0, -0.063, width + 0.124, h + 0.12, 0.102)
+    for (const s of [-1, 1]) f.block("ferro", "#695343", s * width * 0.4, 0, -0.186, 0.066, h * 0.86, 0.22)
     SB.add("insegnis", atlasQuad(region[id], h).applyMatrix4(faceMatrix(n, at)))
   }
   /** Paint flat on the ground. */
@@ -97,7 +103,7 @@ function dress(kit: SceneryKit) {
   const strip = (x0: number, z0: number, x1: number, z1: number, color: string) => B.add("stoffa", face([x0, PAINT, z0], [x1, PAINT, z1], "top"), C(color))
   /** A target painted on a wall facing `n`. */
   const target = (n: V, p: V, r: number) => {
-    const m = faceMatrix(n, [p[0] + n[0] * 0.02, p[1], p[2] + n[2] * 0.02])
+    const m = faceMatrix(n, [p[0] + n[0] * 0.093, p[1], p[2] + n[2] * 0.093])
     const cols = ["#f4ead2", "#c8394e", "#f4ead2", "#c8394e"]
     B.add("stoffa", new THREE.CircleGeometry(r * 1.08, 32).applyMatrix4(m), C("#3a2616"))
     cols.forEach((c, i) => B.add("stoffa", new THREE.CircleGeometry(r * (1 - i * 0.25), 32).translate(0, 0, 0.004 * (i + 1)).applyMatrix4(m), C(c)))
@@ -230,7 +236,7 @@ function dress(kit: SceneryKit) {
     const { doorFront } = S.always
     const x0 = doorFront[0] - 2, x1 = doorFront[0] + 2
     for (let x = x0 + 0.2; x < x1; x += 0.5) B.add("legno", boxAt([x - 0.04, 2.6, -STREET], [x + 0.04, 7, -STREET + 0.03]), C("#5a3a22"))
-    sign("mescul", NORTH, [doorFront[0], 3.3, -STREET + 0.03], 0.42)
+    sign("mescul", NORTH, [doorFront[0], 3.3, -STREET], 0.42)
     roof(x0, -32, x1, -STREET - 0.3, 7, C("#8a5a34"), 1.1, "legno")
   }
 
@@ -241,19 +247,66 @@ function dress(kit: SceneryKit) {
   })
 
   // --- 5. the stalls: one per primary, its name, its colours, its line ---------------------------
-  for (const st of STALLS) {
-    const n = st.side === "north" ? NORTH : SOUTH
-    const wall = st.side === "north" ? -STREET : STREET
+  for (const b of kit.map.blocks) {
+    if (b.look !== "bancarele") continue
+    const n = b.min[2] < 0 ? NORTH : SOUTH
+    const wall = -STREET * n[2]
+    const cx = (b.min[0] + b.max[0]) / 2
+    const st = STALLS.find((s) => s.x0 === b.min[0] && (s.side === "north") === (n === NORTH))
+    const palette = st?.awning ?? ["#c8394e", "#ffedcd"]
+    // The recess, goods and eaves all fit inside the stall's collision.
+    const counter = elevation(kit, [cx, 0, wall + n[2] * 1.815], n)
+    counter.block("legno", "#ac8253", 0, 0.48, -0.601, 6, 0.96, 2.411)
+    counter.block("legno", "#62472c", 0, 1.665, -0.809, 6, 1.41, 1.671)
+    for (const side of [-1, 1]) {
+      counter.block("legno", "#936244", side * 2.961, 1.674, 0.313, 0.07, 1.44, 0.68)
+    }
+    for (let i = 0; i < 12; i++) {
+      const x = -3 + i * 0.5
+      counter.add("stoffa", new THREE.BoxGeometry(0.5, 0.079, 2.503).rotateX(0.043).translate(x + 0.25, 2.423, -0.46), palette[i % 2])
+      counter.block("stoffa", palette[i % 2], x + 0.25, 2.286, 0.761, 0.499, 0.268, 0.044)
+      const u = x + 0.25
+      for (let j = 0; j <= i % 3; j++) {
+        counter.add("marmo", new THREE.CylinderGeometry(0.194, 0.191, 0.107, 12).translate(u, 1.037 + j * 0.109, 0.357), i % 2 ? "#edb75a" : "#ffdc83")
+      }
+    }
+    for (let j = -12; j <= 12; j++) {
+      counter.block("legno", j % 3 ? "#c59f74" : "#dab481", j * 0.236, 0.49, 0.621, 0.222, 0.967, 0.079)
+    }
+    counter.block("legno", "#513722", 0, 1.73, 0.024, 5.97, 1.29, 0.061)
+    for (const x of [-2.9, 0, 2.9]) {
+      counter.block("legno", "#98653e", x, 1.2, 0.138, 0.136, 2.4, 0.16)
+      counter.rod([x, 1.98, 0.16], [x, 2.342, 0.71], 0.056, "legno", "#936244")
+      counter.rod([x, 2.32, 0.73], [x, 2.4, -1.23], 0.058, "legno", "#9c744b")
+    }
+    for (const s of [-1, 1]) {
+      counter.lantern(s * 2.71, 1.8, 0.005)
+      counter.block("legno", "#a57948", s * 1.45, 1.7, 0.17, 2.76, 0.054, 0.27)
+      for (let i = 0; i < 8; i++) {
+        const x = s * (0.31 + i * 0.32)
+        const tint = i % 3 ? "#689355" : "#b55735"
+        counter.add("vetro", new THREE.CylinderGeometry(0.062, 0.065, 0.286, 8).translate(x, 1.87, 0.184), tint)
+        counter.rod([x, 2, 0.184], [x, 2.147, 0.184], 0.031, "vetro", tint)
+        counter.block("stoffa", "#f2da9a", x, 1.873, 0.253, 0.086, 0.099, 0.009)
+      }
+    }
+    counter.block("legno", "#c39969", 0, 0.937, 0.377, 6.1, 0.09, 0.748)
+    counter.block("legno", "#ba8753", 0, 2.334, 0.613, 6.18, 0.101, 0.136)
+    if (!st) continue
     // a cloth of the stall's own colours on the wall behind it, in vertical stripes
     for (let i = 0; i < 10; i++) {
       const xa = st.x0 - 0.4 + i * 0.68
-      B.add("stoffa", face([xa, 3.25, wall + n[2] * 0.02], [xa + 0.68, 4.5, wall + n[2] * 0.02], st.side === "north" ? "south" : "north"), C(st.awning[i % 2]))
+      B.add(
+        "stoffa",
+        face([xa, 3.25, wall + n[2] * 0.201], [xa + 0.68, 4.5, wall + n[2] * 0.201], st.side === "north" ? "south" : "north"),
+        C(st.awning[i % 2])
+      )
     }
     sign(st.sign, n, [st.x0 + 3, 3.75, wall], 0.55)
     // a valance of the stall's own colours along the wall, above its awning
     for (let i = 0; i < 12; i++) {
       const xa = st.x0 + i * 0.5
-      const g = tri([xa, 3.3, wall + n[2] * 0.03], [xa + 0.5, 3.3, wall + n[2] * 0.03], [xa + 0.25, 2.95, wall + n[2] * 0.03])
+      const g = tri([xa, 3.3, wall + n[2] * 0.115], [xa + 0.5, 3.3, wall + n[2] * 0.115], [xa + 0.25, 2.95, wall + n[2] * 0.115])
       B.add("stoffa", kit.orient(g, n), C(st.awning[i % 2]))
     }
   }
@@ -354,7 +407,44 @@ function dress(kit: SceneryKit) {
   // --- 12. the church at the end of the square, with its bell tower ------------------------------
   {
     const x = SQUARE.maxX
-    door(WEST, [x, 0, 0], 2.6, 4.2, C("#6a3e22"))
+    // A tall nave flanked by the lower parish wings. The street face is
+    // continuous behind the stone pediment, without residential windows.
+    const building = SAGRE.buildings.find(b=>b.min[0]===x)!
+    const nave=elevation(kit,[x,0,0],WEST,.14)
+    B.add("intonaco",boxAt(building.min,building.max),C("#e9d8bd"))
+    roof(x,SQUARE.minZ,building.max[0],SQUARE.maxZ,12,C("#cfb78e"),1.2)
+    nave.block("pietra","#c6b296",0,.43,.039,52,.86,.129)
+    for (const y of [5.8,11.38,11.65]) nave.block("pietraChiara","#d4c3a7",0,y,.102,52,.151,.28)
+    for(const side of [-1,1]){
+      for(let j=0;j<4;j++){
+        const c=side*(10.35+4.31*j)
+        nave.add("vetro",archPanel(1.02,2.38).translate(c,9.52,.052),"#9aaab1")
+        nave.arch(c,9.52,.213,1.02,.224)
+        nave.block("pietraChiara","#cdb79d",c,7,.097,2.66,.25,.33)
+        for(const s of [-1,1])nave.column(c+s*1.135,7.11,.109,2.41,.148)
+        for(const u of [-.51,0,.51])nave.block("ferro","#312c2c",c+u,8.48,.133,.05,2.53,.1)
+        nave.gate(c,.04,.16,2.04,3.04)
+        nave.arch(c,3.08,.185,1.02,.241)
+        nave.add("vetro",archPanel(1.02,0).translate(c,3.08,.074),"#a69680")
+        nave.lantern(c+side*1.67,3.23)
+      }
+      for(const a of [2.77,6.51]){
+        nave.column(a*side,.06,.24,11.34,.329)
+        nave.block("pietraChiara","#d6c3a2",a*side,.62,.25,1.06,1.22,.55)
+        nave.lantern(a*side,3.7,.64)
+      }
+      const c=4.64*side
+      nave.add("vetro",archPanel(.8,3.5).translate(c,7.92,.057),"#b9d1d1")
+      nave.arch(c,7.92,.207,.81,.22)
+      for (const u of [-.9,0,.9])nave.column(c+u,4.4,.109,3.52,.115)
+      nave.block("pietraChiara","#dec59c",c,4.32,.161,2.3,.24,.46)
+    }
+    nave.gate(0,0,.171,2.58,4.19)
+    nave.arch(0,4.2,.273,1.31,.45)
+    nave.add("vetro",archPanel(1.3,0).translate(0,4.2,.045),"#809598")
+    nave.add("vetro",new THREE.CircleGeometry(1.88,48).translate(0,8.67,.074),"#97bac0")
+    nave.rose(0,8.67,.22,1.83)
+    for (let i=-16;i<=16;i++)nave.block("pietraChiara","#bea785",i*.44,11.79,.215,.21,.23,.265)
     B.add("pietraChiara", archRing(1.3, 1.75, 0.3, 0).rotateY(-Math.PI / 2).translate(x - 0.05, 4.2, 0), C("#ece4d4"))
     for (const z of [-1.55, 1.55]) B.add("pietraChiara", boxAt([x - 0.08, 0, z - 0.2], [x, 4.2, z + 0.2]), C("#ece4d4"))
     // the front rises over the row in a stone pediment, with the rose window in it
@@ -366,16 +456,34 @@ function dress(kit: SceneryKit) {
     for (const z of [g0, g1]) B.add("pietraChiara", boxAt([x - 0.1, 0, z - 0.35], [x, eave, z + 0.35]), C("#e2d8c4"))
     B.add("atlas", atlasDisc(atlas.rose, 1.4, 32).rotateY(-Math.PI / 2).translate(x - 0.09, 14, 0))
     B.add("pietraChiara", new THREE.TorusGeometry(1.5, 0.14, 6, 32).rotateY(Math.PI / 2).translate(x - 0.1, 14, 0), C("#ece4d4"))
+    nave.rose(0, 14, 0.245, 1.27)
     // the tower rises from the façade, over the roof
     const [t0, t1, z0, z1] = [x, x + 4, -2.2, 2.2]
     const top = 26
-    for (const side of ["east", "west", "south", "north"] as const) B.add("intonaco", face([t0, 11, z0], [t1, top, z1], side), C("#efe8d8"))
+    for (const side of ["east", "west", "south", "north"] as const) B.add("mattoni", face([t0, 12, z0], [t1, top, z1], side), C("#ab7461"))
     B.add("pietraChiara", boxAt([t0 - 0.15, top - 0.4, z0 - 0.15], [t1 + 0.15, top, z1 + 0.15]), C("#e2d8c4"))
     B.add("pietraChiara", boxAt([t0 - 0.1, 18.6, z0 - 0.1], [t1 + 0.1, 18.9, z1 + 0.1]), C("#e2d8c4"))
     // belfry openings on the four sides
     for (const [n, p] of [[WEST, [t0 - 0.02, 21.4, 0]], [EAST, [t1 + 0.02, 21.4, 0]], [SOUTH, [(t0 + t1) / 2, 21.4, z0 - 0.02]], [NORTH, [(t0 + t1) / 2, 21.4, z1 + 0.02]]] as const) {
       const m = faceMatrix(n, p as V)
       B.add("pietra", archPanel(0.7, 2.2, 0).applyMatrix4(m), C("#2a2622"))
+    }
+    for (const [normal, position] of [
+      [WEST, [t0, 0, 0]],
+      [EAST, [t1, 0, 0]],
+      [SOUTH, [x + 2, 0, z0]],
+      [NORTH, [x + 2, 0, z1]]
+    ] as const) {
+      const bell = elevation(kit, position, normal)
+      bell.arch(0, 21.4, 0.287, 0.71, 0.26)
+      for (const side of [-1, 1]) {
+        bell.column(side * 0.83, 19.15, 0.121, 2.25, 0.126)
+        bell.column(side * 1.68, 19, 0.028, 6.52, 0.176)
+      }
+      bell.add("atlas", atlasDisc(atlas.clock, 0.95, 32).translate(0, 24, 0.065), "#ffffff")
+      bell.ring(0, 24, 0.108, 1, 0.106)
+      bell.rod([0, 24, 0.146], [0.51, 24.46, 0.146], 0.042)
+      bell.rod([0, 24, 0.146], [-0.37, 24.16, 0.146], 0.055)
     }
     const spire = new THREE.ConeGeometry(3.2, 5, 4).rotateY(Math.PI / 4).translate((t0 + t1) / 2, top + 2.5, 0)
     B.add("coppi", spire, C("#b07060"))

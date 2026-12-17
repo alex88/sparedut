@@ -4,9 +4,12 @@
  * gable of the Sante Barbare church; all around the crags of the Julian Alps and, to the south, Lake Predil.
  */
 import * as THREE from "three"
-import { CAREI, GALARIE, MONT, P_LOW, P_MID, P_UP, POC, TRAMOGGE } from "../../../shared/maps/predil.ts"
-import { fbm, makeHeightfield, smooth, treeline } from "../backdrop.ts"
-import { boxAt, type V } from "../geo.ts"
+import { CAREI, GALARIE, LAVERIE, MONT, P_LOW, P_MID, P_UP, POC, TRAMOGGE } from "../../../shared/maps/predil.ts"
+import { houses } from "./glemone.ts"
+import { fbm, firStand, makeHeightfield, smooth, treeline } from "../backdrop.ts"
+import { workyard } from "../workyards.ts"
+import { elevation } from "../masonry.ts"
+import { archPanel, boxAt, Inst, rng, type V } from "../geo.ts"
 import type { Scenery, SceneryKit } from "../scenery.ts"
 
 /** Decorative rails, besides the cjar's: inside the galarie, under the hopper, towards the shaft and the washery. */
@@ -81,6 +84,37 @@ function cart(kit: SceneryKit, min: V, max: V, root: THREE.Group, rust: THREE.Ma
 export const scenery: Scenery = {
   build(kit) {
     const { B, C, root, map, cylBetween, sphere, R } = kit
+    // North façade of Sante Barbare. Split off buildings on the two
+    // raised slabs and the warehouse on the middle terrace before laying
+    // out the miners' houses in a single batch.
+    const homes = []
+    for(const b of map.buildings) {
+      if(LAVERIE.some(l=>l.minX===b.min[0] && l.minZ===b.min[2])) workyard(kit,b.min,b.max,"washery")
+      else if(b.min[1]===P_MID) workyard(kit,b.min,b.max,"warehouse")
+      else if(b.mat==="pietra"){
+        const [x0,y,z0]=b.min, [x1,top,z1]=b.max
+        B.add("pietra",boxAt(b.min,b.max),C("#d5c9b9"))
+        kit.roof(x0,z0,x1,z1,top,C("#c6baa0"),3.25,"pietra")
+        const f=elevation(kit,[(x0+x1)/2,y,z0],[0,0,-1])
+        f.block("pietraChiara","#bdb1a2",0,.44,.037,x1-x0,.88,.18)
+        f.gate(0,0,.135,3,3.8)
+        f.add("vetro",archPanel(1.51,.02).translate(0,3.8,.082),"#735e42")
+        f.arch(0,3.8,.27,1.51,.42)
+        f.add("vetro",new THREE.CircleGeometry(1.39,32).translate(0,8.05,.049),"#7295ae")
+        f.rose(0,8.05,.151,1.39)
+        for(const s of [-1,1]){
+          f.column(s*1.78,0,.22,3.8,.19)
+          f.column(s*6.28,0,.15,10.5,.32)
+          f.lantern(s*2.65,2.77)
+          f.add("vetro",archPanel(.62,2.9).translate(4.21*s,7.37,.048),"#ac9478")
+          f.arch(s*4.21,7.37,.21,.62,.23)
+          f.block("pietraChiara","#d3c4ae",4.21*s,4.38,.128,1.89,.18,.35)
+          f.rod([4.21*s,4.4,.1],[4.21*s,7.93,.1],.047)
+        }
+        for(const h of [10.45,10.88])f.block("pietraChiara","#d6c6b0",0,h,.14,14.4,.24,.39)
+      } else homes.push(b)
+    }
+    houses(B,root,homes,"predil")
     const rust = new THREE.MeshStandardMaterial({ color: "#7a3a24", roughness: 0.85, metalness: 0.35 })
     const red = new THREE.MeshStandardMaterial({ color: "#8a2e22", roughness: 0.6, metalness: 0.5 })
 
@@ -97,9 +131,19 @@ export const scenery: Scenery = {
       const a0 = alongZ ? g.z0 : g.x0, a1 = alongZ ? g.z1 : g.x1
       const w0 = alongZ ? g.x0 : g.z0, w1 = alongZ ? g.x1 : g.z1
       const P = (a: number, y: number, w: number): V => (alongZ ? [w, y, a] : [a, y, w])
+      for (const [w, r] of [
+        [w0 + 0.55, 0.078],
+        [w0 + 0.81, 0.051],
+        [w1 - 0.5, 0.033]
+      ]) {
+        B.add("ferro", cylBetween(P(a0, ceiling - 0.4, w), P(a1, ceiling - 0.4, w), r, r, 8), C("#8c684e"))
+      }
       for (let a = a0 + 1.5; a < a1 - 0.5; a += 3.5) {
         // posts in the wall (inside the rock) and a beam under the vault
         for (const [w, d] of [[w0, 1], [w1, -1]] as const) {
+          B.add("legno", cylBetween(P(a, ceiling - 1.08, w + d * 0.07), P(a, ceiling - 0.18, w + d * 0.85), 0.113, 0.113, 5), C("#907a64"))
+          for (const y of [floor + 0.3, ceiling - 1.05])
+            B.add("ferro", cylBetween(P(a, y, w + 0.02 * d), P(a, y + 0.08, w + 0.02 * d), 0.194, 0.194, 8), C("#716659"))
           const p0 = P(a - 0.13, floor, w - d * 0.1), p1 = P(a + 0.13, ceiling - 0.2, w + d * 0.14)
           B.add("legno", boxAt([Math.min(p0[0], p1[0]), p0[1], Math.min(p0[2], p1[2])], [Math.max(p0[0], p1[0]), p1[1], Math.max(p0[2], p1[2])]), timber)
         }
@@ -108,7 +152,8 @@ export const scenery: Scenery = {
       }
       for (let a = a0 + 3; a < a1 - 1; a += 7) {
         const p = P(a, ceiling - 0.45, (w0 + w1) / 2)
-        B.add("luce", new THREE.BoxGeometry(0.16, 0.22, 0.16).translate(p[0], p[1], p[2]), lampCol)
+        B.add("luce", new THREE.CylinderGeometry(0.132, 0.12, 0.19, 8).translate(...p), lampCol)
+        B.add("ferro", new THREE.CylinderGeometry(0.083, 0.32, 0.13, 10).translate(p[0], p[1] + 0.118, p[2]), C("#806b49"))
         B.add("ferro", cylBetween([p[0], p[1] + 0.1, p[2]], [p[0], ceiling - 0.26, p[2]], 0.012), C("#2a2622"))
       }
     }
@@ -121,38 +166,74 @@ export const scenery: Scenery = {
       root.add(l)
       return l
     })
-    // The exits: timber frame and stone cornice on the rock face.
-    const portal = (n: V, c: V, w: number) => {
-      const t = Math.abs(n[0]) > 0 ? "x" : "z"
-      const along = (u: number, y: number, out: number): V => (t === "x" ? [c[0] + n[0] * out, y, c[2] + u] : [c[0] + u, y, c[2] + n[2] * out])
-      for (const u of [-w / 2 - 0.35, w / 2]) {
-        const p0 = along(u, floor, -0.3), p1 = along(u + 0.35, ceiling + 0.4, 0.12)
-        B.add("legno", boxAt([Math.min(p0[0], p1[0]), p0[1], Math.min(p0[2], p1[2])], [Math.max(p0[0], p1[0]), p1[1], Math.max(p0[2], p1[2])]), C("#6a4a30"))
+    // The stone arch sits completely above the playable rectangular opening.
+    // Recessed louvers fill the lunette between the lintel and the keystone.
+    const portal = (n: V, c: V) => {
+      const wall = elevation(kit,c,n), h = ceiling - floor
+      wall.add("ferro",archPanel(2,.01).translate(0,h,.035),"#221e1a")
+      for(let i=1;i<13;i++){
+        const y=i*.15
+        wall.block("ferro","#615a49",0,h+y,.092,2*Math.sqrt(4-y*y),.08,.1)
       }
-      const l0 = along(-w / 2 - 0.6, ceiling, -0.3), l1 = along(w / 2 + 0.6, ceiling + 0.6, 0.16)
-      B.add("legno", boxAt([Math.min(l0[0], l1[0]), l0[1], Math.min(l0[2], l1[2])], [Math.max(l0[0], l1[0]), l1[1], Math.max(l0[2], l1[2])]), C("#5a3a22"))
-      const s0 = along(-w / 2 - 1.2, ceiling + 0.6, -0.3), s1 = along(w / 2 + 1.2, ceiling + 1.6, 0.1)
-      B.add("pietra", boxAt([Math.min(s0[0], s1[0]), s0[1], Math.min(s0[2], s1[2])], [Math.max(s0[0], s1[0]), s1[1], Math.max(s0[2], s1[2])]), C("#c8c0b0"))
-      const lamp = along(w / 2 + 0.6, ceiling - 0.3, 0.3)
-      B.add("luce", new THREE.BoxGeometry(0.18, 0.24, 0.18).translate(...lamp), lampCol)
+      wall.arch(0,h,.31,2,.56)
+      wall.block("ferro","#5f4434",0,h+.16,.22,6,.32,.45)
+      for (const side of [-1,1]) {
+        const x=side*2.35
+        wall.block("mattoni","#ae8565",x,h/2,.095,.69,h,.34)
+        for(let i=0;i<8;i++) wall.block("pietra","#c8bbaa",x,(i+.5)*h/8,.23,i%2?.66:.825,h/8-.015,.28)
+        for (const y of [.23,h-.14]) wall.block("pietraChiara","#c1ad96",x,y,.26,.95,.27,.54)
+        wall.lantern(x,2.27,.39)
+        for (let j=0;j<7;j++) wall.add("ferro",new THREE.IcosahedronGeometry(.043).translate(side*(j*.36+.3),h+.16,.45),"#ad8967")
+      }
     }
-    portal([1, 0, 0], [MONT.maxX, floor, -82], 4)
-    portal([0, 0, 1], [-27, floor, MONT.maxZ], 4)
+    portal([1, 0, 0], [MONT.maxX, floor, -82])
+    portal([0, 0, 1], [-27, floor, MONT.maxZ])
+
+    // Fractured strata along both exposed cuts. Keep the low courses tight
+    // against the wall so the track and the two exits stay clear.
+    const random = rng(918)
+    for (const east of [false,true]) {
+      const face = east ? elevation(kit,[MONT.maxX,floor,-82],[1,0,0]) : elevation(kit,[-27,floor,MONT.maxZ],[0,0,1])
+      const left = east ? -27 : MONT.minX+27, right = east ? 16 : MONT.maxX+27
+      for(let row=0; row<6; row++){
+        for(let u=left;u<right;){
+          const w=2+random()*3.6, x=u+w*.5
+          u+=w*.92
+          const y=row*1.72+1.1
+          if (Math.abs(x)-w*.68<2.9 && y<7.6) continue
+          const chunk=new THREE.DodecahedronGeometry(1,0).rotateY(random()*3).scale(w*.73,1.42+random()*.76,row<2?.36:1.04+random()*.9)
+          face.add("roccia",chunk.rotateZ((random()-.6)*.36).translate(x,y,-.19),["#96928b","#b1ada7","#aca393"][Math.floor(random()*3)])
+        }
+      }
+    }
+
+    // Riveted shoes, collars and shallow open-web girders underneath the two washeries.
+    for(const l of LAVERIE) {
+      for (const x of [l.minX+.4,34.4,l.maxX-.4]){
+        const steel=elevation(kit,[x,l.floor,0],[1,0,0])
+        const y=l.slab-.77
+        for(const z of l.rows) {
+          for(const [h,w] of [[.12,1.02],[.34,.9],[y,.92],[l.slab-.11,1.1]]) {
+            steel.block("ferro","#7f6850",-z-.4,h,0,w,.17,w)
+          }
+        }
+        for (let i=1;i<l.rows.length;i++){
+          const a=-l.rows[i]-.4, b=-l.rows[i-1]-.4
+          steel.block("ferro","#7b5641",(a+b)*.5,y,0,b-a,.13,.23)
+          for(let j=0;j<8;j++){
+            const start=a+(b-a)*j/8
+            steel.rod([start,j%2?l.slab:y,0],[start+(b-a)/8,j%2?y:l.slab,0],.059,"ferro","#7e614e",5)
+          }
+        }
+      }
+    }
 
     // --- Poç Clara: the hoist house and the headframe ---
     const wheels: THREE.Group[] = []
     {
       const { minX, maxX, minZ, maxZ, floor: f, height, tower } = POC
       const top = f + height
-      const brick = C("#b25c48")
-      for (const s of ["east", "west", "south", "north", "top"] as const) B.add("pietra", kit.face([minX, f, minZ], [maxX, top, maxZ], s), s === "top" ? C("#8a8078") : brick)
-      B.add("pietraChiara", boxAt([minX - 0.1, top - 0.35, minZ - 0.1], [maxX + 0.1, top, maxZ + 0.1]), C("#e8dcc8"))
-      kit.door([0, 0, 1], [(minX + maxX) / 2, f, maxZ], 1.8, 2.8, C("#4a5a3a"))
-      for (const x of [minX + 1.6, maxX - 1.6]) kit.win([0, 0, 1], [x, f + 3.6, maxZ], 1.2, 1.8, null, false)
-      for (const z of [minZ + 2, maxZ - 2]) {
-        kit.win([1, 0, 0], [maxX, f + 3.4, z], 1.1, 2, null, false)
-        kit.win([-1, 0, 0], [minX, f + 3.4, z], 1.1, 2, null, false)
-      }
+      workyard(kit, [minX, f, minZ], [maxX, top, maxZ], "hoist")
       // the lattice: four tapering legs, rings and St Andrew's crosses
       const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2
       const yt = top + tower
@@ -232,18 +313,38 @@ export const scenery: Scenery = {
     for (let i = 0; i < 26; i++) {
       const x = MONT.minX + 2 + R() * (MONT.maxX - MONT.minX - 4)
       const z = MONT.minZ + 2 + R() * (MONT.maxZ - MONT.minZ - 4)
-      B.add("roccia", sphere([x, MONT.top, z], 1.2 + R() * 2.2, 0.55 + R() * 0.4, 7), C("#ffffff").offsetHSL(0, 0, (R() - 0.5) * 0.12))
+      B.add(
+        "roccia",
+        new THREE.IcosahedronGeometry(1.2 + R() * 2.2)
+          .rotateY(x)
+          .scale(1, 0.55 + R() * 0.4, 1)
+          .translate(x, MONT.top, z),
+        C("#abaaa7").offsetHSL(0, 0, (R() - 0.5) * 0.12)
+      )
     }
-    for (let i = 0; i < 30; i++) {
-      const x = map.bounds.minX + R() * (map.bounds.maxX - map.bounds.minX)
-      B.add("roccia", sphere([x, P_UP + 24, -101.5], 2 + R() * 3, 0.8 + R() * 0.8, 7), C("#ffffff").offsetHSL(0, 0, (R() - 0.5) * 0.12))
+    // The upper escarpment carries on behind the tunnel and over the pass.
+    // Let the broad fracture planes intersect so the skyline isn't a row of spheres.
+    const scarp=elevation(kit,[0,P_UP,-98],[0,0,1])
+    for(let i=0;i<6;i++){
+      for(let x=map.bounds.minX;x<map.bounds.maxX;){
+        const w=2.8+random()*5, h=3+random()*2
+        const reach=i===0?.36:i<3?1.38:3.3
+        const g=new THREE.IcosahedronGeometry(1,1).rotateY(random()*6.28).scale(w,h,reach*(.54+random()*.56))
+        scarp.add("roccia",g.rotateZ((random()-.42)*.65).translate(x,2+i*4.23,-.27),"#a09e9c")
+        x+=w*1.12
+      }
     }
     // pines between the village and the washeries, near the edges
+    const pines = new Inst()
     for (const [x, z] of [[-43, 30.5], [43, 31], [-43, 104], [43, 106], [24, 104]] as const) {
-      const y = kit.groundAt(x, z)
-      B.add("legno", cylBetween([x, y, z], [x, y + 2, z], 0.18, 0.14, 6), C("#5a3a22"))
-      for (let k = 0; k < 3; k++) B.add("erba", new THREE.ConeGeometry(1.6 - k * 0.4, 2.2, 7).translate(x, y + 2.2 + k * 1.4, z), C("#3d5e2a"))
+      pines.push(
+        new THREE.Matrix4()
+          .makeRotationY(x + z)
+          .scale(new THREE.Vector3(0.82, 0.83, 0.82))
+          .setPosition(x, kit.groundAt(x, z), z)
+      )
     }
+    root.add(firStand(pines, true))
 
     return {
       update(t) {
