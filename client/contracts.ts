@@ -105,6 +105,7 @@ export interface AvatarPose {
   readonly grounded: boolean
   readonly alive: boolean
   readonly weapon: WeaponId
+  readonly aiming?: boolean
   readonly firing: boolean
   readonly shield: boolean
   readonly carrier: boolean

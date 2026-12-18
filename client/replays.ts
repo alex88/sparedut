@@ -147,6 +147,7 @@ export function poseOf(q: SnapOther, surface: Trace): AvatarPose {
     alive: !!(q.f & FLAG_BIT.alive),
     weapon: q.w,
     firing: !!(q.f & FLAG_BIT.firing),
+    aiming: !!(q.f & FLAG_BIT.aiming),
     shield: !!(q.f & FLAG_BIT.shield),
     carrier: !!(q.f & FLAG_BIT.carrier),
     sgnape: !!(q.f & FLAG_BIT.sgnape)

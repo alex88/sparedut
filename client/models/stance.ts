@@ -24,6 +24,20 @@ const grips: Record<WeaponId, readonly [number, number, number, number, number]>
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const ease = (a: number, b: number, k: number, dt: number) => a + angle(b - a) * (1 - Math.exp(-k * dt))
 
+// Probe the two shoulder lines, with a clear line from the eyes. Lean
+// toward the open side of a jamb without changing the ballistic origin.
+function corner(p: AvatarPose) {
+  if (!p.surface) return 0
+  const x = Math.cos(p.yaw), z = -Math.sin(p.yaw)
+  const dir = { x: z, y: 0, z: -x }
+  const probe = (s: number) => {
+    const hit = p.surface!({ x: p.x + s*x, y: p.y + (p.crouch ? .88 : 1.36), z: p.z + s*z }, dir, 1.25)
+    return hit && Math.abs(hit.normal.y) < .55 ? 1 - ramp(hit.dist, .66, 1.25) : 0
+  }
+  const opening = probe(-.32) - probe(.32)
+  return opening && !probe(0) ? opening : 0
+}
+
 export function stance() {
   let feet = 0,
     aim = 0,
@@ -35,6 +49,7 @@ export function stance() {
     leg = 1,
     guard = 0,
     raise = 0
+  let peek = 0, jamb = 0, scan = 0, brake = 0, lastSide = 0
   let pivot = 0,
     follow = 0
   const grip = [...grips.cramar]
@@ -54,6 +69,8 @@ export function stance() {
     wound: 0,
     leg: 1,
     jolt: 0,
+    peek: 0,
+    brake: 0,
     ready: 1
   }
   return {
@@ -77,6 +94,8 @@ export function stance() {
         raise = Number(speed < 5 || p.firing)
         side = right * blend
         fwd = forward * blend
+        peek = jamb = scan = brake = 0
+        lastSide = side
         leg = 1
       }
       const turnSpeed = dt > 0 ? clamp(angle(p.yaw - aim) / dt, -7, 7) : 0
@@ -84,6 +103,24 @@ export function stance() {
       turn = damp(turn, turnSpeed, 10, dt)
       side = damp(side, blend * right, 12, dt)
       fwd = damp(fwd, blend * forward, 12, dt)
+      // A hard change of direction loads the outside boot before the
+      // chest catches up. Keep the impulse stable at different frame rates.
+      const decel = Math.abs(lastSide) - Math.sign(lastSide) * right * blend
+      if (dt > 0) {
+        brake = damp(brake, 0, 9, dt)
+        if (decel > .24) brake = clamp(lastSide * decel, -1, 1)
+        lastSide = right * blend
+      }
+      if (!mounted && p.grounded && p.alive && (p.aiming || p.firing) && speed < 4.5 && p.surface) {
+        scan -= dt
+        if (scan <= 0) {
+          jamb = corner(p)
+          scan = .085
+        }
+      } else scan = jamb = 0
+      peek = damp(peek, jamb, jamb ? 10 : 16, dt)
+      result.peek = mounted ? 0 : peek
+      result.brake = mounted || !p.grounded ? 0 : brake
       // Keep facing forward when backing up and open the hips across the
       // direction of travel. At rest, let the shoulders take small aim changes.
       const delta = angle(aim - feet)
@@ -99,7 +136,7 @@ export function stance() {
       hurt = damp(hurt, 0, 1.04, dt)
       impact = damp(impact, 0, 9.5, dt)
       guard = damp(guard, hurt, 14, dt)
-      raise = damp(raise, flash || p.firing || mounted ? 1 : 1 - ramp(speed, 3.8, 6.6), flash ? 45 : 9, dt)
+      raise = damp(raise, flash || p.firing || p.aiming || mounted ? 1 : 1 - ramp(speed, 3.8, 6.6), flash ? 45 : 9, dt)
       const [blade, brace, flare, drop, height] = grip
       const injury = mounted ? 0 : guard
       const load = mounted ? 1 : raise
@@ -113,9 +150,10 @@ export function stance() {
       result.leg = leg
       result.jolt = impact
       result.bank = (mounted ? 0 : -side * 0.196 - turn * 0.012) + leg * (injury * 0.094 + impact * 0.104)
+      result.bank -= .135 * result.peek + .076 * result.brake
       result.bend = carry + brace * (0.55 + 0.45 * load) + injury * 0.185 + impact * 0.092
       result.shoulder = result.sight * 0.77 + blade * (0.62 + 0.38 * load) + turn * 0.012 + leg * impact * 0.09
-      result.elbow = flare + 0.08 * load
+      result.elbow = flare + 0.08 * load - .15 * Math.abs(result.peek)
       result.drop = drop * (1 - load) + injury * 0.084
       result.height = height * load - 0.026 * injury
       result.ready = load

@@ -85,3 +85,26 @@ test("weapon-specific shoulder angles and lean cannot redirect the muzzle", () =
   }
   expect(profiles.size).toBe(Object.keys(WEAPONS).length)
 })
+
+test("shoulders ease out of cover only on an open sight line and reset on teleport", () => {
+  for (const sign of [-1, 1]) {
+    const s = stance()
+    const pose: AvatarPose = { ...p, aiming: true, surface: start => start.x * sign < -.15
+      ? { dist: .52, normal: { x: 0, y: 0, z: 1 }, door: null } : null }
+    for (let i = 0; i < 30; i++) s.step(1/60, pose, p.weapon, i === 0, false)
+    const a = s.step(0, pose, p.weapon, false, false)
+    expect(a.peek * sign).toBeGreaterThan(.9)
+    expect(a.sight).toBe(0)
+    expect(s.step(.1, p, p.weapon, false, false).peek * sign).toBeLessThan(.25)
+    expect(s.step(0, p, p.weapon, true, false).peek).toBe(0)
+  }
+})
+
+test("reversing a strafe loads the outside leg and releases it", () => {
+  const s = stance()
+  s.step(.016, { ...p, vx: 4 }, p.weapon, true, false)
+  const next = { ...p, vx: -4 }
+  expect(s.step(.016, next, p.weapon, false, false).brake).toBe(1)
+  for (let i = 0; i < 45; i++) s.step(.016, next, p.weapon, false, false)
+  expect(s.step(0, next, p.weapon, false, false).brake).toBeLessThan(.01)
+})

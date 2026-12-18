@@ -141,3 +141,17 @@ test("turning in place lifts a boot and the wounded strafe keeps both soles abov
   expect(pivot).toBeGreaterThan(.035)
   expect(limp).toBeGreaterThan(.041)
 })
+
+test("a swinging boot clears a stair before the toe crosses its edge", () => {
+  const flat = rig(), stairs = rig()
+  let gain = 0
+  for (let i = 0; i < 50; i++) {
+    const pose = { ...idle, vz: -2.6, z: 1.24 - 2.6 * i / 120 }
+    flat.step(1/120, pose, 0, !i)
+    stairs.step(1/120, { ...pose, surface: at => ({
+      dist: at.y - (at.z < 0 ? .2 : 0), normal: { x: 0, y: 1, z: 0 }, door: null
+    }) }, 0, !i)
+    for (let j = 0; j < 2; j++) gain = Math.max(gain, stairs.sole(j) - flat.sole(j))
+  }
+  expect(gain).toBeGreaterThan(.05)
+})

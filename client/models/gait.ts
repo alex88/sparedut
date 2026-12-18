@@ -111,12 +111,16 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
     const moving = weight * (1 - flight)
     const beat = Math.sin(TAU * phase) * moving
     const support = Math.cos(TAU * phase) * moving
-    const sway = -support * (0.036 - 0.021 * run) - injury * injuredSide * .037
+    const brake = stance?.brake ?? 0
+    const peek = stance?.peek ?? 0
+    const transfer = side * moving * (.023 + .025 * Math.cos(TAU * phase * 2))
+    const sway = transfer + .035 * peek + .051 * brake - support * (0.036 - 0.021 * run) - injury * injuredSide * .037
     const twist = beat * forward * (0.092 + run * 0.067)
     const roll = -support * 0.042
     pelvis.rotation.set(0, twist + .14 * turning + .078 * side * moving, roll + .073 * unload, "YXZ")
     const bob = Math.cos(2 * TAU * phase) * (0.022 - 0.052 * run)
     let height = 0.909 - 0.345 * crouch + moving * (bob - 0.044 - 0.034 * run) - flight * 0.038 - compress * 0.145
+    height -= .062 * Math.abs(brake) + .022 * Math.abs(peek)
     height -= .084 * Math.max(0, -unload) + .032 * Math.abs(turning)
     const sit = 0.103 * crouch + 0.067 * compress + .058 * retreat
 
@@ -155,6 +159,12 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
       lift = lerp(lift, (leading ? 0.315 : 0.196) * tuck + 0.039 * (1 - falling), flight)
       pitch = lerp(pitch, leading ? 0.09 - tuck * 0.34 : -0.09 - tuck * 0.7, flight)
       let x = s * (0.132 + 0.071 * crouch + 0.064 * Math.abs(side)) + side * sweep * moving * 0.73
+      // The leading foot reaches out, the following foot gathers in.
+      // Keep a gap between the boots through a rapid strafe reversal.
+      const width = Math.abs(side) * moving
+      x += s * (.051 * Math.abs(brake) + .032 * Math.abs(peek))
+      x += .071 * side * moving * carry * (s * side > 0 ? 1 : .45)
+      x = s * Math.max(.085 * width, s * x)
       foot.yaw = -s * (0.094 + crouch * 0.28) - side * moving * 0.26
       foot.yaw += turning * (.55 * pivotStep - .17) + .085 * s * retreat
       // Hold the foot in world space through turns and changes in speed.
@@ -181,6 +191,17 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
       }
       foot.support.lerp(normal, reset || !p.surface ? 1 : 1 - Math.exp(-34 * dt)).normalize()
       foot.tilt.setFromUnitVectors(sky, foot.support)
+      // Look ahead in the swing so a toe lifts before it hits a riser.
+      // Keep the planted ankle on its current support until toe-off.
+      if (p.surface && p.grounded && speed > .1 && liftOff && moving > .25 && swing < .9) {
+        const ahead = Math.min(.38, speed * .09) / speed
+        edge.set(origin.x + p.vx * ahead, p.y + .49, origin.z + p.vz * ahead)
+        const step = p.surface(edge, down, .52)
+        if (step && step.normal.y > .7 && step.dist > 0) {
+          const rise = clamp(.49 - step.dist - ground, 0, .34)
+          lift += rise * smoothstep(swing, .02, .38) * (1 - smoothstep(swing, .65, .9))
+        }
+      }
       foot.pitch = pitch
       // Roll about the point of contact in the plane of the ramp.
       const sole = (SOLE * Math.cos(pitch) + (pitch > 0 ? 0.063 : -0.19) * Math.sin(pitch)) / foot.support.y
