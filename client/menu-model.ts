@@ -26,7 +26,7 @@ export type CreateOptions = Reached<RoomAccess> & {
 export type Remembered = Settings
 
 /** The settings form's values: the same form in the menu and in a match. */
-export type FormSetting = "sensitivity" | "fov" | "master" | "music" | "quality" | "crouch" | "autoRes" | "showInfo" | "invertY"
+export type FormSetting = "graphics" | "sensitivity" | "fov" | "master" | "music" | "quality" | "crouch" | "autoRes" | "showInfo" | "invertY"
 
 /** A primary's class as the armoury and the Muster show it: its health, and its speed as a share of the walk. */
 export const classFigures = (s: Strings, primary: PrimaryId): readonly (readonly [label: string, value: string])[] => [

@@ -17,6 +17,7 @@ import { isGround } from "./world/ground.ts"
 import { landmarks } from "./world/places.ts"
 import { destruction } from "./effects/destruction.ts"
 import { createScars } from "./effects/scars.ts"
+import { graphics } from "./graphics.ts"
 import { registerSun } from "./world/daylight.ts"
 import { visibility } from "./world/visibility.ts"
 import { atmosphere } from "./world/atmosphere.ts"
@@ -980,16 +981,18 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   const look = new THREE.Vector3()
   const PERIOD = 150
 
-  const setQuality = (q: Quality) => {
+  let details = graphics("media")
+  const setQuality = (q: Quality, options = graphics(q)) => {
+    details = options
     detailQuality = q
-    const shadows = q !== "bassa"
+    const shadows = options.shadows !== "bassa"
     const changed = renderer.shadowMap.enabled !== shadows
     renderer.shadowMap.enabled = shadows
     renderer.shadowMap.type = THREE.PCFShadowMap
     // On "media" the town doesn't move: the shadow map is rendered once and that's it.
-    renderer.shadowMap.autoUpdate = q === "alta"
+    renderer.shadowMap.autoUpdate = options.shadows === "alta"
     renderer.shadowMap.needsUpdate = true
-    const size = q === "alta" ? sm : 2048
+    const size = options.shadows === "alta" ? sm : 2048
     sun.shadow.radius = size === 4096 ? 1.6 : 1.1
     sun.shadow.normalBias = size === 4096 ? 0.023 : 0.043
     if (sun.shadow.mapSize.x !== size) {
@@ -1001,7 +1004,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
     choirLight.visible = altarLight.visible = naveLight.visible = q !== "bassa"
     scars.quality(q)
     damage.quality(q)
-    air.setQuality(q)
+    air.setQuality(q, options.reflections, options.vegetation)
     live.setQuality?.(q)
     if (changed) root.traverse((o) => {
       const m = (o as THREE.Mesh).material
@@ -1052,7 +1055,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
         clockHands[0].rotation.z = -(hr / 12) * Math.PI * 2
         clockHands[1].rotation.z = -(min / 60) * Math.PI * 2
       }
-      cull(frame.camera, detailQuality)
+      cull(frame.camera, detailQuality, details.vegetation, details.reflections)
       air.update(t, frame.camera.position, frame.weatherTime ?? t)
       live.update?.(t)
       dyn.update(dt, t, frame)

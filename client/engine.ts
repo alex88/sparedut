@@ -5,6 +5,7 @@ import { MAPS } from "../shared/maps/index.ts"
 import type { MapId } from "../shared/map.ts"
 import { createPhysicsWorld, initPhysics, type PhysicsWorld } from "../shared/physics.ts"
 import { createAvatar } from "./avatars.ts"
+import { graphics } from "./graphics.ts"
 import { createFx } from "./fx.ts"
 import type { Stage } from "./game.ts"
 import { t } from "./i18n.ts"
@@ -75,7 +76,8 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
   // Constructing the graphics context can synchronize with the driver.
   // Leave the first menu interactions free while the weapon rigs are made.
   await yieldToBrowser()
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.quality !== "bassa", powerPreference: "high-performance" })
+  const startup = graphics(settings.quality, settings.graphics)
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: startup.antialias, powerPreference: "high-performance" })
   // Three's per-shader debug log reads synchronously drain the graphics
   // queue on first use, even after compileAsync. Keep them in development.
   renderer.debug.checkShaderErrors = import.meta.env.DEV
@@ -85,7 +87,7 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
   renderer.info.autoReset = false
   const perf = new PerfMonitor(renderer)
   await yieldToBrowser()
-  const look = createLook(style, renderer)
+  const look = createLook(style, renderer, startup.textures)
   await yieldToBrowser()
   const fx = createFx(scene)
   await yieldToBrowser()
@@ -104,15 +106,18 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
   onViewportChange(() => viewport() !== sized && resize())
   const physicsOf = new Map<MapId, PhysicsWorld>()
   let world: Stage["world"] | undefined
-  let quality: Settings["quality"] | undefined
+  let applied = ""
   const showInfo = () => perf.show(settings.showInfo)
   const applySettings = () => {
     showInfo()
-    if (settings.quality === quality) return
-    quality = settings.quality
+    const quality = settings.quality
+    const options = graphics(quality, settings.graphics)
+    const key = JSON.stringify([quality, options, settings.autoRes])
+    if (key === applied) return
+    applied = key
     perf.scale = maxRatio()
-    world?.setQuality(quality)
-    look.setQuality(quality)
+    world?.setQuality(quality, options)
+    look.setQuality(quality, { ...options, antialias: startup.antialias })
     fx.setQuality(quality)
     resize()
   }
@@ -132,7 +137,7 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
     const shared = Promise.all([equipment, prepareFabric(), initPhysics(), sounds])
     void shared.catch(() => {}) // Observed below, after the map has been built.
     world = await createWorld(scene, renderer, map)
-    world.setQuality(settings.quality)
+    world.setQuality(settings.quality, graphics(settings.quality, settings.graphics))
     if (signal.aborted) return null
     report("assets")
     await yieldToBrowser()

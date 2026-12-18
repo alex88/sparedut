@@ -1214,3 +1214,11 @@ html[data-film="tour"] #muster .mu-countdown { flex: 0 1 auto; }
 html[data-film="tour"] #muster .mu-countdown small { display: none; }
 html[data-film] .film-action { color: var(--gold); border-color: var(--gold); }
 html[data-film] #hud :is(#muster,#endscreen)::backdrop { background: transparent; backdrop-filter: none; }
+
+.settings-form .advanced { border: 1px solid #e6ba7640; border-radius: 6px; padding: 0 12px; background: #04141780; }
+.advanced summary { cursor: pointer; color: var(--gold); padding-block: 12px; font-weight: 700; }
+.advanced .tune-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.advanced .tune-row button { flex: 1 1 9rem; min-block-size: 44px; }
+.advanced output { color: var(--gold); }
+.advanced .field { display: grid; grid-template-columns: minmax(0,1fr) minmax(8.25rem,43%); align-items: center; gap: 6px; margin-block: 6px; }
+.advanced small { display: block; margin-block: 10px 14px; color: #b5c5bf; line-height: 1.4; }

@@ -168,7 +168,7 @@ export function optics(renderer: THREE.WebGLRenderer) {
       previousScene = null
       for (const rt of [source, ...frames, ...meters, bloom]) rt.dispose()
     },
-    draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+    draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera, reflect = true, antialias = true) {
       const now = performance.now() / 1000
       const elapsed = now - previousTime
       const { x: w, y: h } = renderer.getDrawingBufferSize(size)
@@ -184,11 +184,12 @@ export function optics(renderer: THREE.WebGLRenderer) {
         common.texel.value.set(1 / w, 1 / h)
       }
       view.lastFrame.value = historyUniforms.lastFrame.value = frames[prior].texture
-      view.hasFrame.value = historyUniforms.hasFrame.value = valid
+      view.hasFrame.value = valid && reflect
+      historyUniforms.hasFrame.value = valid && antialias
       historyUniforms.lastProjection.value.copy(view.lastProjection.value)
       projection.copy(camera.projectionMatrix)
-      camera.projectionMatrix.elements[8] += (2 * sampleOffset(index, 2)) / w
-      camera.projectionMatrix.elements[9] += (2 * sampleOffset(index, 3)) / h
+      if (antialias) camera.projectionMatrix.elements[8] += (2 * sampleOffset(index, 2)) / w
+      if (antialias) camera.projectionMatrix.elements[9] += (2 * sampleOffset(index, 3)) / h
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
       common.unproject.value.copy(camera.projectionMatrixInverse)
       common.viewToWorld.value.copy(camera.matrixWorld)

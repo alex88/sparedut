@@ -307,12 +307,12 @@ export function atmosphere(kit: SceneryKit, sun: THREE.DirectionalLight, hemi: T
       if (moving) birds.update(t)
       terrain.update(eye)
     },
-    setQuality(q: Quality) {
+    setQuality(q: Quality, reflections = q === "alta", vegetation = q) {
       relief.value = q === "bassa" ? 0 : q === "media" ? 0.0028 : 0.0042
       skyWeather.setQuality(q)
-      terrain.setQuality(q)
+      terrain.setQuality(vegetation)
       detailed = q !== "bassa"
-      mirror?.setQuality(q)
+      mirror?.setQuality(reflections ? "alta" : "bassa")
     },
     dispose() {
       skyWeather.dispose()

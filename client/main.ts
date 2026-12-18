@@ -10,6 +10,7 @@ import { inviteLink } from "./invite.ts"
 import { decideOpening, Launches, type Opening, readOpening } from "./opening.ts"
 import { t } from "./i18n.ts"
 import { lookFromUrl } from "./look-choice.ts"
+import { graphics } from "./graphics.ts"
 import { MapLoader } from "./loading.ts"
 import type { Engine } from "./engine.ts"
 import { Menu } from "./menu.ts"
@@ -118,7 +119,7 @@ const persist = () => {
   audio.setVolumes(settings.master, settings.music)
   game?.applySettings()
   engine?.applySettings()
-  game?.setQuality(settings.quality)
+  game?.setQuality(graphics(settings.quality, settings.graphics).shadows)
 }
 
 /** The room being joined, for the password prompt. */
@@ -213,7 +214,7 @@ game = new Game({
   inviteBase,
   roomPassword: () => roomPassword
 })
-game.setQuality(settings.quality)
+game.setQuality(graphics(settings.quality, settings.graphics).shadows)
 void maps.select(settings.lastMap)
 
 function toast(text: string) {

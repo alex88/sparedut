@@ -218,6 +218,14 @@
             <ui-slider-control><ui-slider-track><ui-slider-indicator></ui-slider-indicator><ui-slider-thumb></ui-slider-thumb></ui-slider-track></ui-slider-control>
           </ui-slider></ui-field>
           <label class="field"><span data-t="quality"></span><select id="s-quality"><option value="bassa" data-t="qLow"></option><option value="media" data-t="qMid"></option><option value="alta" data-t="qHigh"></option></select></label>
+          <details class="advanced">
+            <summary data-t="advanced"></summary>
+            <div class="tune-row"><button type="button" id="s-bench" data-t="benchmark"></button>
+              <button type="button" id="s-default" data-t="defaults"></button></div>
+            <output id="s-result" role="status" hidden></output>
+            <div id="graphics-fields"></div>
+            <small data-t="reloadGraphics"></small>
+          </details>
           <label class="s-switch"><span data-t="autoRes"></span><ui-switch id="s-autores"><ui-switch-thumb></ui-switch-thumb></ui-switch></label>
           <label class="s-switch"><span data-t="showInfo"></span><ui-switch id="s-info"><ui-switch-thumb></ui-switch-thumb></ui-switch></label>
           <label class="s-switch"><span data-t="invert"></span><ui-switch id="s-invert"><ui-switch-thumb></ui-switch-thumb></ui-switch></label>

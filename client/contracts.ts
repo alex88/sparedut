@@ -79,7 +79,7 @@ export interface WorldScene {
   /** Call every frame. `t` in seconds since startup. */
   update(dt: number, t: number, frame: WorldFrame): void
   /** Shadows and lights according to quality; can be called again mid-match. */
-  setQuality(q: Quality): void
+  setQuality(q: Quality, options?: import("./graphics.ts").GraphicsOptions): void
   /** The moving effect marker on turret `i`. */
   turretMuzzle(i: number): THREE.Object3D | undefined
   /** Framing for the menu background: the camera slowly circles the map. */

@@ -86,8 +86,12 @@ function partition(mesh: THREE.InstancedMesh) {
     o.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     o.instanceColor?.setUsage(THREE.DynamicDrawUsage)
   }
-  return (eye: THREE.Vector3, frustum: THREE.Frustum, walls: Screen[], scale: number, mirror: boolean) => {
-    let dirty = false
+  const foliage = !Array.isArray(mesh.material) && mesh.material.userData.wind === "grass"
+  let lastStride = 0
+  return (eye: THREE.Vector3, frustum: THREE.Frustum, walls: Screen[], scale: number, mirror: boolean, vegetation: Quality) => {
+    const density = foliage ? vegetation === "bassa" ? 4 : vegetation === "media" ? 2 : 1 : 1
+    let dirty = lastStride !== density
+    lastStride = density
     const end = mesh.userData.range * scale
     for (const g of groups) {
       const d = g.box.distanceToPoint(eye)
@@ -107,7 +111,7 @@ function partition(mesh: THREE.InstancedMesh) {
       const o = far && g.level === 2 ? far : mesh
       // Thin scattered litter and blades in the distance. Use a fixed
       // subset so turning the camera never shuffles the surviving details.
-      const stride = g.level === 2 && !far ? 3 : 1
+      const stride = density * (g.level === 2 && !far ? 3 : 1)
       for (let j = 0; j < g.ids.length; j += stride) {
         const id = g.ids[j],
           dst = o.count++
@@ -137,21 +141,22 @@ export function visibility(root: THREE.Group, map: MapDef) {
   const previous = new THREE.Matrix4(),
     last = new THREE.Vector3(Infinity, 0, 0),
     rotation = new THREE.Quaternion()
-  let quality: Quality | undefined
-  return (camera: THREE.PerspectiveCamera, q: Quality) => {
+  let quality = ""
+  return (camera: THREE.PerspectiveCamera, q: Quality, vegetation = q, reflections = q === "alta") => {
+    const mode = q + vegetation + reflections
     if (
-      q === quality &&
+      mode === quality &&
       last.distanceToSquared(camera.position) < 0.045 &&
       rotation.angleTo(camera.quaternion) < 0.016 &&
       previous.equals(camera.projectionMatrix)
     )
       return
-    quality = q
+    quality = mode
     last.copy(camera.position)
     rotation.copy(camera.quaternion)
     previous.copy(camera.projectionMatrix)
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(previous, camera.matrixWorldInverse))
-    const reflect = q === "alta" && (map.id === "maran" || map.id === "predil")
-    for (const batch of batches) batch(last, frustum, walls, q === "alta" ? 1.32 : q === "media" ? 1 : 0.65, reflect)
+    const reflect = reflections && (map.id === "maran" || map.id === "predil")
+    for (const batch of batches) batch(last, frustum, walls, q === "alta" ? 1.32 : q === "media" ? 1 : 0.65, reflect, vegetation)
   }
 }

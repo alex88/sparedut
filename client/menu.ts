@@ -22,6 +22,7 @@ import { alwaysChosen } from "./choice.ts"
 import type { GameAudio } from "./contracts.ts"
 import { esc } from "./hud.ts"
 import { onLangChange, setLang, t, type Lang } from "./i18n.ts"
+import { benchmark, controls, graphicsKeys, validGraphics } from "./graphics.ts"
 import { chooseLook, LOOK_IDS, LOOKS, type LookId } from "./look-choice.ts"
 import { classFigures, focusOnScreen, MenuModel, SCREENS, type CreateOptions, type MenuButton, type Outcome, type PasswordRefusal, type PromptProblem, type Refusal, type Screen } from "./menu-model.ts"
 import { oneTapRoom, type Settings } from "./settings.ts"
@@ -652,6 +653,52 @@ export class Menu {
     const q = $<HTMLSelectElement>("s-quality")
     q.value = s.quality
     q.addEventListener("change", () => this.model.changeSetting("quality", q.value as Settings["quality"]))
+    const fields = $("graphics-fields")
+    for (const key of graphicsKeys) {
+      const label = document.createElement("label")
+      label.className = "field"
+      const captions: Record<string, string> = key === "shadows"
+        ? { bassa: "disable", media: "staticShadow", alta: "movingShadow" }
+        : { bassa: "sparse", media: "qMid", alta: "dense", off: "disable", on: "enable" }
+      const options = controls[key].map(v => captions[v] ? `<option value="${v}" data-t="${captions[v]}"></option>` : `<option value="${v}">${v} px</option>`)
+      label.innerHTML = `<span data-t="${key}"></span><select id="s-${key}"><option value="" data-t="preset"></option>${options.join("")}</select>`
+      const select = label.querySelector("select")!
+      if (key === "textures" || key === "occlusion") select.disabled = this.look !== "ver"
+      select.value = s.graphics?.[key] ?? ""
+      select.onchange = () => this.model.changeSetting("graphics", validGraphics({ ...s.graphics, [key]: select.value }))
+      fields.append(label)
+    }
+    const result = $("s-result")
+    const restore = () => {
+      for (const key of graphicsKeys) $<HTMLSelectElement>("s-" + key).value = ""
+      this.model.changeSetting("graphics", {})
+      result.hidden = true
+    }
+    $("s-default").onclick = restore
+    const auto = $<HTMLButtonElement>("s-bench")
+    auto.onclick = async () => {
+      auto.disabled = true
+      result.hidden = false
+      result.textContent = t().static.testing
+      const previous = s.graphics
+      const quality = s.quality
+      try {
+        const chosen = await benchmark()
+        if (previous !== s.graphics || quality !== s.quality) {
+          result.hidden = true
+          return
+        }
+        restore()
+        q.value = chosen
+        this.model.changeSetting("quality", chosen)
+        result.textContent = t().static.quality + " · " + t().quality[chosen]
+        result.hidden = false
+      } catch {
+        result.textContent = t().static.benchFailed
+      } finally {
+        auto.disabled = false
+      }
+    }
     const crouch = $<HTMLSelectElement>("s-crouch")
     crouch.value = s.crouch
     crouch.addEventListener("change", () => this.model.changeSetting("crouch", crouch.value as Settings["crouch"]))
@@ -667,6 +714,7 @@ export class Menu {
   /** Reflect an offline fallback without changing the saved preference. */
   showLook(look: LookId) {
     this.look = look
+    for (const id of ["s-textures", "s-occlusion"]) $<HTMLSelectElement>(id).disabled = look !== "ver"
     for (const button of $("look-switch").querySelectorAll<HTMLButtonElement>("[data-look]"))
       button.setAttribute("aria-pressed", String(button.dataset.look === look))
   }

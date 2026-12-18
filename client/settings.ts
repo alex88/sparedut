@@ -10,7 +10,10 @@ import type { CrouchMode } from "./controls.ts"
 import type { Lang } from "./i18n.ts"
 import type { CreateOptions } from "./menu-model.ts"
 
+import { validGraphics, type Graphics } from "./graphics.ts"
+
 export interface Settings {
+  graphics?: Graphics
   name: string
   /** Interface language: Friulian or Italian. */
   lang: Lang
@@ -105,6 +108,8 @@ export function loadSettings(): Settings {
   try {
     const saved: Partial<Settings> = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}")
     const s: Settings = { ...DEFAULTS, ...saved }
+    s.graphics = validGraphics(saved.graphics)
+    if (!["bassa", "media", "alta"].includes(s.quality)) s.quality = DEFAULTS.quality
     // A value saved by an old version (or a removed map) falls back to the default.
     if (!ROOM_MAP_IDS.includes(s.lastMap)) s.lastMap = DEFAULTS.lastMap
     if (!ROOM_MODE_IDS.includes(s.lastMode)) s.lastMode = DEFAULTS.lastMode

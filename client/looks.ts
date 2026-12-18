@@ -19,6 +19,7 @@ import { optics } from "./world/optics.ts"
 import { daylight } from "./world/daylight.ts"
 import { stoneTextures } from "./world/compressed.ts"
 import { scans } from "./world/ground.ts"
+import { graphics, type GraphicsOptions } from "./graphics.ts"
 import type { Quality } from "./contracts.ts"
 
 import type { LookId } from "./look-choice.ts"
@@ -34,7 +35,7 @@ export interface Look {
   /** Start all material replacements and wait for their final GPU inputs. */
   prepare?(scene: THREE.Scene, overlay: Overlay): Promise<void>
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, overlay?: Overlay | null): void
-  setQuality(q: Quality): void
+  setQuality(q: Quality, options?: GraphicsOptions): void
 }
 
 // --- restyling ----------------------------------------------------------------------------
@@ -317,7 +318,7 @@ const NO_TARGET = null as unknown as THREE.WebGLRenderTarget
 /** The occlusion is soft: half the canvas in each direction is enough, and four times cheaper. */
 const AO_SCALE = 0.5
 
-function createRealLook(renderer: THREE.WebGLRenderer): Look {
+function createRealLook(renderer: THREE.WebGLRenderer, textureLimit: number): Look {
   THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace("vec3 CustomToneMapping( vec3 color ) { return color; }", FILM)
   renderer.toneMapping = THREE.CustomToneMapping
   const exposure = renderer.toneMappingExposure
@@ -386,14 +387,24 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
     let p = photos.get(name)
     if (!p) {
       const load = async (file: string, srgb: boolean) => {
-        const t = await loader.loadAsync(`/tex/${file}.webp`)
+        const t: THREE.Texture<HTMLImageElement | HTMLCanvasElement> = await loader.loadAsync(`/tex/${file}.webp`)
+        const scale = textureLimit / Math.max(t.image.width, t.image.height)
+        if (scale < 1) {
+          const canvas = document.createElement("canvas")
+          canvas.width = Math.max(1, Math.round(t.image.width * scale))
+          canvas.height = Math.max(1, Math.round(t.image.height * scale))
+          const ctx = canvas.getContext("2d", { willReadFrequently: true })!
+          ctx.imageSmoothingQuality = "high"
+          ctx.drawImage(t.image, 0, 0, canvas.width, canvas.height)
+          t.image = canvas
+        }
         t.wrapS = t.wrapT = THREE.RepeatWrapping
         t.repeat.setScalar(PHOTOS[name] ?? 1)
         t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
         if (srgb) t.colorSpace = THREE.SRGBColorSpace
         return t
       }
-      const desktop = renderer.capabilities.maxTextureSize >= 4096 && !matchMedia("(pointer: coarse)").matches
+      const desktop = textureLimit >= 4096 && renderer.capabilities.maxTextureSize >= 4096 && !matchMedia("(pointer: coarse)").matches
       const colour = name === "calce" && desktop ? "calce4" : name
       const height = name in scans ? load(`${name}_h`, false) : undefined
       p = Promise.all([load(`${colour}_d`, true), relief ? load(`${name}_n`, false) : null, height]).then(async ([original, normal, height]) => {
@@ -454,7 +465,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
   let fallback: THREE.Texture | undefined
   const size = new THREE.Vector2()
   let aoW = 0, aoH = 0
-  let occlusion = true
+  let occlusion = true, hdr = true, reflect = true, aa = true
   const cameraEffects = renderer.extensions.has("EXT_color_buffer_float") ? optics(renderer) : null
 
   /** Relief, the sky reflected on models and metals, colour grading and haze. */
@@ -512,17 +523,20 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
       }
       await Promise.all(jobs)
     },
-    setQuality(q) {
-      // the one part that costs frames (a second, small drawing of the scene): high quality only
-      if (occlusion && q !== "alta") cameraEffects?.reset()
-      occlusion = q === "alta"
+    setQuality(q, options = graphics(q)) {
+      const next = q === "alta" || options.reflections
+      if (hdr && !next) cameraEffects?.reset()
+      hdr = next
+      occlusion = options.occlusion
+      reflect = options.reflections
+      aa = options.antialias
       sunlight.setQuality(q)
     },
     render(scene, camera, overlay) {
       prepare(scene, overlay)
       renderer.autoClear = false
       renderer.clear()
-      if (occlusion && cameraEffects && scene.fog) cameraEffects.draw(scene, camera)
+      if (hdr && cameraEffects && scene.fog) cameraEffects.draw(scene, camera, reflect, aa)
       else renderer.render(scene, camera)
 
       if (occlusion) {
@@ -550,8 +564,8 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
   }
 }
 
-export function createLook(id: LookId, renderer: THREE.WebGLRenderer): Look {
-  if (id === "ver") return createRealLook(renderer)
+export function createLook(id: LookId, renderer: THREE.WebGLRenderer, textureLimit = 4096): Look {
+  if (id === "ver") return createRealLook(renderer, textureLimit)
   return {
     id,
     setQuality() {},
