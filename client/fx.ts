@@ -486,6 +486,20 @@ export function createFx(scene: THREE.Scene): Fx {
   }
 
   return {
+    clear() {
+      this.projectiles([])
+      for (const batch of [add, smoke, debris, tracers]) batch.update(30)
+      blasts.clear()
+      for (const flash of flashes) {
+        flash.s.visible = false
+        flash.anchor = null
+      }
+      for (const light of lights) {
+        light.t = light.life
+        light.l.intensity = 0
+      }
+      time = trailAcc = 0
+    },
     budget(scale) {
       cost = scale
       blasts.budget(scale)

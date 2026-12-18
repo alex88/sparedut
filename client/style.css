@@ -1259,3 +1259,18 @@ html[data-film] #hud :is(#muster,#endscreen)::backdrop { background: transparent
   .live-portrait .portrait-controls { position: static; transform: none; width: 100%; }
   .live-portrait .brand:has(+ .home:not(.hidden)) .brand-title { margin-top: clamp(90px,18dvh,175px); }
 }
+
+#s-combat { color: var(--gold); background: #193132; border: 1px solid #eece8e55; min-height: 44px; margin-bottom: 12px; }
+.testing-combat #menu { visibility: hidden; }
+#combat { padding: 0; border: none; background: transparent; color: #ffefd2; width: min(92vw, 430px); max-height: 92dvh; }
+#combat[open]:has(progress:not([hidden])) { margin: auto auto max(18px, env(safe-area-inset-bottom)); }
+#combat::backdrop { background: linear-gradient(transparent 46%, #031113aa); }
+#combat:has(#combat-result:not(:empty))::backdrop { background: #0211129e; backdrop-filter: blur(5px); }
+.combat-panel { padding: 18px; border: 1px solid #f1c28080; background: #051d20f5; border-radius: 6px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; }
+#combat-status { margin: 0; font: 700 16px/1.3 var(--sans); }
+#combat-progress { grid-row: 2; grid-column: 1 / -1; width: 100%; accent-color: var(--gold); height: 7px; }
+#combat-result:empty { display: none; }
+#combat-result { grid-column: 1 / -1; grid-row: 2; }
+#combat-result div { padding: 9px 0; display: flex; justify-content: space-between; gap: 8px; align-items: center; border-top: 1px solid #c8d1c32b; font-size: 15px; }
+#combat-result b { font-variant-numeric: tabular-nums; color: var(--gold); }
+#combat-result div:first-child b { font: 900 26px/1 var(--serif); }

@@ -143,7 +143,7 @@ export class Menu {
     // Esc: from submenus, go back to the main screen. Captured before UI SDK's own listener, which
     // closes the password prompt: while it is open, Esc is the prompt's.
     window.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || $("menu").classList.contains("hidden") || this.model.screen === "password") return
+      if (e.key !== "Escape" || document.querySelector("#combat[open]") || $("menu").classList.contains("hidden") || this.model.screen === "password") return
       // An open list of creation's options closes on its own Esc, and the screen stays.
       if ([...document.querySelectorAll<Select>("#menu-create ui-select")].some((select) => select.open)) return
       if (this.model.back()) {

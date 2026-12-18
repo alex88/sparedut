@@ -63,6 +63,14 @@
     </div>
     <script src="/boot.js"></script>
     <canvas id="view"></canvas>
+    <dialog id="combat" aria-labelledby="combat-status">
+      <div class="combat-panel">
+        <h2 id="combat-status" role="status"></h2>
+        <progress id="combat-progress" max="1"></progress>
+        <div id="combat-result" aria-live="polite"></div>
+        <button type="button" id="combat-stop" data-t="combatClose"></button>
+      </div>
+    </dialog>
 
     <!-- ===================== MENU ===================== -->
     <div id="menu">
@@ -217,6 +225,7 @@
 
       <section id="menu-settings" class="panel hidden">
         <h2 data-t="settings"></h2>
+        <button type="button" id="s-combat" data-t="combat"></button>
         <!-- The form moves into the match menu when it is opened from there. -->
         <div id="settings-home"><div id="settings-form" class="settings-form">
           <div id="graphics-pending" role="status" aria-atomic="true" hidden>

@@ -182,6 +182,7 @@ export interface Viewmodel {
 
 // --- client/fx.ts: export function createFx(scene): Fx -----------------------------------
 export interface Fx {
+  clear(): void
   tracer(from: P3, to: P3, weapon: WeaponId): void
   impact(at: P3, hit?: Strike, trace?: PhysicsWorld["raycast"]): void
   /** A hit: polenta crumbs (no blood). */

@@ -25,6 +25,7 @@ type Fn<A extends unknown[] = [string]> = (...args: A) => string
 type StaticKey =
   | "timeOfDay" | "authored" | "sunrise" | "noon" | "sunset" | "night"
   | "staticShadow" | "movingShadow" | "sparse" | "dense"
+  | "combat" | "combatClose" | "combatUnavailable" | "combatMean" | "combatSlow" | "combatTris" | "combatFew" | "combatFrames"
   | "advanced" | "benchmark" | "defaults" | "verGraphics" | "reloadGraphics" | "testing" | "benchFailed" | "preset" | "enable" | "disable"
   | "shadows" | "reflections" | "occlusion" | "textures" | "vegetation" | "antialias"
   | "title" | "nameLabel" | "namePh" | "oneTap" | "oneTapSub" | "create" | "createSub" | "join"
@@ -449,6 +450,9 @@ const fur: Strings = {
     quality: "Cualitât grafiche",
     staticShadow: "Fermis", movingShadow: "Dinamichis", sparse: "Rade", dense: "Fisse",
     timeOfDay: "Ore dal dì", authored: "De mape", sunrise: "Albe", noon: "Misdì", sunset: "Tramont", night: "Gnot",
+    combat: "Prove di combatiment · Glemone · 12 s", combatClose: "Siere", combatUnavailable: "No disponibil",
+    combatFew: "Mancul di 100 fotograms", combatFrames: "fotograms",
+    combatMean: "Medie", combatSlow: "Fotogram plui lent", combatTris: "Triangui par fotogram",
     advanced: "Grafiche avanzade", benchmark: "Regole in automatic", defaults: "Torne ai valôrs di base",
     testing: "Prove de schede grafiche…", benchFailed: "Prove no disponibile", preset: "Di base", enable: "Sì", disable: "No",
     shadows: "Ombrenis", reflections: "Riflès", occlusion: "Oclusion ambientâl", textures: "Tramis", vegetation: "Vegetazion", antialias: "Antialiasing",
@@ -931,6 +935,9 @@ const it: Strings = {
     quality: "Qualità grafica",
     staticShadow: "Statiche", movingShadow: "Dinamiche", sparse: "Rada", dense: "Fitta",
     timeOfDay: "Ora del giorno", authored: "Della mappa", sunrise: "Alba", noon: "Mezzogiorno", sunset: "Tramonto", night: "Notte",
+    combat: "Test di combattimento · Glemone · 12 s", combatClose: "Chiudi", combatUnavailable: "Non disponibile",
+    combatFew: "Meno di 100 fotogrammi", combatFrames: "fotogrammi",
+    combatMean: "Media", combatSlow: "Fotogramma più lento", combatTris: "Triangoli per fotogramma",
     advanced: "Grafica avanzata", benchmark: "Regola automaticamente", defaults: "Ripristina profilo",
     testing: "Test della scheda video…", benchFailed: "Test non disponibile", preset: "Profilo", enable: "Sì", disable: "No",
     shadows: "Ombre", reflections: "Riflessi", occlusion: "Occlusione ambientale", textures: "Texture", vegetation: "Vegetazione", antialias: "Antialiasing",

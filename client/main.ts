@@ -13,6 +13,7 @@ import { lookFromUrl } from "./look-choice.ts"
 import { graphics } from "./graphics.ts"
 import { MapLoader } from "./loading.ts"
 import type { Engine } from "./engine.ts"
+import { bindBenchmark } from "./benchmark.ts"
 import { Menu } from "./menu.ts"
 import { Net } from "./net.ts"
 import { BrowserHostConnection } from "./offline.ts"
@@ -385,6 +386,10 @@ addEventListener("pointerdown", () => {
   if (!game?.active) audio.menuMusic(true)
 }, { once: true })
 
+const benchmark = bindBenchmark(
+  () => maps.select("glemone"),
+  () => { if (!game?.active) void maps.select(settings.lastMap) }
+)
 const cover = document.getElementById("menu")!
 const home = document.getElementById("menu-home")!
 let last = performance.now()
@@ -394,10 +399,12 @@ const loop = (now: number) => {
   engine?.beforeFrame(now)
   const cpuStart = performance.now()
   if (game?.active) {
+    benchmark.cancel()
     game.frame(dt, now / 1000)
     game.render()
-  } else game?.menuFrame()
-  const presenting = !game?.active && !document.hidden && !home.classList.contains("hidden") && !cover.classList.contains("hidden")
+  } else if (benchmark.active()) benchmark.frame(now)
+  else game?.menuFrame()
+  const presenting = !game?.active && !benchmark.active() && !document.hidden && !home.classList.contains("hidden") && !cover.classList.contains("hidden")
   cover.classList.toggle("live-portrait", !!engine?.portrait(now, menu.previewTeam, presenting))
   engine?.afterFrame(now, dt, performance.now() - cpuStart, game?.inPlay ? game.netStats() : null)
   requestAnimationFrame(loop)

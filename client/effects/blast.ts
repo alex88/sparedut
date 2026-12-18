@@ -195,5 +195,14 @@ export function createBlasts(scene: THREE.Scene) {
   function strike(hit: Strike, floor: number | null, slope: THREE.Vector3) {
     pieces.strike(hit, floor, slope, current)
   }
-  return { start, update, quality, impact, strike, budget(scale: number) { cost = scale } }
+  function clear() {
+    for (const slot of slots) {
+      slot.air.mesh.visible = slot.base.mesh.visible = false
+      slot.age = 99
+    }
+    for (const mark of marks) mark.mesh.visible = false
+    pieces.update(30)
+    cursor = markCursor = 0
+  }
+  return { start, update, quality, impact, strike, clear, budget(scale: number) { cost = scale } }
 }
