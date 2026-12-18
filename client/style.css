@@ -145,6 +145,18 @@ button kbd { margin-inline-start: 6px; opacity: 0.7; }
 /* The settings form, in the menu and in a match: rows a thumb can hit, at least 44px tall. */
 .settings-form { display: flex; flex-direction: column; gap: 6px; }
 .settings-form .keys { margin-block-start: 8px; }
+#graphics-pending {
+  position: sticky; inset-block-start: 0; z-index: 3; padding: 9px 13px;
+  background: #192925; border: 1px solid #ffc26770; border-inline-start: 4px solid var(--gold);
+  border-radius: 5px; box-shadow: 0 4px 12px #020e1180; font-size: 14px; line-height: 1.35;
+}
+#graphics-pending strong { display: block; color: var(--gold); margin-block-end: 2px; }
+#settings-slot:has(#graphics-pending:not([hidden])) {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade-end)), transparent);
+}
+.settings-form:has(#graphics-pending:not([hidden])) :is(select, button, summary, ui-slider, ui-switch) {
+  scroll-margin-block-start: 7rem;
+}
 .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 6px 14px; font-size: 13px; color: var(--muted); }
 .s-range, .s-range ui-slider { display: block; }
 .s-range-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; color: var(--muted); }

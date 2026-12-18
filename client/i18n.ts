@@ -25,7 +25,7 @@ type Fn<A extends unknown[] = [string]> = (...args: A) => string
 type StaticKey =
   | "timeOfDay" | "authored" | "sunrise" | "noon" | "sunset" | "night"
   | "staticShadow" | "movingShadow" | "sparse" | "dense"
-  | "advanced" | "benchmark" | "defaults" | "reloadGraphics" | "testing" | "benchFailed" | "preset" | "enable" | "disable"
+  | "advanced" | "benchmark" | "defaults" | "verGraphics" | "reloadGraphics" | "testing" | "benchFailed" | "preset" | "enable" | "disable"
   | "shadows" | "reflections" | "occlusion" | "textures" | "vegetation" | "antialias"
   | "title" | "nameLabel" | "namePh" | "oneTap" | "oneTapSub" | "create" | "createSub" | "join"
   | "roomsTitle" | "armarie" | "settings" | "vocab" | "minutesLabel" | "botsLabel" | "levelLabel" | "reachLabel"
@@ -452,7 +452,8 @@ const fur: Strings = {
     advanced: "Grafiche avanzade", benchmark: "Regole in automatic", defaults: "Torne ai valôrs di base",
     testing: "Prove de schede grafiche…", benchFailed: "Prove no disponibile", preset: "Di base", enable: "Sì", disable: "No",
     shadows: "Ombrenis", reflections: "Riflès", occlusion: "Oclusion ambientâl", textures: "Tramis", vegetation: "Vegetazion", antialias: "Antialiasing",
-    reloadGraphics: "Tramis e antialiasing dopo di vê tornât a vierzi il zûc. Tramis e oclusion ambientâl dome cun Vêr.",
+    verGraphics: "Tramis e oclusion ambientâl dome cun Vêr.",
+    reloadGraphics: "Par aplicâ lis modifichis, torne a cjariâ la pagjine o torne a vierzi il zûc.",
     qLow: "Basse (il portatil dal nono)",
     qMid: "Medie",
     qHigh: "Alte (ombrenis bielis)",
@@ -933,7 +934,8 @@ const it: Strings = {
     advanced: "Grafica avanzata", benchmark: "Regola automaticamente", defaults: "Ripristina profilo",
     testing: "Test della scheda video…", benchFailed: "Test non disponibile", preset: "Profilo", enable: "Sì", disable: "No",
     shadows: "Ombre", reflections: "Riflessi", occlusion: "Occlusione ambientale", textures: "Texture", vegetation: "Vegetazione", antialias: "Antialiasing",
-    reloadGraphics: "Texture e antialiasing si applicano alla riapertura del gioco. Texture e occlusione ambientale solo con Vêr.",
+    verGraphics: "Texture e occlusione ambientale solo con Vêr.",
+    reloadGraphics: "Ricarica la pagina o riavvia il gioco per applicare le modifiche.",
     qLow: "Bassa (il portatile del nonno)",
     qMid: "Media",
     qHigh: "Alta (ombre belle)",

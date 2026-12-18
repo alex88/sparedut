@@ -54,7 +54,10 @@ const maps = new MapLoader<Stage>(async (id, signal, report) => {
   if (signal.aborted) return null
   const { look } = await shownLook
   if (signal.aborted) return null
-  engine ??= await (await import("./engine.ts")).createEngine(canvas, settings, look, audio.ready)
+  if (!engine) {
+    engine = await (await import("./engine.ts")).createEngine(canvas, settings, look, audio.ready)
+    menu.graphicsStarted(engine.startup)
+  }
   if (signal.aborted) return null
   return engine.prepare(id, signal, report)
 })

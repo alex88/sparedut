@@ -248,7 +248,7 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
   }
 
   return {
-    prepare, applySettings, showInfo,
+    startup, prepare, applySettings, showInfo,
     beforeFrame(now: number) {
       if (settings.autoRes && !document.hidden && perf.adapt(now, minRatio(), maxRatio())) resize()
     },

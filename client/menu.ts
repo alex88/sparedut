@@ -23,7 +23,7 @@ import { alwaysChosen } from "./choice.ts"
 import type { GameAudio } from "./contracts.ts"
 import { esc } from "./hud.ts"
 import { onLangChange, setLang, t, type Lang } from "./i18n.ts"
-import { benchmark, controls, graphicsKeys, validGraphics } from "./graphics.ts"
+import { benchmark, controls, graphics, graphicsKeys, pendingGraphics, validGraphics, type GraphicsOptions } from "./graphics.ts"
 import { chooseLook, LOOK_IDS, LOOKS, type LookId } from "./look-choice.ts"
 import { classFigures, focusOnScreen, MenuModel, SCREENS, type CreateOptions, type MenuButton, type Outcome, type PasswordRefusal, type PromptProblem, type Refusal, type Screen } from "./menu-model.ts"
 import { oneTapRoom, type Settings } from "./settings.ts"
@@ -112,11 +112,15 @@ function roomRow(r: RoomSummary, selectable: boolean, asButton: boolean): string
 
 export class Menu {
   private readonly model: MenuModel
+  private activeGraphics?: GraphicsOptions
   private tipIndex = Math.floor(Math.random() * 100)
 
   /** `look`: the look this page was drawn with, shown chosen in the header. */
   constructor(private readonly settings: Settings, private readonly audio: GameAudio, private readonly handlers: MenuHandlers, private look: LookId) {
-    this.model = new MenuModel(settings, handlers.settingsChanged)
+    this.model = new MenuModel(settings, () => {
+      handlers.settingsChanged()
+      this.renderPendingGraphics()
+    })
     for (const el of document.querySelectorAll<HTMLElement>("[data-go]")) {
       el.addEventListener("click", () => {
         audio.unlock()
@@ -170,6 +174,7 @@ export class Menu {
       el.setAttribute("aria-pressed", String(el.dataset.lang === this.settings.lang))
     }
     $("look-label").textContent = t().menu.look
+    this.renderPendingGraphics()
     this.renderCreate()
     this.renderOneTap()
     this.renderTraining()
@@ -189,6 +194,30 @@ export class Menu {
       tip.textContent = tips[++this.tipIndex % tips.length]
       tip.style.opacity = "1"
     }, 400)
+  }
+
+  /** The form moves between the main and pause menus. Its baseline
+   * changes only when the page actually creates a new renderer. */
+  graphicsStarted(active: GraphicsOptions) {
+    this.activeGraphics = active
+    this.renderPendingGraphics()
+  }
+
+  private renderPendingGraphics() {
+    const active = this.activeGraphics
+    const requested = graphics(this.settings.quality, this.settings.graphics)
+    const changes = pendingGraphics(active, requested, this.look)
+    const notice = $("graphics-pending")
+    notice.hidden = !changes.length
+    if (!active || notice.hidden) return
+    const words = t().static
+    const yesNo = (v: boolean) => v ? words.enable : words.disable
+    const text = changes.map(key => key === "textures"
+      ? words.textures + " " + active.textures + " → " + requested.textures + " px"
+      : words.antialias + " " + yesNo(active.antialias) + " → " + yesNo(requested.antialias)
+    ).join("  ·  ")
+    const summary = $("graphics-changes")
+    if (summary.textContent !== text) summary.textContent = text
   }
 
   /** Syncs the switches with settings changed from outside (F3). */
@@ -724,6 +753,7 @@ export class Menu {
   /** Reflect an offline fallback without changing the saved preference. */
   showLook(look: LookId) {
     this.look = look
+    this.renderPendingGraphics()
     for (const id of ["s-textures", "s-occlusion"]) $<HTMLSelectElement>(id).disabled = look !== "ver"
     for (const button of $("look-switch").querySelectorAll<HTMLButtonElement>("[data-look]"))
       button.setAttribute("aria-pressed", String(button.dataset.look === look))

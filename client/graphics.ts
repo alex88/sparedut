@@ -1,3 +1,4 @@
+import type { LookId } from "./look-choice.ts"
 import type { Quality } from "./contracts.ts"
 
 export const controls = {
@@ -29,6 +30,18 @@ export function graphics(q: Quality, g: Graphics = {}) {
   }
 }
 export type GraphicsOptions = ReturnType<typeof graphics>
+
+/** Only these options are fixed for the lifetime of the renderer. Compare
+ * resolved values so a preset, an override and an automatic recommendation
+ * behave alike. Before WebGL starts, the latest choices can still apply. */
+export function pendingGraphics(active: GraphicsOptions | undefined, requested: GraphicsOptions, look: LookId) {
+  const pending: ("textures" | "antialias")[] = []
+  if (active) {
+    if (look === "ver" && active.textures !== requested.textures) pending.push("textures")
+    if (active.antialias !== requested.antialias) pending.push("antialias")
+  }
+  return pending
+}
 
 /** Median of warm GPU samples, normalized to the actual display load.
  * A 4K monitor needs more headroom than a phone at the same sample rate. */

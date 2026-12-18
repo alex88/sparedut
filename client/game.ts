@@ -1213,7 +1213,7 @@ export class Game {
     if (which === "loadout" && previous !== "loadout") this.loadoutFrom = previous === "pause" ? "pause" : "none"
     this.overlay = which
     if (which === "settings" && previous !== "settings") {
-      // The same form as the main menu: same controls, saved and applied immediately.
+      // Keep the same controls and any pending graphics reminder across both menus.
       this.drawMenu(MENU_PARTS.settings[1], t().static.settings, `<div id="settings-slot" class="overlay-body"></div><div class="row overlay-actions"><button id="st-back">${t().static.back}</button></div>`)
       $("settings-slot").append($("settings-form"))
       $("st-back").onclick = () => this.openOverlay("pause")
