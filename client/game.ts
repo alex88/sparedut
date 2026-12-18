@@ -3,6 +3,7 @@
  * body, interpolation of the others, events → sounds and effects, HUD and overlays.
  */
 import * as THREE from "three"
+import { reloadSounds } from "./audio/reload.ts"
 import { roomProfile, footing } from "./audio/soundscape.ts"
 import { footShadows, placeShadows } from "./world/contact.ts"
 import { BOT_LEVEL_IDS, QUICK_CHAT, TEAM_INFO, type BotLevel } from "../shared/folklore.ts"
@@ -172,7 +173,7 @@ export class Game {
    * This player's reload under way, as it began: weapon, start (frame time, s), length, and the
    * magazine and reserve it started from; `hensIn` counts the cannon's hens that have gone in, and clucked.
    */
-  private ownReload: { weapon: WeaponId; at: number; seconds: number; mag: number; reserve: number; hensIn: number } | null = null
+  private ownReload: { weapon: WeaponId; at: number; seconds: number; mag: number; reserve: number; hensIn: number; sound: ReturnType<typeof reloadSounds> } | null = null
   private prevFire = false
   private prevBomb = false
   private prevMine = false
@@ -956,14 +957,13 @@ export class Game {
         if (e.s === me) {
           const seconds = WEAPONS[e.w].reloadTicks / 60
           const ammo = this.you()?.arsenal.ammo[e.w]
-          this.ownReload = ammo ? { weapon: e.w, at: this.time, seconds, mag: ammo.mag, reserve: ammo.reserve, hensIn: 0 } : null
+          this.ownReload = ammo ? {
+            weapon: e.w, at: this.time, seconds, mag: ammo.mag, reserve: ammo.reserve, hensIn: 0,
+            sound: reloadSounds(e.w, audio, ammo)
+          } : null
+        } else {
+          this.avatars.get(e.s)?.avatar.reload(e.w, reloadSounds(e.w, audio))
         }
-        else {
-          const at = this.posOf(e.s)
-          this.avatars.get(e.s)?.avatar.reload(e.w)
-          if (at) audio.play("reload", { at, volume: 0.7 })
-        }
-        if (e.s === me) audio.play("reload")
         return
       case "streak":
         this.hud.streak(this.names.get(e.s) ?? "?", e.n)
@@ -2329,6 +2329,7 @@ export class Game {
       engines.push({ id: this.me, at: null, rev, cutting: rev >= 1 && this.prevFire })
     }
     audio.motosees(engines)
+    if (own && reloadProgress !== null && view.inHand === own.weapon) own.sound(reloadProgress)
     if (this.ownReload && view.hensIn > this.ownReload.hensIn) {
       audio.play("cluck_gjaline")
       this.ownReload.hensIn = view.hensIn

@@ -165,21 +165,108 @@ const boom: Recipe = r => {
   return done(b, 0.97)
 }
 
-const reload: Recipe = r => {
-  const b = buffer(1.05)
-  const clack = (at: number, f: number, a: number) => {
-    click(b, at, a, 2000, r)
-    mode(b, at, f, a * 0.4, 0.015)
-    mode(b, at, f * 2.3, a * 0.2, 0.01)
+// Short contacts: the receiver carries a dull knock under the steel
+// click. Uneven secondary taps come from play in the moving parts.
+function contact(b: Float32Array, r: Rnd, at: number, f: number, gain: number) {
+  click(b, at, gain, 1900, r)
+  voice(b, { at, dur: .075, wave: "noise", bp: f, q: 1.4, amp: gain * 1.25, a: .0003, d: .011, rnd: r })
+  mode(b, at, f * .26, gain * .31, .013)
+  mode(b, at, f, gain * .24, .009)
+  mode(b, at, f * 2.42, gain * .14, .016)
+  click(b, at + .008 + r() * .004, gain * .5, 2700, r)
+}
+
+/** A travelling part rubs against its guides, catching on a few edges. */
+function slide(b: Float32Array, r: Rnd, at: number, dur: number, up: boolean) {
+  const hz = up ? exp(1000, 4200, dur * .7) : exp(3900, 830, dur * .6)
+  voice(b, { at, dur, wave: "noise", bp: hz, q: 1.7, amp: () => .22 + r() * .49,
+    env: t => Math.sin(Math.PI * t / dur), rnd: r })
+  for (let i = 0; i < 6; i++) click(b, at + dur * (i + r()) / 6, .08 + .19 * r(), 1300, r)
+}
+
+const release: Recipe = r => {
+  const b = buffer(.37)
+  contact(b, r, 0, 2150, .84)
+  contact(b, r, .029, 940, .53)
+  slide(b, r, .035, .146, false)
+  contact(b, r, .174, 1240, .36)
+  return done(b)
+}
+
+const pouch: Recipe = r => {
+  const b = buffer(.42)
+  whoosh(b, 0, .19, 360, 1650, .79, r)
+  whoosh(b, .14, .23, 620, 2500, .32, r)
+  voice(b, { at: .095, dur: .17, wave: "noise", lp: 760, amp: .77, d: .035, rnd: r })
+  contact(b, r, .122, 940, .16)
+  return done(b, .66)
+}
+
+const insert: Recipe = r => {
+  const b = buffer(.36)
+  contact(b, r, 0, 960, .47)
+  slide(b, r, .009, .15, true)
+  contact(b, r, .158, 690, 1)
+  voice(b, { at: .158, dur: .16, f: exp(232, 93, .013), amp: .56, a: .0007, d: .027 })
+  contact(b, r, .184, 2090, .77)
+  return done(b, .96)
+}
+
+const pull: Recipe = r => {
+  const b = buffer(.26)
+  contact(b, r, 0, 1830, .48)
+  slide(b, r, .005, .103, true)
+  contact(b, r, .104, 1190, .94)
+  mode(b, .105, 3750, .13, .025)
+  return done(b)
+}
+
+const close: Recipe = r => {
+  const b = buffer(.25)
+  slide(b, r, 0, .046, false)
+  contact(b, r, .047, 965, 1)
+  contact(b, r, .061, 2290, .77)
+  voice(b, { at: .048, dur: .12, wave: "noise", lp: 1200, amp: 1.8, a: .0005, d: .021, rnd: r })
+  mode(b, .047, 182, .36, .024)
+  return done(b, .96)
+}
+
+const eject: Recipe = r => {
+  const b = buffer(.36)
+  contact(b, r, 0, 2170, .63)
+  for (const [at, gain] of [[.024, 1], [.081, .45], [.117, .25]]) {
+    click(b, at, .6 * gain, 3200, r)
+    mode(b, at, 3270, .25 * gain, .031)
+    mode(b, at, 5490, .16 * gain, .022)
   }
-  clack(0, 1800, 0.6) // magazine out
-  voice(b, { at: 0.12, dur: 0.18, wave: "noise", bp: exp(1200, 3000, 0.1), q: 2, amp: 0.25, env: t => Math.sin((Math.PI * t) / 0.18), rnd: r })
-  clack(0.42, 1500, 0.9) // in
-  voice(b, { at: 0.42, dur: 0.1, wave: "sin", f: 160, amp: 0.4, d: 0.025 })
-  clack(0.7, 2400, 0.7) // slide back
-  voice(b, { at: 0.7, dur: 0.1, wave: "noise", bp: 2500, q: 2, amp: 0.3, d: 0.03, rnd: r })
-  clack(0.83, 2000, 1) // and forward
-  return done(b, 0.75)
+  return done(b, .76)
+}
+
+const round: Recipe = r => {
+  const b = buffer(.19)
+  slide(b, r, 0, .044, false)
+  contact(b, r, .037, 1870, .77)
+  mode(b, .04, 3820, .19, .021)
+  contact(b, r, .063, 840, .54)
+  return done(b)
+}
+
+const pump: Recipe = r => {
+  const b = buffer(.36)
+  whoosh(b, 0, .141, 340, 2370, .6, r)
+  voice(b, { at: .143, dur: .146, wave: "noise", bp: exp(2400, 510, .08), q: 1, amp: .56, a: .034, d: .049, rnd: r })
+  voice(b, { at: .213, dur: .1, f: exp(420, 116, .03), amp: .14, d: .022 })
+  contact(b, r, .264, 650, .54)
+  return done(b, .8)
+}
+
+const thump: Recipe = r => {
+  const b = buffer(.35)
+  voice(b, { dur: .21, wave: "noise", lp: 850, amp: 2, a: .001, d: .034, rnd: r })
+  voice(b, { dur: .19, f: exp(205, 79, .024), amp: .67, d: .047 })
+  mode(b, .004, 455, .23, .052)
+  contact(b, r, .025, 1200, .61)
+  return done(b)
 }
 
 const switchSnd: Recipe = r => {
@@ -621,7 +708,15 @@ export const SFX: Record<SoundName, readonly [Recipe, number]> = {
   throw: [throwSnd, 1],
   boom: [boom, 2],
   bounce: [bounce, 2],
-  reload: [reload, 1],
+  reload_release: [release, 2],
+  reload_pouch: [pouch, 2],
+  reload_insert: [insert, 2],
+  reload_pull: [pull, 2],
+  reload_close: [close, 2],
+  reload_eject: [eject, 2],
+  reload_round: [round, 3],
+  reload_pump: [pump, 2],
+  reload_thump: [thump, 2],
   switch: [switchSnd, 1],
   dry: [dry, 1],
   melee_swing: [meleeSwing, 2],

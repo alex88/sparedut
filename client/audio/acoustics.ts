@@ -12,7 +12,7 @@ export function spatialEffect(name: SoundName) {
     report(name) ||
     name.startsWith("door_") ||
     name.startsWith("melee_") ||
-    name === "reload" ||
+    name.startsWith("reload_") ||
     name === "step" ||
     name === "land" ||
     name === "jump" ||

@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { WEAPONS, type WeaponId } from "../../shared/weapons.ts"
 import type { ViewmodelFrame } from "../contracts.ts"
-import { henDrop, HEN_IN, HEN_RELOAD } from "../firstperson.ts"
+import { henDrop, HEN_IN, HEN_RELOAD, PUMP, RIFLE_FEED } from "../firstperson.ts"
 import { charger } from "./ammunition.ts"
 import type { Arm } from "./hands.ts"
 import type { RigOffset } from "./handling.ts"
@@ -194,7 +194,7 @@ export function loading(rig: THREE.Group, left: Arm, right: Arm, A: RigOffset) {
           workBolt(parts.bolt!, interval(p, .082, .133, .878, .934), interval(p, .129, .206, .812, .88),
             interval(p, 0, .082, .21, .29) + interval(p, .747, .813, .932, 1))
           // Feed the actual number available, from the left under the scope.
-          const units = clamp((p - .325) / .392, 0, 1) * count
+          const units = clamp((p - RIFLE_FEED.start) / RIFLE_FEED.duration, 0, 1) * count
           const press = ramp(units % 1, .08, .68)
           const thumb = interval(units % 1, .04, .6, .69, 1)
           const reach = interval(p, .175, .31, .735, .856)
@@ -243,7 +243,7 @@ export function loading(rig: THREE.Group, left: Arm, right: Arm, A: RigOffset) {
         }
         case "miedi": {
           const pump = parts.pouch!
-          const stroke = clamp((p - .24) / .546, 0, 1) * 3
+          const stroke = clamp((p - PUMP.start) / PUMP.duration, 0, 1) * PUMP.count
           const up = interval(stroke % 1, 0, .445, .47, .93)
           const thud = bump(stroke % 1, .82, 1)
           const hold = interval(p, .035, .218, .805, .975)

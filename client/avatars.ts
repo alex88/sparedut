@@ -210,6 +210,7 @@ export function createAvatar(team: Team, name: string): Avatar {
   const draw = drawWeapon(0)
   let loading: WeaponId | null = null
   let progress = 0
+  let reloadProgress: ((p: number, pose: AvatarPose) => void) | undefined
   const toPart = new THREE.Vector3()
   const supportGrip = new THREE.Vector3(-.064, -.043, -.029)
   let flashT = 9
@@ -374,6 +375,7 @@ export function createAvatar(team: Team, name: string): Avatar {
       if (curWeapon && detailOf !== distantWeapon(curWeapon)) setWeapon(curWeapon)
       if (loading && loading === curWeapon) {
         progress += dt * 60 / WEAPONS[loading].reloadTicks
+        reloadProgress?.(progress, pose)
         if (progress >= 1) loading = null
       }
       const p = loading === curWeapon && loading ? progress : 0
@@ -477,9 +479,10 @@ export function createAvatar(team: Team, name: string): Avatar {
       if (!curWeapon || !weapon.visible || fall || !object.visible) return null
       return muzzleFlash.getWorldPosition(target)
     },
-    reload(id) {
+    reload(id, onProgress) {
       if (fall || WEAPONS[id].reloadTicks <= 0) return
       loading = id
+      reloadProgress = onProgress
       progress = 0
     },
     hit(damage, side, head) {

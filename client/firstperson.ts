@@ -99,6 +99,10 @@ export const HEN_BACK_AFTER = 0.45
  */
 export const HEN_RELOAD = { lidOpen: [0.06, 0.16], drops: [0.2, 0.76], lidClose: [0.78, 0.86], mouth: 0.9 } as const
 
+/** Repeated hand motions and their matching sounds share a time window. */
+export const RIFLE_FEED = { start: .325, duration: .392 }
+export const PUMP = { start: .24, duration: .546, count: 3 }
+
 /** Within its own turn, when a dropped hen has gone into the chamber (and clucks). */
 export const HEN_IN = 0.8
 

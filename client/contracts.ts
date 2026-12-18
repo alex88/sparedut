@@ -119,7 +119,7 @@ export interface Avatar {
   /** Muzzle flash (the core calls it on other players' shots). */
   flash(): void
   /** Other players start their reload on the corresponding match event. */
-  reload(id: WeaponId): void
+  reload(id: WeaponId, onProgress?: (progress: number, pose: AvatarPose) => void): void
   /** Handheld effect marker after posing the avatar, absent when the model is hidden. */
   muzzleWorld(target: THREE.Vector3): THREE.Vector3 | null
   /** The centre of each sole after the gait has been applied. */
@@ -223,7 +223,15 @@ export type SoundName =
   | "throw"
   | "boom"
   | "bounce"
-  | "reload"
+  | "reload_release"
+  | "reload_pouch"
+  | "reload_insert"
+  | "reload_pull"
+  | "reload_close"
+  | "reload_eject"
+  | "reload_round"
+  | "reload_pump"
+  | "reload_thump"
   | "switch"
   | "dry"
   | "melee_swing"
