@@ -1092,6 +1092,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
       props.update(dt, t, frame.walkers, frame.trace)
       air.update(t, frame.camera.position, frame.weatherTime ?? t, frame.walkers)
       const glow = clock(frame.timeOfDay, frame.dayProgress ?? 0, details.shadows === "alta")
+      indirect.update(frame.camera.position, t)
       if (scene.userData.night !== sun.userData.night) {
         scene.userData.night = sun.userData.night
         for (const [material, base] of reflections) material.envMapIntensity = base * (1 - .88 * scene.userData.night)

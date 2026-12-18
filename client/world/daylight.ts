@@ -2,9 +2,11 @@
 import * as THREE from "three"
 import type { MapDef } from "../../shared/map.ts"
 import type { Quality } from "../contracts.ts"
+import { beamUniforms, roomLight, shafts, suspendedDust } from "./shafts.ts"
 import { irradianceGrid, lightVolume, sampleLight } from "./irradiance.ts"
 
 interface Field {
+  room: ReturnType<typeof roomLight>
   map: MapDef
   sun: THREE.DirectionalLight
   direction: THREE.Vector3
@@ -14,15 +16,26 @@ interface Field {
 const fields = new WeakMap<THREE.Scene, Field>()
 
 export function registerSun(scene: THREE.Scene, map: MapDef, sun: THREE.DirectionalLight, direction: THREE.Vector3) {
-  const field: Field = { map, sun, direction }
+  const room = roomLight(map)
+  const { dust, time } = suspendedDust(room)
+  scene.add(dust)
+  const field: Field = { map, sun, direction, room }
   fields.set(scene, field)
   return {
+    update(eye: THREE.Vector3, seconds: number) {
+      room.update(eye, sun, direction)
+      time.value = seconds
+      dust.visible = !!field.enabled && room.uniforms.beamPower.value > .005
+    },
     sample(point: THREE.Vector3, result: THREE.Vector2) {
       if (!field.enabled || !field.bake) return false
       sampleLight(field.bake.grid, point, result)
       return true
     },
     dispose() {
+      dust.removeFromParent()
+      dust.geometry.dispose()
+      dust.material.dispose()
       field.bake?.volume.dispose()
       field.bake = undefined
       if (fields.get(scene) === field) fields.delete(scene)
@@ -38,6 +51,7 @@ const DECLARE = /* glsl */ `
   uniform mat4 worldToSun;
   uniform float lightSteps;
   uniform bool lancets;
+  ${shafts}
   // Project the western lancets into the nave along the same ray as the
   // sun. The collision wall behind the glazing remains solid.
   vec2 pane(vec3 p){
@@ -102,6 +116,10 @@ const BOUNCE = /* glsl */ `
     vec3 reflectedSun=vec3(1.,.693,.421)*field.g*(.16+.48*(1.-max(0.,faceNormal.y)));
     reflectedLight.indirectDiffuse*= (sky+reflectedSun)*(.56+.44*occlusion);
     reflectedLight.indirectSpecular*=mix(.24,1.,field.r)*(.6+.4*occlusion);
+    if(beamPower>0. && beamBounds.w==0.){
+      float beam=paneLight(litPoint)*max(0.,dot(faceNormal,sunVector))*beamPower;
+      reflectedLight.directDiffuse+=diffuseColor.rgb*beamTint*beam*1.25;
+    }
     if(lancets && nave(litPoint)){
       vec2 q=pane(litPoint);
       float visible=aperture(q,.09+.015*(litPoint.x+12.8));
@@ -137,6 +155,9 @@ const SCATTER = /* glsl */ `
     if(lancets && (nave(cameraPosition)||nave(cameraPosition+fromEye))){
       outgoingLight+=vec3(1.,.736,.434)*shafts(fromEye)*(.032+.052*angle);
     }
+    if(beamPower>0.){
+      outgoingLight+=beamTint*beamPower*litAir(cameraPosition+fromEye)*(.047+.085*angle*angle);
+    }
     float d=reach*.0024;
     outgoingLight=outgoingLight*(1.-d*.59)+sunMist*(phase*d*scatter/lightSteps);
   }
@@ -148,6 +169,7 @@ const SCATTER = /* glsl */ `
  * up the next room's lighting without retaining the previous map's field. */
 export function daylight() {
   const uniforms = {
+    ...beamUniforms(),
     tIrradiance: { value: null as THREE.Data3DTexture | null },
     lightOrigin: { value: new THREE.Vector3() },
     lightScale: { value: new THREE.Vector3() },
@@ -168,6 +190,13 @@ export function daylight() {
       uniforms.lightSteps.value = field && quality !== "bassa" ? (quality === "alta" ? 16 : 7) : 0
       if (field) field.enabled = quality !== "bassa"
       if (!field?.enabled) return
+      const beams = field.room.uniforms
+      uniforms.beamOrigin.value.copy(beams.beamOrigin.value)
+      uniforms.beamIn.value.copy(beams.beamIn.value)
+      uniforms.beamSlope.value.copy(beams.beamSlope.value)
+      uniforms.beamBounds.value.copy(beams.beamBounds.value)
+      uniforms.beamTint.value.copy(beams.beamTint.value)
+      uniforms.beamPower.value = beams.beamPower.value
       uniforms.sunVector.value.copy(field.direction)
       uniforms.lancets.value = field.map.id === "glemone" && field.direction.x < -.04
       const mist = { glemone: .84, venzone: 1.04, sagre: .63, osoppo: 1.13, predil: .69, trincee: .36, maran: .104 }

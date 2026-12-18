@@ -212,7 +212,7 @@ export interface Fx {
   /** Rings/puffs of hay when someone uses a cjar di fen. */
   padBurst(at: P3): void
   pickupBurst(at: P3, kind: PickupKind): void
-  update(dt: number, camera: THREE.Camera): void
+  update(dt: number, camera: THREE.Camera, light?: Daylight): void
   /** How many point lights the flashes use (each one costs on every pixel of the world). */
   budget(scale: number): void
   setQuality(q: Quality): void

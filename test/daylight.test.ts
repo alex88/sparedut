@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 import * as THREE from "three"
 import { GLEMONE } from "../shared/maps/glemone.ts"
 import { PREDIL } from "../shared/maps/predil.ts"
+import { apertures, roomLight } from "../client/world/shafts.ts"
+import { MAPS } from "../shared/maps/index.ts"
 import { daylight, registerSun } from "../client/world/daylight.ts"
 import { irradianceGrid, sampleLight } from "../client/world/irradiance.ts"
 import { footShadows, placeShadows } from "../client/world/contact.ts"
@@ -78,4 +80,28 @@ test("each contact follows its own boot, lies along the ramp and fades in the ai
   placeShadows(shadow, avatar, () => null, true)
   expect(shadow.visible).toBe(false)
   shadow.material.dispose()
+})
+
+test("every furnished map clips daylight to the occupied floor and the sun-facing side", () => {
+  const sun = new THREE.DirectionalLight(0xffeed9, 3)
+  for (const map of Object.values(MAPS)) {
+    const field = roomLight(map)
+    const fronts = apertures(map)
+    expect(fronts.length).toBeGreaterThan(0)
+    for (const f of fronts) {
+      const eye = f.origin.clone().addScaledVector(f.inward, 1)
+      eye.y += 1.6
+      const dir = f.inward.clone().negate().setY(.5).normalize()
+      field.update(eye, sun, dir)
+      expect(field.uniforms.beamPower.value).toBeGreaterThan(.8)
+      expect(field.uniforms.beamOrigin.value.equals(f.origin)).toBeTrue()
+      expect(field.uniforms.beamSlope.value.y).toBeCloseTo(.5)
+      sun.userData.night = 1
+      field.update(eye, sun, dir)
+      expect(field.uniforms.beamPower.value).toBe(0)
+      sun.userData.night = 0
+      field.update(eye.setY(1000), sun, dir)
+      expect(field.uniforms.beamPower.value).toBe(0)
+    }
+  }
 })

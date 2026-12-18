@@ -47,6 +47,7 @@ void main() {
 }`
 
 const FRAG_SMOKE = /* glsl */ `
+uniform vec3 smokeSun, smokeTint;
 uniform highp sampler3D field;
 varying vec2 vUv;
 varying vec4 vCol;
@@ -60,7 +61,11 @@ void main() {
   float mass = (.78 - d) + (curl.r-.5)*.84 + (grit-.5)*.57;
   float a = smoothstep(-.17,.54,mass) * (1.-smoothstep(.75,1.,d)) * vCol.a;
   if (a < .01) discard;
-  gl_FragColor = vec4(vCol.rgb * (.62 + .76*curl.g + .22*q.y), a);
+  // Forward scattering and a sun-facing edge without another volume march.
+  float rim=smoothstep(.22,.85,d)*max(0.,dot(q,smokeSun.xy)*2.);
+  float through=pow(max(0.,-smokeSun.z),4.)*(1.-a);
+  vec3 lit=vCol.rgb*(.62+.76*curl.g+.22*q.y);
+  gl_FragColor=vec4(lit+smokeTint*(.21*rim+.17*through)*curl.g,a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`
@@ -84,6 +89,8 @@ class Billboards {
   private readonly a0: Float32Array
   private readonly flick: Float32Array
 
+  readonly sun = new THREE.Vector3()
+  readonly tint = new THREE.Color(0)
   constructor(readonly cap: number, additive: boolean) {
     const col = () => new Float32Array(cap)
     this.f = Array.from({ length: 20 }, col)
@@ -107,7 +114,7 @@ class Billboards {
     const mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: additive ? FRAG_ADD : FRAG_SMOKE,
-      uniforms: additive ? {} : { field: { value: turbulence() } },
+      uniforms: additive ? {} : { field: { value: turbulence() }, smokeSun: { value: this.sun }, smokeTint: { value: this.tint } },
       transparent: true,
       depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
@@ -676,7 +683,11 @@ export function createFx(scene: THREE.Scene): Fx {
       }
       add.spawn(x, y + 0.3, z, 0, 0, 0, 0.25, 0.6, 1.4, c, c, 0.8)
     },
-    update(dt, camera) {
+    update(dt, camera, light) {
+      if (light) {
+        smoke.sun.copy(light.direction).transformDirection(camera.matrixWorldInverse)
+        smoke.tint.copy(light.sun.color).multiplyScalar(Math.min(1, light.sun.intensity / 3))
+      } else smoke.tint.setScalar(0)
       dt = Math.min(dt, 0.1)
       time += dt
       // trails of projectiles in flight: steam from the frico, sparks from the fuse

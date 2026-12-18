@@ -2500,7 +2500,7 @@ export class Game {
       this.hud.death(you, { phase: s.phase.tag, mode: mode ?? "bataie", played: this.played }, this.names, Math.floor(this.seed / 7))
       if (s.phase.tag === "Over" && Math.floor(t) !== Math.floor(t - dt)) this.renderEnd()
     }
-    fx.update(paused ? 0 : dt, camera)
+    fx.update(paused ? 0 : dt, camera, world.light)
     const listener = [camera.position.x, camera.position.y, camera.position.z] as const
     audio.setListener(listener, pov ? camera.rotation.y : c.yaw)
     if (paused || !s || document.hidden || this.inMuster) {
