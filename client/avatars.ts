@@ -119,7 +119,7 @@ const tmpV = new THREE.Vector3()
 const tmpW = new THREE.Vector3()
 const Z_NEG = new THREE.Vector3(0, 0, -1)
 
-export function createAvatar(team: Team, name: string): Avatar {
+export function createAvatar(team: Team, name: string, firstPerson = false): Avatar {
   const sp = sharedParts()
   const mat = bakedMaterial().clone()
   mat.flatShading = false
@@ -153,7 +153,7 @@ export function createAvatar(team: Team, name: string): Avatar {
     const boot = mesh(p.boot, ankle)
     return { thighP, knee, ankle, thigh, shin, boot }
   })
-  const gait = locomotion(hips, pelvis, legs)
+  const gait = locomotion(hips, pelvis, legs, firstPerson)
   const spine = pivot(hips, 0, 0.06, 0)
   const toss = throwing(spine)
   const torso = mesh(p.torso, spine)
@@ -188,6 +188,16 @@ export function createAvatar(team: Team, name: string): Avatar {
     const h = mesh(p.hand, spine)
     return { a, h, s, lower: mesh(p.forearm, spine) }
   })
+  // The world pass must cast a complete silhouette without a second
+  // weapon, face or pair of arms between the eye and the ground. Depth
+  // passes for ambient occlusion also skip non-depth-writing materials.
+  const silhouette = firstPerson ? new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }) : null
+  if (silhouette) {
+    for (const part of [head, gear, weapon, ...arms.flatMap(({ a, lower, h }) => [a, lower, h])])
+      (part as THREE.Mesh).material = silhouette
+    object.name = "first-person-body"
+    legs.forEach(({ boot }, i) => { boot.name = i ? "right-boot" : "left-boot" })
+  }
   const aura = new THREE.Mesh(sp.aura, sp.auraMat)
   aura.visible = false
   body.add(aura)
@@ -234,7 +244,7 @@ export function createAvatar(team: Team, name: string): Avatar {
     const b = bakedWeapon(id)
     plain = b.geometry
     detail?.removeFromParent()
-    detailOf = distantWeapon(id)
+    detailOf = firstPerson ? null : distantWeapon(id)
     detail = detailOf?.clone() ?? null
     const bell = detail?.getObjectByName("bell")
     swingBell = bell && hangingBell(bell)
@@ -375,7 +385,7 @@ export function createAvatar(team: Team, name: string): Avatar {
       }
       draw.select(pose.weapon)
       const lower = draw.step(dt, curWeapon ?? undefined, setWeapon)
-      if (curWeapon && detailOf !== distantWeapon(curWeapon)) setWeapon(curWeapon)
+      if (!firstPerson && curWeapon && detailOf !== distantWeapon(curWeapon)) setWeapon(curWeapon)
       if (loading && loading === curWeapon) {
         progress += dt * 60 / WEAPONS[loading].reloadTicks
         reloadProgress?.(progress, pose)
@@ -388,13 +398,19 @@ export function createAvatar(team: Team, name: string): Avatar {
       const held = curWeapon ?? pose.weapon
       const throwing = toss.step(dt)
       const stance = motion.step(dt, pose, held, reset, flashT < .13)
-      const yaw = stance.yaw
+      const yaw = firstPerson ? pose.yaw : stance.yaw
       object.rotation.y = yaw
       elbow = stance.elbow
       pitch = damp(pitch, clamp(pose.pitch, -1.3, 1.3), 18, dt)
 
       const { crouch, lean, twist, roll, swing, drive } = gait(dt, pose, yaw, reset, stance)
       spine.rotation.set(-lean - stance.bend - toss.bend + pitch * .2, stance.shoulder + twist, roll + stance.bank, "YXZ")
+      if (firstPerson) {
+        // The camera is at the eyes, in front of the sternum. Lean the
+        // collar back out of the near plane while keeping the belt in view.
+        spine.rotation.set(.28 + .03 * crouch, twist * .45, roll * .6, "YXZ")
+        spine.position.z = .04
+      }
       const breath = Math.sin(t * 1.58 + seed * 2)
       torso.scale.set(1 + .006 * breath, 1 + .003 * breath, 1 + .014 * breath)
       fabricMotion(dt, pose, yaw, swing, drive, t, reset)
@@ -456,14 +472,14 @@ export function createAvatar(team: Team, name: string): Avatar {
       reach(arms[1], tmpV)
 
       // sgnape: staggers and blushes
-      cheeks.visible = pose.sgnape
+      cheeks.visible = !firstPerson && pose.sgnape
       body.rotation.z = pose.sgnape ? Math.sin(t * 2.3) * 0.07 : damp(body.rotation.z, 0, 6, dt)
       body.rotation.x = pose.sgnape ? Math.sin(t * 1.7) * 0.04 : damp(body.rotation.x, 0, 6, dt)
       swingBell?.(dt)
 
-      frico.visible = pose.carrier
-      aura.visible = pose.shield
-      if (pose.shield) {
+      frico.visible = !firstPerson && pose.carrier
+      aura.visible = !firstPerson && pose.shield
+      if (aura.visible) {
         const k = 1 + Math.sin(t * 6) * 0.03
         const h = 1.8 - crouch * 0.7
         aura.position.y = h / 2
@@ -525,6 +541,7 @@ export function createAvatar(team: Team, name: string): Avatar {
     },
     dispose() {
       object.removeFromParent()
+      silhouette?.dispose()
       toss.dispose()
       fabric.dispose()
       mat.dispose()

@@ -20,7 +20,7 @@ interface Leg {
   ankle: THREE.Object3D
 }
 
-export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: Leg[]) {
+export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: Leg[], firstPerson = false) {
   const feet = legs.map(() => ({
     target: new THREE.Vector3(), pitch: 0, yaw: 0, ground: 0, tilt: new THREE.Quaternion(),
     support: sky.clone(), planted: false, anchor: new THREE.Vector3()
@@ -122,7 +122,9 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
     let height = 0.909 - 0.345 * crouch + moving * (bob - 0.044 - 0.034 * run) - flight * 0.038 - compress * 0.145
     height -= .062 * Math.abs(brake) + .022 * Math.abs(peek)
     height -= .084 * Math.max(0, -unload) + .032 * Math.abs(turning)
-    const sit = 0.103 * crouch + 0.067 * compress + .058 * retreat
+    // The local eye sits over the toes. Keep the belt behind them when
+    // standing, blending into the ordinary crouched hip position.
+    const sit = 0.103 * crouch + 0.067 * compress + .058 * retreat + (firstPerson ? .14 * (1 - crouch) : 0)
 
     for (let i = 0; i < legs.length; i++) {
       const socket = legs[i].thighP.position
@@ -144,7 +146,7 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
         : 0.19 * (1 - smoothstep(plantedPhase, 0, 0.31)) - push * smoothstep(plantedPhase, 0.53, 1)
       pitch *= weight * forward * (1 - 0.74 * crouch)
       let lift = carry * carry * (0.094 + 0.159 * run - 0.045 * crouch) * (1.39 - 0.78 * swing) * weight
-      let z = -s * 0.08 * (1 - weight) - sweep * forward * weight + s * 0.11 * side * weight
+      let z = (firstPerson ? -.055 - s * .044 : -s * .08) * (1 - weight) - sweep * forward * weight + s * 0.11 * side * weight
       const pivotStep = Math.max(0, -s * Math.cos(TAU * phase)) * Math.abs(turning)
       if (stance) {
         const shuffle = Math.abs(stance.side)
@@ -158,7 +160,7 @@ export function locomotion(hips: THREE.Object3D, pelvis: THREE.Object3D, legs: L
       z = lerp(z, leading ? -0.205 - 0.069 * ascent : 0.194 + 0.119 * tuck, flight)
       lift = lerp(lift, (leading ? 0.315 : 0.196) * tuck + 0.039 * (1 - falling), flight)
       pitch = lerp(pitch, leading ? 0.09 - tuck * 0.34 : -0.09 - tuck * 0.7, flight)
-      let x = s * (0.132 + 0.071 * crouch + 0.064 * Math.abs(side)) + side * sweep * moving * 0.73
+      let x = s * ((firstPerson ? .158 : .132) + 0.071 * crouch + 0.064 * Math.abs(side)) + side * sweep * moving * 0.73
       // The leading foot reaches out, the following foot gathers in.
       // Keep a gap between the boots through a rapid strafe reversal.
       const width = Math.abs(side) * moving

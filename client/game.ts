@@ -110,7 +110,7 @@ export interface Stage {
   readonly physics: PhysicsWorld
   readonly fx: Fx
   readonly viewmodel: Viewmodel
-  readonly createAvatar: (team: Team, name: string) => Avatar
+  readonly createAvatar: (team: Team, name: string, firstPerson?: boolean) => Avatar
 }
 
 export interface GameDeps {
@@ -183,8 +183,9 @@ export class Game {
   private turretCooldown = 0
   /** Last time (s) the heal sound played, so it doesn't turn into a barrage. */
   private healSoundAt = 0
-  /** The others' avatars; `rev`: how far a Motosee in their hands has revved, in ticks, judged from its trigger as the server does. */
+  private ownBody: { avatar: Avatar; shadow: ReturnType<typeof footShadows> } | null = null
   private readonly releases = new Map<number, Release>()
+  /** The others' avatars; `rev`: how far a Motosee in their hands has revved, in ticks, judged from its trigger as the server does. */
   private avatars = new Map<string, { avatar: Avatar; shadow: ReturnType<typeof footShadows>; team: Team; stepAcc: number; last: { x: number; z: number } | null; rev: number }>()
   /** High quality adds a dynamic sun shadow to the contact shadows. */
   private dynamicShadows = false
@@ -461,6 +462,8 @@ export class Game {
     this.openOverlay("none")
     for (const a of this.avatars.values()) this.takeAwayBody(a)
     this.avatars.clear()
+    if (this.ownBody) this.takeAwayBody(this.ownBody)
+    this.ownBody = null
     this.shotEffects.length = 0
     this.hud.show(false)
     this.openOverlay("none")
@@ -500,6 +503,7 @@ export class Game {
 
   setQuality(q: "bassa" | "media" | "alta") {
     this.dynamicShadows = q === "alta"
+    if (this.ownBody) this.castShadows(this.ownBody.avatar)
     for (const a of this.avatars.values()) this.castShadows(a.avatar)
   }
 
@@ -2246,7 +2250,7 @@ export class Game {
     const you = s?.you ?? null
     const myTeam = this.teams.get(this.me)
 
-    // The local body is visible only during the death camera.
+    // The full local ragdoll is visible only during the death camera.
     const showFall = you && !you.alive && this.played
     const localAvatar = this.avatars.get(this.me)
     if (!showFall && localAvatar) {
@@ -2370,6 +2374,31 @@ export class Game {
     }
     const pov = this.direct(s, fallAge)
     camera.updateMatrixWorld()
+    // Match the exact interpolated, corrected eye origin. Neither the
+    // authoritative body from the previous snapshot nor camera shake
+    // should displace a boot that has planted on a stair.
+    if (b && drawn && you?.alive && myTeam && !seat && !this.film) {
+      if (!this.ownBody) {
+        const avatar = this.stage.createAvatar(myTeam, "", true)
+        const shadow = footShadows()
+        this.castShadows(avatar)
+        this.stage.scene.add(avatar.object, shadow)
+        this.ownBody = { avatar, shadow }
+      }
+      const { avatar, shadow } = this.ownBody
+      avatar.object.visible = true
+      avatar.setTeam(myTeam)
+      const sm = this.predictor.smooth
+      avatar.update(paused ? 0 : dt, {
+        ...b, x: drawn.x + sm.x + .06 * Math.sin(c.yaw), y: drawn.y + sm.y, z: drawn.z + sm.z + .06 * Math.cos(c.yaw),
+        yaw: c.yaw, pitch: c.pitch, weapon: inHand, aiming, firing: this.prevFire, alive: true,
+        surface: this.physics.raycast, shield: false, carrier: false, sgnape: false
+      })
+      if (b.grounded) placeShadows(shadow, avatar, this.physics.raycast, this.dynamicShadows)
+      else shadow.visible = false
+    } else if (this.ownBody) {
+      this.ownBody.avatar.object.visible = this.ownBody.shadow.visible = false
+    }
     this.hud.scope(pov?.view.scope ?? view.scope)
     if (!pov) viewmodel.setVisible(view.drawWeapon)
     if (you?.alive || pov) viewmodel.illuminate(dt, world.light, this.physics.raycast)

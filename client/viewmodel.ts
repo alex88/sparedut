@@ -394,6 +394,12 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
     A.ry -= .45 * sw
     A.rz += .53 * sw + .093 * arc
 
+    // When looking at our feet, carry the gun a little further aside.
+    const down = ramp(-worldCamera.rotation.x, .68, 1.42) * (1 - aimB) * (1 - sw)
+    A.px += .074 * down
+    A.py -= .059 * down
+    A.rz -= .11 * down
+
     // final composition: hip ↔ aim, plus all the additions
     const [hx, hy, hz] = h.hip
     // When aiming the weapon rises to the centre but stays a hair below the line of sight: the top of the

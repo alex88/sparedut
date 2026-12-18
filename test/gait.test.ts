@@ -4,6 +4,7 @@ import { locomotion, SHANK, THIGH } from "../client/models/gait.ts"
 import { stance } from "../client/models/stance.ts"
 import { partsOf } from "../client/models/people.ts"
 import type { AvatarPose } from "../client/contracts.ts"
+import { withCanvas } from "./viewmodel-setup.ts"
 import { MOVE } from "../shared/movement.ts"
 
 const idle: AvatarPose = {
@@ -154,4 +155,29 @@ test("a swinging boot clears a stair before the toe crosses its edge", () => {
     for (let j = 0; j < 2; j++) gain = Math.max(gain, stairs.sole(j) - flat.sole(j))
   }
   expect(gain).toBeGreaterThan(.05)
+})
+
+test("the eye rig keeps team kit and grounded soles, with head and arms in the shadow only", async () => {
+  await withCanvas(async () => {
+    const { createAvatar } = await import("../client/avatars.ts")
+    const body = createAvatar("benandanti", "", true)
+    for (const team of ["benandanti", "malandanti"] as const) {
+      body.setTeam(team)
+      const parts = partsOf(team)
+      for (let i = 0; i < 50; i++) body.update(1 / 60, { ...idle, crouch: team === "malandanti", pitch: -1.5 })
+      const l = new THREE.Vector3(), r = new THREE.Vector3()
+      body.soles(l, r)
+      for (const foot of [l, r]) expect(Math.abs(foot.y)).toBeLessThan(.02)
+      const visible: THREE.BufferGeometry[] = []
+      const shadow: THREE.BufferGeometry[] = []
+      body.object.traverseVisible(o => {
+        if (o instanceof THREE.Mesh) (o.material.colorWrite ? visible : shadow).push(o.geometry)
+      })
+      expect(visible.filter(g => g === parts.boot)).toHaveLength(2)
+      expect(visible.includes(parts.pockets[0])).toBeTrue()
+      expect(shadow.includes(parts.head)).toBeTrue()
+      expect(shadow.includes(parts.hand)).toBeTrue()
+    }
+    body.dispose()
+  })
 })
