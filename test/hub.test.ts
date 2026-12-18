@@ -269,3 +269,14 @@ test("the server refuses to create an Offline room", () => {
   expect(peer.room).toBeNull()
   expect(hub.rooms.size).toBe(0)
 })
+
+test("the host and a later arrival receive the same sunlight schedule", () => {
+  const hub = new Hub()
+  const host = connect(hub), guest = connect(hub)
+  host.say({ ...create, timeOfDay: "sunset" })
+  const joined = host.got.find(m => m.t === "joined")!
+  expect(joined.room.timeOfDay).toBe("sunset")
+  guest.say({ t: "join", code: joined.room.code, primary: "cramar" })
+  expect(guest.got.find(m => m.t === "joined")!.room.timeOfDay).toBe("sunset")
+  expect(ClientMessage.safeParse({ ...create, timeOfDay: "dusk2" }).success).toBe(false)
+})

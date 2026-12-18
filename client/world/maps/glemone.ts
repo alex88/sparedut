@@ -53,6 +53,8 @@ export function foothills(sky: THREE.ShaderMaterial) {
   sky.fragmentShader = `
  varying vec3 vDir;
  uniform sampler2D uPeaks;
+ uniform vec3 uSun, uZenith, uHorizon, uHalo, uDisc;
+ uniform float uStars, uClock;
  uniform float uTime;
  ${cloudField}
  void main(){
@@ -70,8 +72,21 @@ export function foothills(sky: THREE.ShaderMaterial) {
   }
   landscape=landscape*(1.-.38*uClimate.x)+vec3(.39,.5,.69)*uClimate.w;
   float haze=.28*(1.-smoothstep(-.05,.51,d.y))+.09*max(d.z,0.);
-  float glare=pow(max(0.,dot(d,normalize(vec3(-.75,.61,.41)))),12.);
-  gl_FragColor=vec4(mix(landscape,vec3(.75,.805,.89),haze)+vec3(1.,.84,.64)*glare*.37,1.);
+  float alignment=max(0.,dot(d,uSun));
+  float glare=pow(alignment,12.);
+  vec3 ridge=mix(landscape,vec3(.75,.805,.89),haze)+vec3(1.,.84,.64)*glare*.37;
+  if(uClock>.5){
+    float twilight=1.-smoothstep(.15,.55,uSun.y);
+    vec3 tint=mix(vec3(1.),vec3(1.09,.61,.38),twilight);
+    vec3 peaks=landscape*mix(tint,vec3(.054,.103,.19),uStars);
+    vec3 sky=mix(uHorizon,uZenith,smoothstep(.04,.77,d.y));
+    float high=smoothstep(.19,.62,d.y);
+    ridge=mix(peaks,sky,high*.82)+uHalo*glare*.46;
+    ridge+=uDisc*smoothstep(.99969,.99994,alignment)*smoothstep(.07,.24,d.y);
+    vec2 grid=floor(vec2(atan(d.z,d.x)*250.,asin(d.y)*260.));
+    ridge+=vec3(.78,.89,1.)*step(.997,hash(grid))*uStars*high;
+  }
+  gl_FragColor=vec4(ridge,1.);
   #include <colorspace_fragment>
  }`
 }

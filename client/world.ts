@@ -18,6 +18,7 @@ import { landmarks } from "./world/places.ts"
 import { destruction } from "./effects/destruction.ts"
 import { createScars } from "./effects/scars.ts"
 import { graphics } from "./graphics.ts"
+import { lanterns, skyClock, streetLights } from "./world/time.ts"
 import { registerSun } from "./world/daylight.ts"
 import { visibility } from "./world/visibility.ts"
 import { atmosphere } from "./world/atmosphere.ts"
@@ -119,7 +120,8 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   sun.shadow.bias = -0.000078
   sun.shadow.normalBias = 0.023
   sun.shadow.radius = 1.55
-  {
+  const refit = () => {
+    renderer.shadowMap.needsUpdate = true
     // The shadow frustum tightly wraps the playable town (plus the bell tower and nearby castle).
     const cam = new THREE.OrthographicCamera()
     cam.position.copy(sun.position)
@@ -137,6 +139,8 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
     s.far = -box.min.z + 10
     s.updateProjectionMatrix()
   }
+  refit()
+  const clock = skyClock(sky.material as THREE.ShaderMaterial, palette, sunDir, horizon, scene.fog, sun, hemi, refit)
   root.add(sun, sun.target)
   const indirect = registerSun(scene, map, sun, sunDir)
 
@@ -765,6 +769,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   // Wall lanterns (lit glass, iron bracket).
   const lantern = (n: V, p: V) => {
     const m = faceMatrix(n, p)
+    lanterns(B).push(new THREE.Vector3(0, -.12, .68).applyMatrix4(m))
     const parts: [K, THREE.BufferGeometry, THREE.Color][] = [
       ["ferro", boxAt([-0.03, 0.25, 0], [0.03, 0.3, 0.55]), C("#2a2622")],
       ["ferro", cylBetween([0, 0, 0], [0, 0.27, 0.45], 0.02), C("#2a2622")],
@@ -898,10 +903,12 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   const vaseMat = new THREE.MeshLambertMaterial({ name: "brick", vertexColors: true })
   const glassMat = new THREE.MeshStandardMaterial({ name: "vetro", color: "#455769", roughness: 0.19, metalness: 0.35, envMap, envMapIntensity: 1.35 })
   // A pale reflected sky over a dark interior, with fine warm curtains at the edges.
+  const occupied = { value: 0 }
   glassMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uOccupied = occupied
     sh.vertexShader = "varying vec2 vPane;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vPane = uv;")
     sh.fragmentShader =
-      "varying vec2 vPane;\n" +
+      "uniform float uOccupied; varying vec2 vPane;\n" +
       sh.fragmentShader.replace(
         "#include <color_fragment>",
         `
@@ -911,7 +918,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
       diffuseColor.rgb *= .26 + vPane.y*.76;
       diffuseColor.rgb += drape * vec3(.32,.23,.15) * (.44+ripple);
       #ifdef USE_COLOR
-      if (vColor.r > .8) totalEmissiveRadiance += vec3(.65,.27,.078) * (.43+.55*vPane.y+ripple);
+      if (vColor.r > .8) totalEmissiveRadiance += (1. + 2. * uOccupied) * vec3(.65,.27,.078) * (.43+.55*vPane.y+ripple);
       #endif
     `
       )
@@ -943,6 +950,14 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   let received = false
   await pause()
   const cull = visibility(root, map)
+  const street = streetLights(B, root)
+  const reflections = new Map<THREE.MeshStandardMaterial, number>()
+  const windows = new Set<{ value: number }>([occupied])
+  root.traverse(o => {
+    const m = (o as THREE.Mesh).material
+    if (m instanceof THREE.MeshStandardMaterial && m.envMap) reflections.set(m, m.envMapIntensity)
+    if (o.userData.panes) windows.add(((o as THREE.Mesh).material as THREE.Material).userData.warmth)
+  })
   let detailQuality: Quality = "media"
   const closed = map.doors.map(() => true)
 
@@ -1057,6 +1072,15 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
       }
       cull(frame.camera, detailQuality, details.vegetation, details.reflections)
       air.update(t, frame.camera.position, frame.weatherTime ?? t)
+      const glow = clock(frame.timeOfDay, frame.dayProgress ?? 0, details.shadows === "alta")
+      if (scene.userData.night !== sun.userData.night) {
+        scene.userData.night = sun.userData.night
+        for (const [material, base] of reflections) material.envMapIntensity = base * (1 - .88 * scene.userData.night)
+      }
+      for (const window of windows) window.value = glow
+      street(frame.camera.position, glow)
+      ;(MATS.luce as THREE.MeshBasicMaterial).color.setScalar(1 + .68 * glow)
+      ;(MATS.vetro as THREE.MeshStandardMaterial).emissive.setRGB(.29 * glow, .108 * glow, .023 * glow)
       live.update?.(t)
       dyn.update(dt, t, frame)
       // Refresh the cached town shadow once when the doorway opens or closes.
@@ -1073,6 +1097,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
     },
     turretMuzzle: dyn.turretMuzzle,
     dispose() {
+      delete scene.userData.night
       scene.remove(root)
       root.traverse((o) => {
         const mesh = o as THREE.Mesh

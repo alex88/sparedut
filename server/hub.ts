@@ -129,6 +129,7 @@ export class Hub {
           mode: msg.mode,
           map: msg.map,
           minutes: msg.minutes,
+          ...(msg.timeOfDay && { timeOfDay: msg.timeOfDay }),
           ...(msg.reach === "offline" ? { reach: msg.reach } : { reach: msg.reach, access: msg.access }),
           level: msg.level,
           ff: msg.ff,

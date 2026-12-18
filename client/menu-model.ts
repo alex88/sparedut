@@ -12,6 +12,7 @@ import type { TrainingStart } from "../shared/training/start.ts"
 import { oneTapRoom, trainingCompleted, trainingStart, type Settings, type TrainingInvitation } from "./settings.ts"
 
 export type CreateOptions = Reached<RoomAccess> & {
+  readonly timeOfDay?: Settings["lastTime"]
   readonly mode: RoomModeId
   readonly map: RoomMapId
   readonly minutes: number
@@ -269,6 +270,10 @@ export class MenuModel {
     this.save()
   }
 
+  chooseTime(time?: Settings["lastTime"]) {
+    this.change("lastTime", time)
+  }
+
   chooseMinutes(minutes: number) {
     this.minutes = minutes
   }
@@ -314,6 +319,7 @@ export class MenuModel {
       mode: this.mode,
       map: this.map,
       minutes: this.minutes,
+      ...(this.remembered.lastTime && { timeOfDay: this.remembered.lastTime }),
       bots: this.bots,
       level: this.level,
       ff: this.ff,

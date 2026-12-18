@@ -168,10 +168,13 @@ export function daylight() {
       uniforms.lightSteps.value = field && quality !== "bassa" ? (quality === "alta" ? 16 : 7) : 0
       if (field) field.enabled = quality !== "bassa"
       if (!field?.enabled) return
+      uniforms.sunVector.value.copy(field.direction)
+      uniforms.lancets.value = field.map.id === "glemone" && field.direction.x < -.04
+      const mist = { glemone: .84, venzone: 1.04, sagre: .63, osoppo: 1.13, predil: .69, trincee: .36, maran: .104 }
+      uniforms.sunMist.value.copy(field.sun.color).multiplyScalar(mist[field.map.id] * (1 - .86 * (field.sun.userData.night ?? 0)))
       if (current !== field) {
         current = field
         const { map, sun, direction } = field
-        const id = map.id
         if (!field.bake) {
           const grid = irradianceGrid(map, direction)
           field.bake = { grid, volume: lightVolume(grid) }
@@ -180,11 +183,7 @@ export function daylight() {
         const { width, depth, levels, origin } = field.bake.grid
         uniforms.lightScale.value.set(1 / width, 1 / levels, 1 / depth)
         uniforms.lightOrigin.value.copy(origin)
-        uniforms.sunVector.value.copy(direction)
         uniforms.worldToSun.value = sun.shadow.matrix
-        uniforms.lancets.value = id === "glemone"
-        const mist = { glemone: 0.84, venzone: 1.04, sagre: 0.63, osoppo: 1.13, predil: 0.69, trincee: 0.36, maran: 0.104 }
-        uniforms.sunMist.value.copy(sun.color).multiplyScalar(mist[id])
       }
     },
     apply(m: THREE.Material) {

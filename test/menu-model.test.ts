@@ -469,3 +469,12 @@ test("the icon's shortcut presses the home screen's own \"Zuie cuintri i bot\" b
     request: { t: "create", room: { mode: "frico", map: "trincee", minutes: 20, reach: "offline", bots: 6, level: "plevan", ff: false, single: null } }
   })
 })
+
+test("the chosen time is remembered by one-tap matches and can return to map lighting", () => {
+  const { model } = menu()
+  model.chooseTime("noon")
+  expect(model.create()).toMatchObject({ request: { room: { timeOfDay: "noon" } } })
+  expect(model.press("one-tap")).toMatchObject({ request: { room: { timeOfDay: "noon" } } })
+  model.chooseTime()
+  expect(JSON.stringify(model.create())).not.toContain("timeOfDay")
+})

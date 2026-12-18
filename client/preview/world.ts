@@ -178,13 +178,13 @@ const loop = (now: number) => {
 requestAnimationFrame(loop)
 
 // For tooling: snapshots a framing (downscaled jpeg) without waiting for the loop.
-;(globalThis as Record<string, unknown>).__shot = (c: number[] | null, t = 5, w = 960) => {
+;(globalThis as Record<string, unknown>).__shot = (c: number[] | null, t = 5, w = 960, timeOfDay?: import("../../shared/day.ts").TimeOfDay, dayProgress = 0) => {
   if (c) {
     camera.position.set(c[0], c[1], c[2])
     camera.lookAt(c[3], c[4], c[5])
   } else world.menuCamera(t, camera)
   camera.updateMatrixWorld()
-  world.update(0.016, t, { pickups: PICKUPS.map(() => "up"), flags: mode === "frico" ? { benandanti: { pos: FLAG_BASES.benandanti, state: "base" }, malandanti: { pos: FLAG_BASES.malandanti, state: "base" } } : null, hill: mode === "culine" ? { owner: null, contested: false } : null, ...extras(t), camera })
+  world.update(0.016, t, { timeOfDay, dayProgress, pickups: PICKUPS.map(() => "up"), flags: mode === "frico" ? { benandanti: { pos: FLAG_BASES.benandanti, state: "base" }, malandanti: { pos: FLAG_BASES.malandanti, state: "base" } } : null, hill: mode === "culine" ? { owner: null, contested: false } : null, ...extras(t), camera })
   look.render(scene, camera)
   const out = document.createElement("canvas")
   out.width = w

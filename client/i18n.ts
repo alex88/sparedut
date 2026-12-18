@@ -23,6 +23,7 @@ type Fn<A extends unknown[] = [string]> = (...args: A) => string
 
 /** Static HTML texts: `data-t="key"` (innerHTML) and `data-t-ph="key"` (placeholder). */
 type StaticKey =
+  | "timeOfDay" | "authored" | "sunrise" | "noon" | "sunset" | "night"
   | "staticShadow" | "movingShadow" | "sparse" | "dense"
   | "advanced" | "benchmark" | "defaults" | "reloadGraphics" | "testing" | "benchFailed" | "preset" | "enable" | "disable"
   | "shadows" | "reflections" | "occlusion" | "textures" | "vegetation" | "antialias"
@@ -447,6 +448,7 @@ const fur: Strings = {
     music: "Musiche",
     quality: "Cualitât grafiche",
     staticShadow: "Fermis", movingShadow: "Dinamichis", sparse: "Rade", dense: "Fisse",
+    timeOfDay: "Ore dal dì", authored: "De mape", sunrise: "Albe", noon: "Misdì", sunset: "Tramont", night: "Gnot",
     advanced: "Grafiche avanzade", benchmark: "Regole in automatic", defaults: "Torne ai valôrs di base",
     testing: "Prove de schede grafiche…", benchFailed: "Prove no disponibile", preset: "Di base", enable: "Sì", disable: "No",
     shadows: "Ombrenis", reflections: "Riflès", occlusion: "Oclusion ambientâl", textures: "Tramis", vegetation: "Vegetazion", antialias: "Antialiasing",
@@ -927,6 +929,7 @@ const it: Strings = {
     music: "Musica",
     quality: "Qualità grafica",
     staticShadow: "Statiche", movingShadow: "Dinamiche", sparse: "Rada", dense: "Fitta",
+    timeOfDay: "Ora del giorno", authored: "Della mappa", sunrise: "Alba", noon: "Mezzogiorno", sunset: "Tramonto", night: "Notte",
     advanced: "Grafica avanzata", benchmark: "Regola automaticamente", defaults: "Ripristina profilo",
     testing: "Test della scheda video…", benchFailed: "Test non disponibile", preset: "Profilo", enable: "Sì", disable: "No",
     shadows: "Ombre", reflections: "Riflessi", occlusion: "Occlusione ambientale", textures: "Texture", vegetation: "Vegetazione", antialias: "Antialiasing",

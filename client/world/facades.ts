@@ -84,21 +84,26 @@ export function joinery(root: THREE.Group, sky: THREE.Texture, foliage: THREE.Te
   // A thin layer over the recessed shop interiors. The reflected ridge line
   // shifts across the panes as one walks under the portico.
   const glass = new THREE.MeshBasicMaterial({ name: "vetro", transparent: true, depthWrite: false })
+  const warmth = glass.userData.warmth = { value: 0 }
   glass.onBeforeCompile = (sh) => {
+    sh.uniforms.uWarmth = warmth
     sh.uniforms.uRidge = { value: sky }
-    sh.vertexShader = "varying vec3 vEye, vFace;\n" + sh.vertexShader.replace("#include <begin_vertex>", `
+    sh.vertexShader = "varying vec3 vEye, vFace; varying float occupied;\n" + sh.vertexShader.replace("#include <begin_vertex>", `
       #include <begin_vertex>
       vEye = (instanceMatrix * vec4(position,1.)).xyz - cameraPosition;
       vFace = normalize(instanceMatrix[2].xyz);
+      occupied = step(.58,fract(sin(dot(instanceMatrix[3].xz,vec2(13.13,71.11)))*1734.));
     `)
-    sh.fragmentShader = "uniform sampler2D uRidge; varying vec3 vEye, vFace;\n" + sh.fragmentShader.replace("#include <opaque_fragment>", `
+    sh.fragmentShader = "uniform sampler2D uRidge; varying vec3 vEye, vFace; uniform float uWarmth; varying float occupied;\n" + sh.fragmentShader.replace("#include <opaque_fragment>", `
       vec3 eye = normalize(vEye);
       vec3 d = reflect(eye, vFace);
       vec2 uv = vec2(.5 + atan(d.x,-d.z)/3.14159265, .56 + asin(d.y)*.45);
       vec3 reflected = texture2D(uRidge, uv).rgb;
       float grazing = pow(1. - abs(dot(eye, vFace)), 3.);
       outgoingLight = reflected * vec3(.4,.55,.63) + vec3(.012,.021,.024);
-      diffuseColor.a = .275 + grazing * .43;
+      outgoingLight *= 1. - .84*uWarmth;
+      outgoingLight += vec3(1.8,.74,.19)*uWarmth*occupied;
+      diffuseColor.a = .275 + grazing * .43 + .19*uWarmth*occupied;
       #include <opaque_fragment>
     `)
   }

@@ -1,3 +1,4 @@
+import { TIMES } from "../shared/day.ts"
 /**
  * The main menu: name, language, rooms, armoury, settings, glossary. It draws the menu model
  * and forwards the player's events to it; what a choice means is the model's to decide.
@@ -498,6 +499,10 @@ export class Menu {
         choose(Number(value))
         this.renderChoices()
       }))
+    $<Select>("c-time").addEventListener("valuechange", alwaysChosen(value => {
+      this.model.chooseTime(TIMES.find(time => time === value))
+      this.renderChoices()
+    }))
     number("c-minutes", (n) => this.model.chooseMinutes(n))
     number("c-bots", (n) => this.model.chooseBots(n))
     $<Select>("c-single").addEventListener("valuechange", alwaysChosen((value) => {
@@ -543,6 +548,10 @@ export class Menu {
     cardTexts($("c-access"), options.accesses, (v) => [accessLabel(v), ""])
     selectItems($("c-minutes"), options.minutes, s.menu.minutes, choices.minutes)
     selectItems($("c-bots"), options.bots, (n) => (n === 0 ? s.menu.botsNone : String(n)), choices.bots)
+    const time = $<Select>("c-time")
+    time.querySelector("ui-select-content")!.innerHTML = (["authored", ...TIMES] as const)
+      .map(value => '<ui-select-item value="' + value + '">' + s.static[value] + '</ui-select-item>').join("")
+    time.value = this.settings.lastTime ?? "authored"
     const single = $<Select>("c-single")
     single.querySelector("ui-select-content")!.innerHTML = options.singles
       .map((p) => `<ui-select-item value="${singleValue(p)}">${p ? s.weapons[p].name : s.menu.singleOff}</ui-select-item>`)
@@ -558,6 +567,7 @@ export class Menu {
     $("c-rules").textContent = s.modes[choices.mode].rules
     $("c-summary").textContent = [
       s.menu.minutes(choices.minutes),
+      ...(this.settings.lastTime ? [s.static[this.settings.lastTime]] : []),
       s.menu.bots(choices.bots),
       s.levels[choices.level].name,
       s.menu.reach[choices.reach],

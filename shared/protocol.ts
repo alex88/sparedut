@@ -1,3 +1,4 @@
+import { TIMES, type TimeOfDay } from "./day.ts"
 /**
  * Messages between client and server (JSON over WebSocket).
  * Client messages are validated with zod: the server doesn't trust them.
@@ -75,6 +76,7 @@ export const RoomCode = z.string().trim().toUpperCase().length(4)
 
 /** What every `create` carries, whatever its reach. */
 const createRoom = {
+  timeOfDay: z.enum(TIMES).optional(),
   t: z.literal("create"),
   mode: z.enum(ROOM_MODE_IDS as [RoomModeId, ...RoomModeId[]]),
   map: z.enum(ROOM_MAP_IDS as [RoomMapId, ...RoomMapId[]]),
@@ -185,6 +187,7 @@ export type RoomSummary = Reached<Access> & {
 }
 
 export type RoomInfo = RoomSummary & {
+  readonly timeOfDay?: TimeOfDay
   readonly hostId: string
   readonly minutes: number
   readonly level: BotLevel

@@ -30,6 +30,7 @@ import { Controls, trackedIn } from "./controls.ts"
 import { boardHtml, esc, fmtClock, Hud, rosterHtml } from "./hud.ts"
 import { lang, t } from "./i18n.ts"
 import { Playback, clipOf, deathCamera, followThrough, killcamCue, KILLCAM_LEAD, KILLCAM_SECONDS, poseOf, shortlist, type Frame, type Clip } from "./replays.ts"
+import { daylightProgress } from "../shared/day.ts"
 import type { LoadingStep } from "./loading.ts"
 import type { Look } from "./looks.ts"
 import type { Menu } from "./menu.ts"
@@ -247,6 +248,7 @@ export class Game {
   private shake = 0
   private aimBlend = 0
   private kickPitch = 0
+  private dayProgress = 0
   private seed = 1
   private lastPhase = ""
   /** Been on the map, alive, since the room was last in its Muster: somebody who has not is not shown a death. */
@@ -2404,9 +2406,13 @@ export class Game {
         const carrier = f.by === this.me && b ? { x: b.x, y: b.y, z: b.z } : this.interpolated(f.by)
         return { pos: carrier ? [carrier.x, carrier.y + 2.1, carrier.z] : bases[team], state: "carried" }
       }
+      if (s.phase.tag === "Muster") this.dayProgress = 0
+      else if (s.phase.tag === "Live") this.dayProgress = daylightProgress(s.tick, s.phase.ends, this.room?.minutes ?? 0)
       world.update(paused ? 0 : dt, t, {
         trace: this.physics.raycast,
         weatherTime: s.tick * DT,
+        timeOfDay: this.room?.timeOfDay,
+        dayProgress: this.dayProgress,
         pickups: pickupsOf(s.pickups),
         // The markers of the objective in force only: the mode's in a room, the current step's in a training.
         flags: s.objective === "frico" ? { benandanti: flagPos("benandanti"), malandanti: flagPos("malandanti") } : null,

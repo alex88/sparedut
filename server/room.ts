@@ -63,6 +63,7 @@ export interface Member {
 
 /** A room's settings. Read the password of its access only through `admits`. */
 export type RoomSettings = Reached<RoomAccess> & {
+  readonly timeOfDay?: RoomInfo["timeOfDay"]
   readonly mode: ModeId
   readonly map: MapId
   readonly minutes: number
@@ -609,6 +610,7 @@ export class Room {
       ...this.summary(),
       hostId: this.hostId,
       minutes: this.settings.minutes,
+      ...(this.settings.timeOfDay && { timeOfDay: this.settings.timeOfDay }),
       level: this.level,
       ff: this.settings.ff,
       roster: [...this.members.values()].map((m) => ({ id: m.id, name: m.name, team: m.team, primary: this.primaryOf(m), ready: m.ready, bot: m.bot, away: false, place: m.place }))

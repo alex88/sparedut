@@ -140,6 +140,7 @@ export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
       uCloudDark: { value: v(p.cloudDark) },
       uCloudLit: { value: v(p.cloudLit) },
       uCloudAlpha: { value: p.cloudAlpha },
+      uClock: { value: 0 },
       uStars: { value: p.stars }
     },
     vertexShader: /* glsl */ `

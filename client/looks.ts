@@ -498,7 +498,7 @@ function createRealLook(renderer: THREE.WebGLRenderer, textureLimit: number): Lo
     }
     env ??= fallback!
     scene.environment = env
-    scene.environmentIntensity = env === fallback ? 0.21 : 0.39
+    scene.environmentIntensity = env === fallback ? 0.21 : 0.39 * (1 - .86 * (scene.userData.night ?? 0))
     if (overlay) {
       restyle(overlay.scene, seen, relieved)
       // Standalone model previews have no map lighting.
@@ -508,7 +508,7 @@ function createRealLook(renderer: THREE.WebGLRenderer, textureLimit: number): Lo
       }
     }
     // the night is exposed longer, or the grade leaves it black
-    renderer.toneMappingExposure = exposure * (1.04 + 0.89 * night)
+    renderer.toneMappingExposure = exposure * (1.04 + 0.89 * night - .61 * (scene.userData.night ?? 0))
   }
 
   return {

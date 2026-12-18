@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import { archPoints, boxAt, cylBetween, faceMatrix, quad, type V } from "./geo.ts"
+import { lanterns } from "./time.ts"
 import type { K, SceneryKit } from "./scenery.ts"
 
 type Stonework = Pick<SceneryKit, "B" | "C">
@@ -84,6 +85,7 @@ export function elevation({ B, C }: Stonework, origin: V, normal: V, depthScale 
   }
   function lantern(x: number, y: number, offset = 0.06) {
     const z = offset + 0.45
+    lanterns(B).push(new THREE.Vector3(x, y, z + .14).applyMatrix4(basis))
     block("ferro", iron, x, y + 0.31, offset, 0.14, 0.51, 0.11)
     rod([x, y + 0.56, offset], [x, y + 0.56, z], 0.032)
     rod([x, y + 0.24, offset], [x, y + 0.56, z], 0.024)
