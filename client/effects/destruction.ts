@@ -170,7 +170,7 @@ export function destruction(root: THREE.Object3D, ground: (x: number, z: number)
     if (normal.dot(direction) > 0) normal.negate()
     return { point, direction, normal, scale: 1.35, surface: found.glass ? "glass" : "wood" }
   }
-  function rubble(point: THREE.Vector3, normal: THREE.Vector3, count: number) {
+  function rubble(point: THREE.Vector3, normal: THREE.Vector3, count: number, tint = "#b5a28a") {
     for (let i = 0; i < count; i++) {
       const scale = 0.05 + random() * 0.14
       const v = new THREE.Vector3(random() * 3 - 1.5, random() * 4, random() * 3 - 1.5).addScaledVector(normal, 1 + random() * 3)
@@ -179,7 +179,7 @@ export function destruction(root: THREE.Object3D, ground: (x: number, z: number)
         point.clone().addScaledVector(normal, 0.18),
         v,
         new THREE.Vector3(scale, scale * 0.76, scale * 1.35),
-        new THREE.Color("#b5a28a").multiplyScalar(0.63 + random() * 0.58)
+        new THREE.Color(tint).multiplyScalar(0.63 + random() * 0.58)
       )
     }
   }

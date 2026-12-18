@@ -24,7 +24,7 @@ const bend = {
  * The instances have independent rotation and non-uniform scale. */
 export function windShader(source: string, plant: keyof typeof bend) {
   return (
-    `uniform vec2 uFlow; uniform float uBreezeTime;
+    `uniform vec2 uFlow; uniform float uBreezeTime; uniform vec3 uWalkers[4];
 ` +
     source.replace(
       "#include <begin_vertex>",
@@ -36,6 +36,12 @@ export function windShader(source: string, plant: keyof typeof bend) {
       float gust = .44 + .34*sin(phase) + .21*sin(phase*1.72 - uBreezeTime*2.7);
       float flutter = sin(phase*4. + dot(position,vec3(3.,4.,5.)) + uBreezeTime*5.);
       vec2 sway = (uFlow*gust + vec2(-uFlow.y,uFlow.x)*flutter*.16) * (${bend[plant]});
+      ${plant === "reed" || plant === "grass" ? `
+      for (int j=0;j<4;j++) {
+        vec3 away=origin-uWalkers[j];
+        float f=max(0.,1.-1.65*dot(away,away));
+        sway+=away.xz*f*f*smoothstep(0.,.21,position.y)*.86;
+      }` : ""}
       vec3 offset = vec3(sway.x, -dot(sway,sway)*.21, sway.y);
       for (int i=0;i<3;i++) {
         vec3 axis = instanceMatrix[i].xyz;
@@ -47,7 +53,7 @@ export function windShader(source: string, plant: keyof typeof bend) {
   )
 }
 
-export function animatePlants(root: THREE.Group, flow: THREE.Vector2, time: { value: number }) {
+export function animatePlants(root: THREE.Group, flow: THREE.Vector2, time: { value: number }, feet = Array.from({ length: 4 }, () => new THREE.Vector3(0, -1000, 0))) {
   const seen = new Set<THREE.Material>()
   const patch = (m: THREE.Material, kind: keyof typeof bend) => {
     if (seen.has(m)) return
@@ -57,6 +63,7 @@ export function animatePlants(root: THREE.Group, flow: THREE.Vector2, time: { va
     m.customProgramCacheKey = () => key + "-wind-" + kind
     m.onBeforeCompile = (sh, renderer) => {
       previous.call(m, sh, renderer)
+      sh.uniforms.uWalkers = { value: feet }
       sh.uniforms.uFlow = { value: flow }
       sh.uniforms.uBreezeTime = time
       sh.vertexShader = windShader(sh.vertexShader, kind)

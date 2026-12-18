@@ -8,7 +8,7 @@ import { localWeather, weather } from "./weather.ts"
 import { terrainSurface } from "./streets.ts"
 import { rng } from "./geo.ts"
 import type { SceneryKit } from "./scenery.ts"
-import type { Quality } from "../contracts.ts"
+import type { Quality, WorldFrame } from "../contracts.ts"
 import { canvasTexture } from "../models/kit.ts"
 
 /** One metre-scale noise texture with independent channels for grime, plaster chips and mineral flecks. */
@@ -182,6 +182,7 @@ export function atmosphere(kit: SceneryKit, sun: THREE.DirectionalLight, hemi: T
   const contact = surfaces(kit, relief)
   const time = { value: 0 }
   const viewTime = { value: 0 }
+  const feet = Array.from({ length: 4 }, () => new THREE.Vector3(0, -1000, 0))
   const flow = new THREE.Vector2(...WIND[map.id])
   const reduced = matchMedia("(prefers-reduced-motion: reduce)")
   const birds = flock(map, time)
@@ -286,7 +287,7 @@ export function atmosphere(kit: SceneryKit, sun: THREE.DirectionalLight, hemi: T
       sky.uniforms.uClimate = skyWeather.uniforms.uClimate
       sky.uniforms.uFlow.value = flow
       sky.uniforms.uTime = time
-      animatePlants(root, flow, time)
+      animatePlants(root, flow, time, feet)
       root.add(birds.birds)
       const lit = (kit.flues ?? []).filter((_, i) => i % (snow ? 3 : map.id === "sagre" ? 11 : 6) === 0)
       if (lit.length) {
@@ -295,7 +296,18 @@ export function atmosphere(kit: SceneryKit, sun: THREE.DirectionalLight, hemi: T
       }
       mirror?.install(root, MATS.acqua, viewTime)
     },
-    update(t: number, eye: THREE.Vector3, weatherTime: number) {
+    update(t: number, eye: THREE.Vector3, weatherTime: number, walkers: WorldFrame["walkers"] = []) {
+      // Only the four nearest sets of feet bend grass. Reuse the uniform array.
+      for (const foot of feet) foot.set(0, -1000, 0)
+      for (const p of walkers) {
+        const d = eye.distanceToSquared(p)
+        if (d >= 18 * 18) continue
+        let end = feet.length
+        while (end && eye.distanceToSquared(feet[end - 1]) > d) end--
+        if (end === feet.length) continue
+        for (let j = feet.length - 1; j > end; j--) feet[j].copy(feet[j - 1])
+        feet[end].copy(p)
+      }
       // Reflections still follow the camera when decorative motion is disabled.
       viewTime.value = t
       time.value = reduced.matches ? 0 : t

@@ -21,6 +21,7 @@ import { graphics } from "./graphics.ts"
 import { lanterns, skyClock, streetLights } from "./world/time.ts"
 import { registerSun } from "./world/daylight.ts"
 import { visibility } from "./world/visibility.ts"
+import { streetLife } from "./world/streetlife.ts"
 import { atmosphere } from "./world/atmosphere.ts"
 import { createDynamic } from "./world/dynamic.ts"
 import { beginElevations, buildGlemone, chest, cistern, foothills, houses, lancet, plazaWall, townElevation } from "./world/maps/glemone.ts"
@@ -954,6 +955,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   const scars = createScars(root, air.tiles, dyn.barriers)
   await pause()
   const damage = destruction(root, groundAt, () => { renderer.shadowMap.needsUpdate = true })
+  const props = streetLife(root, map, groundAt, damage.rubble)
   let received = false
   await pause()
   const cull = visibility(root, map)
@@ -1037,9 +1039,14 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   return {
     setQuality,
     root,
-    blast: damage.blast,
+    blast(at, radius, trace) {
+      props.blast(at, radius, trace)
+      damage.blast(at, radius, trace)
+    },
     impact(from, at, weapon) {
+      const loose = props.shot(from, at)
       const broken = damage.shot(from, at)
+      if (loose) return loose
       if (broken) return broken
       const hit = scars.impact(from, at, weapon)
       if (hit && ["plaster", "brick", "stone"].includes(hit.surface) && hit.scale >= 1)
@@ -1050,6 +1057,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
     resetDamage() {
       scars.clear()
       damage.reset()
+      props.reset()
       closed.fill(true)
       received = false
       dyn.resetDoors()
@@ -1078,7 +1086,8 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
         clockHands[1].rotation.z = -(min / 60) * Math.PI * 2
       }
       cull(frame.camera, detailQuality, details.vegetation, details.reflections)
-      air.update(t, frame.camera.position, frame.weatherTime ?? t)
+      props.update(dt, t, frame.walkers, frame.trace)
+      air.update(t, frame.camera.position, frame.weatherTime ?? t, frame.walkers)
       const glow = clock(frame.timeOfDay, frame.dayProgress ?? 0, details.shadows === "alta")
       if (scene.userData.night !== sun.userData.night) {
         scene.userData.night = sun.userData.night

@@ -2410,6 +2410,7 @@ export class Game {
       if (s.phase.tag === "Muster") this.dayProgress = 0
       else if (s.phase.tag === "Live") this.dayProgress = daylightProgress(s.tick, s.phase.ends, this.room?.minutes ?? 0)
       world.update(paused ? 0 : dt, t, {
+        walkers: s.players.filter(p => (p.f & FLAG_BIT.alive) && (p.f & FLAG_BIT.grounded)),
         trace: this.physics.raycast,
         weatherTime: s.tick * DT,
         timeOfDay: this.room?.timeOfDay,

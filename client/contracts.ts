@@ -26,6 +26,7 @@ export interface FlagVisual {
   readonly state: "base" | "carried" | "dropped"
 }
 export interface WorldFrame {
+  readonly walkers?: readonly { x: number; y: number; z: number }[]
   /** Simulation time shared by clients, independent of the local animation clock. */
   readonly trace?: PhysicsWorld["raycast"]
   readonly weatherTime?: number
