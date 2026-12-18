@@ -9,6 +9,7 @@ import type { PhysicsWorld } from "../shared/physics.ts"
 import { allied, outsideStorm, owned } from "../shared/sim/rules.ts"
 import type { PlayerView, WorldView } from "../shared/sim/view.ts"
 import { usesAmmo, WEAPONS, type WeaponId } from "../shared/weapons.ts"
+import { manoeuvre, type Contact, type Squad } from "./tactics.ts"
 import { nearestNode, route, type NavGraph } from "./nav.ts"
 
 const SKILL = {
@@ -48,13 +49,17 @@ export class BotBrain {
   private revHold = 0
   private role: "attack" | "defend"
   private roam = 0
+  private contact?: Contact
+  private order?: Contact & { cover: boolean }
+  private reconsider = 0
 
   constructor(
     readonly id: string,
     public level: BotLevel,
     private readonly graph: NavGraph,
     private readonly physics: PhysicsWorld,
-    seed: number
+    seed: number,
+    private readonly squad?: Squad
   ) {
     this.role = seed % 3 === 0 ? "defend" : "attack"
     this.roam = seed * 7
@@ -63,8 +68,10 @@ export class BotBrain {
   think(world: WorldView): PlayerInput {
     this.tick++
     const me = world.players.find((p) => p.session === this.id)
-    if (!me || !me.alive) {
+    if (!me || !me.alive || world.phase.tag !== "Live") {
       this.path = []
+      this.contact = this.order = undefined
+      this.reconsider = 0
       this.target = null
       this.seen = 0
       this.revHold = 0
@@ -123,13 +130,54 @@ export class BotBrain {
     // Mines at its feet, now and then, when nobody is around.
     if (!enemy && a.mines > 0 && this.level !== "zovin" && (this.tick + this.roam) % 900 === 0) buttons |= BUTTON.mine
 
+    // Hearing and team reports guide navigation only. Shooting still
+    // requires the bot's own continuous sight and reaction delay.
+    const objective = this.pushesObjective(world, me)
+    const tactics = this.level !== "zovin" && !world.training ? this.squad : undefined
+    if (tactics) {
+      if (enemy && this.seen >= skill.reaction) {
+        this.contact = { at: [enemy.body.x, enemy.body.y, enemy.body.z], until: world.tick + 155 }
+        if (this.seen === skill.reaction || this.seen % 15 === 0) tactics.spot(me, enemy, world.tick)
+      } else if (this.contact && world.tick >= this.contact.until) this.contact = undefined
+      if (this.order && world.tick >= this.order.until) {
+        this.order = undefined
+        this.path = []
+      }
+      if (objective || patient || chasing || cutter || enemyDist < 4) {
+        if (this.order) this.path = []
+        this.order = undefined
+      } else if (world.tick >= this.reconsider) {
+        const call = tactics.call(world, me)
+        const threat = this.contact ?? call
+        const hurt = me.hp < 43 || a.action._tag === "reload" || (usesAmmo(a.current) && !a.ammo[a.current].mag)
+        if (threat && (!this.order || hurt && !this.order.cover)) {
+          const cover = hurt || (!call && this.seen > 95 && !this.fireHeld)
+          const flank = call && Math.hypot(call.at[0]-threat.at[0],call.at[2]-threat.at[2]) < 8
+          if (cover || flank) {
+            const move = cover || !call ? "cover" : tactics.flank(call, me)
+            const at = manoeuvre(this.graph, this.physics.lineOfSight, me.body, threat.at, move)
+            if (at && (!world.storm || !outsideStorm(world.storm, { x:at[0], z:at[2] }))) {
+              this.order = { at, until: world.tick + (cover ? 132 : 174), cover }
+              this.path = []
+            }
+          }
+        }
+        if (!threat && !enemy) this.contact = tactics.heard(world, me)
+        this.reconsider = world.tick + 24 + Math.abs(this.roam % 13)
+      }
+    }
+
     // Where to go.
+    let investigate = tactics && !objective && !enemy && (world.rules.mode === "bataie" || world.rules.mode === "tampieste")
+      ? this.contact ?? tactics.call(world, me) : undefined
+    if (investigate && world.storm && outsideStorm(world.storm, { x: investigate.at[0], z: investigate.at[2] })) investigate = undefined
+    const order = this.order
     const goal: V3 = patient
       ? [patient.body.x, patient.body.y, patient.body.z]
       : chasing && enemy
         ? [enemy.body.x, enemy.body.y, enemy.body.z]
-        : this.chooseGoal(world, me)
-    const goalMoved = !this.goal || Math.hypot(this.goal[0] - goal[0], this.goal[2] - goal[2]) > 6
+        : order?.at ?? investigate?.at ?? this.chooseGoal(world, me)
+    const goalMoved = !this.goal || Math.abs(this.goal[1] - goal[1]) > 1.5 || Math.hypot(this.goal[0] - goal[0], this.goal[2] - goal[2]) > 6
     if (goalMoved || this.path.length === 0) {
       this.goal = goal
       const from = nearestNode(this.graph, me.body)
@@ -183,7 +231,7 @@ export class BotBrain {
       const wantDist = weapon === "cjampanili" ? 30 : weapon === "doplete" || weapon === "mescul" || weapon === "miedi" ? 3 : 12
       mz = enemyDist > wantDist + 4 ? 1 : enemyDist < wantDist - 4 ? -0.6 : 0
       // Whoever has an objective runs and guns: the frico won't carry itself.
-      if (waypoint && this.pushesObjective(world, me)) {
+      if (waypoint && objective) {
         const dx = waypoint[0] - me.body.x
         const dz = waypoint[2] - me.body.z
         const d = Math.hypot(dx, dz) || 1
@@ -231,6 +279,28 @@ export class BotBrain {
       if (WEAPONS[a.current].magazine > 0 && ammo.mag < WEAPONS[a.current].magazine * 0.5 && ammo.reserve > 0) buttons |= BUTTON.reload
     }
 
+    // Move along the selected walkable route independently of the aim
+    // direction. Do not jump or sprint out of cover while reloading.
+    if (order) {
+      const near = dist2(order.at, me) < 1.6 && Math.abs(me.body.y - order.at[1]) < 1.5
+      if (near) {
+        mx = mz = 0
+        if (!order.cover) {
+          this.order = undefined
+          this.path = []
+        } else buttons |= BUTTON.crouch
+      } else {
+        const at = waypoint ?? goal
+        const angle = Math.atan2(-(at[0]-me.body.x), -(at[2]-me.body.z)) - this.yaw
+        mx = -Math.sin(angle)
+        mz = Math.cos(angle)
+      }
+      buttons &= ~(BUTTON.jump | BUTTON.sprint)
+      if (!near && order.cover && mz > .75 && !enemy && a.action._tag !== "reload") buttons |= BUTTON.sprint
+      if (order.cover && a.ammo[a.current].reserve && a.ammo[a.current].mag < WEAPONS[a.current].magazine / 2)
+        buttons = (buttons & ~(BUTTON.fire | BUTTON.sprint)) | BUTTON.reload
+    }
+
     // The Motosee: a rev begun is held through, even between one enemy and the next.
     if (WEAPONS[weapon].mode === "held") {
       if (buttons & BUTTON.fire) this.revHold = REV_HOLD
@@ -242,10 +312,10 @@ export class BotBrain {
 
     // Stuck? Jump and recompute.
     const moved = Math.hypot(me.body.x - this.lastPos.x, me.body.z - this.lastPos.z)
-    if (mz > 0.5 && moved < 0.02) this.stuckTimer++
+    if ((order ? Math.hypot(mx, mz) : mz) > 0.5 && moved < 0.02) this.stuckTimer++
     else this.stuckTimer = Math.max(0, this.stuckTimer - 2)
     this.lastPos = { x: me.body.x, z: me.body.z }
-    if (this.stuckTimer > 40) {
+    if (this.stuckTimer > 40 && !(buttons & BUTTON.crouch)) {
       buttons |= BUTTON.jump
       mx = this.strafe
       if (this.stuckTimer > 90) {
@@ -314,7 +384,15 @@ export class BotBrain {
     if (mode === "tampieste" && world.storm && Math.hypot(me.body.x - world.storm.x, me.body.z - world.storm.z) > world.storm.radius * 0.8) {
       return [world.storm.x, me.body.y, world.storm.z]
     }
-    // Bataie: towards the nearest enemy, or roaming the map.
+    // Once a report expires, search a new sector instead of tracking
+    // a hidden player's exact coordinates through walls.
+    if (this.squad && this.level !== "zovin" && !world.training) {
+      const points = this.graph.points
+      const next = points[Math.abs(this.roam) % points.length]
+      if (dist2(next, me) < 4 || this.tick % 460 === 0) this.roam += 17
+      return points[Math.abs(this.roam) % points.length]
+    }
+    // Training and beginner bots follow the original simple pursuit.
     const enemies = world.players.filter((p) => p.alive && p.session !== me.session && !allied(world.rules, team, p.team))
     if (enemies.length) {
       const pick = enemies[Math.abs(this.roam) % enemies.length]

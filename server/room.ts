@@ -28,7 +28,8 @@ import { isTraining, TRAINING, type StationId } from "../shared/training/index.t
 import { teamSwitch } from "../shared/teams.ts"
 import { STATION_BOT_PRIMARY, type StationBot } from "../shared/training/station.ts"
 import type { TrainingStart } from "../shared/training/start.ts"
-import type { PrimaryId } from "../shared/weapons.ts"
+import { WEAPONS, type PrimaryId } from "../shared/weapons.ts"
+import { Squad } from "./tactics.ts"
 import { BotBrain } from "./bot.ts"
 import { navGraph } from "./nav.ts"
 import { botsOf, FoeBrain, postOf, RouteBrain, stationGraph, stationOf, type Brain } from "./station-bot.ts"
@@ -82,6 +83,7 @@ export class Room {
   readonly physics: PhysicsWorld
   readonly sim: Sim
   readonly members = new Map<string, Member>()
+  private squad = new Squad()
   private bots = new Map<string, BotBrain>()
   /** A training's bots: the current station's, kept present by `keepStationBots`. */
   private stationBots = new Map<string, Brain>()
@@ -196,7 +198,7 @@ export class Room {
     if (this.full) return
     const primaries: PrimaryId[] = ["cramar", "cramar", "doplete", "cjampanili", "mulin", "miedi", "gjalinis", "cramar", "motosee"]
     const id = this.seatBot(team, (n) => primaries[n % primaries.length], null)
-    this.bots.set(id, new BotBrain(id, this.level, navGraph(this.physics), this.physics, botCounter))
+    this.bots.set(id, new BotBrain(id, this.level, navGraph(this.physics), this.physics, botCounter, this.squad))
   }
 
   /**
@@ -431,10 +433,18 @@ export class Room {
     this.startSent = false
     // Entering the Muster clears every ready mark: the members must see it.
     const mustered = before !== "Muster" && world.phase.tag === "Muster"
+    if (mustered) this.squad.clear()
     if (mustered) for (const m of this.humans) m.ready = false
     const swapped = (this.training && this.keepStationBots()) || this.seatWaiting()
     const respawned = events.some((e) => e.t === "spawn") && this.takeRespawnedPrimaries()
     for (const e of events) {
+      if (e.t === "shot" && this.bots.size && WEAPONS[e.w].mode !== "melee" && WEAPONS[e.w].mode !== "held") {
+        const shooter = world.players.find(p => p.session === e.s)
+        if (shooter) this.squad.gunshot(shooter, e.o, world.tick)
+      } else if (e.t === "launch" && this.bots.size && (e.k === "gjaline" || e.k === "frico")) {
+        const shooter = world.players.find(p => p.session === e.s)
+        if (shooter) this.squad.gunshot(shooter, [shooter.body.x, shooter.body.y, shooter.body.z], world.tick)
+      }
       this.events.push(e)
       // Bots are furlans: now and then they comment.
       if (e.t === "kill" && e.k && this.bots.has(e.k) && Math.random() < 0.18) {
