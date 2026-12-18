@@ -121,7 +121,7 @@ export const cloudField = `
 `
 
 /** Sky on a unit sphere drawn at the far plane (no need to make it big). */
-export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di"): THREE.Mesh {
+export function makeSky(sunDir: THREE.Vector3, sky: Sky = "di") {
   const p = SKIES[sky]
   const v = (c: V3) => new THREE.Vector3(...c)
   const mat = new THREE.ShaderMaterial({
@@ -396,7 +396,11 @@ function hillsideForest(geo: THREE.PlaneGeometry, r: () => number, id: MapId) {
   canopy.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("fogColor", "fogColor * 0.51"))
   }
-  return trees.build(boughs, canopy)
+  const forest = trees.build(boughs, canopy)
+  // Cull whole hillside patches, keeping all trees inside a visible patch.
+  forest.userData.range = Infinity
+  forest.userData.hillside = true
+  return forest
 }
 
 /** Sample more closely near the player. Include the four exact map edges

@@ -85,6 +85,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   setAnisotropy(renderer.capabilities.getMaxAnisotropy())
   const tex = await makeTextures()
   const atlas = makeAtlas()
+  const sheets = new Set([atlas.texture])
   const R = rng(2024)
   const gemona = map.id === "glemone"
   const scenery = map.id === "glemone" ? null : SCENERY[map.id]
@@ -92,6 +93,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   const { blocks: BLOCKS, wedges: WEDGES, buildings: BUILDINGS, jumpPads: JUMP_PADS, bounds: BOUNDS } = map
   /** Everything belonging to the map: removed in one go on map change. */
   const root = new THREE.Group()
+  root.userData.mapRoot = true
   root.name = `mappa-${map.id}`
   scene.add(root)
 
@@ -148,8 +150,12 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   await pause()
   const pmrem = new THREE.PMREMGenerator(renderer)
   const envScene = new THREE.Scene()
-  envScene.add(makeSky(sunDir, skyKind))
-  const envMap = pmrem.fromScene(envScene, 0, 0.1, 10).texture
+  const probe = makeSky(sunDir, skyKind)
+  envScene.add(probe)
+  const environment = pmrem.fromScene(envScene, 0, 0.1, 10)
+  const envMap = environment.texture
+  probe.geometry.dispose()
+  probe.material.dispose()
   pmrem.dispose()
 
   // --- materials ---
@@ -796,6 +802,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   // --- 9b. the other maps' scenery ---------------------------------------------------------
   const paint = (specs: readonly SignSpec[]) => {
     const { texture, regions } = makeSignSheet(specs)
+    sheets.add(texture)
     const material = new THREE.MeshLambertMaterial({ map: texture, alphaTest: 0.5, side: THREE.DoubleSide })
     material.name = "insegnis"
     return { material, regions }
@@ -1104,12 +1111,17 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
         if (mesh instanceof THREE.InstancedMesh) mesh.dispose()
         mesh.geometry?.dispose()
         const m = mesh.material
-        if (m) for (const x of Array.isArray(m) ? m : [m]) x.dispose()
+        if (m) for (const x of Array.isArray(m) ? m : [m]) {
+          if ("map" in x && x.map instanceof THREE.Texture && x.map.userData.mapLocal) sheets.add(x.map)
+          x.dispose()
+        }
       })
       sun.shadow.map?.dispose()
       indirect.dispose()
       air.dispose()
-      envMap.dispose()
+      if (scene.environment === envMap) scene.environment = null
+      environment.dispose()
+      for (const sheet of sheets) sheet.dispose()
     },
     menuCamera(t: number, camera: THREE.PerspectiveCamera) {
       const s = (t / PERIOD) % 1

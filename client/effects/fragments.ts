@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { instances } from "../instances.ts"
 import type { P3, Quality } from "../contracts.ts"
 import type { ProjectileKind } from "../../shared/weapons.ts"
 import { finishes, type Strike } from "./surfaces.ts"
@@ -316,12 +317,7 @@ export function fragments(scene: THREE.Scene) {
         mesh.setMatrixAt(n, matrix.compose(f.p, q, scale))
         mesh.setColorAt(n++, colour)
       }
-      mesh.visible = n > 0
-      mesh.count = n
-      if (n) {
-        mesh.instanceMatrix.needsUpdate = true
-        mesh.instanceColor!.needsUpdate = true
-      }
+      instances(mesh, n)
     }
   }
   return { start, update, strike }

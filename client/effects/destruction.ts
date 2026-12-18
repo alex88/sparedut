@@ -1,6 +1,7 @@
 /** Furniture follows the server's destructible cover snapshots. Panes and
  * shutter leaves dress solid walls, so their fragments are purely visual. */
 import * as THREE from "three"
+import { instances } from "../instances.ts"
 import type { DoorDef } from "../../shared/map.ts"
 import type { PhysicsWorld } from "../../shared/physics.ts"
 import type { P3, Quality } from "../contracts.ts"
@@ -80,6 +81,8 @@ export function destruction(root: THREE.Object3D, ground: (x: number, z: number)
   const add = (g: THREE.BufferGeometry, m: THREE.Material) => {
     const mesh = new THREE.InstancedMesh(g, m, cap)
     mesh.name = "fragments"
+    // Include the instance-colour shader in the initial compile.
+    mesh.setColorAt(0, new THREE.Color())
     mesh.count = 0
     mesh.frustumCulled = false
     mesh.visible = false
@@ -260,11 +263,7 @@ export function destruction(root: THREE.Object3D, ground: (x: number, z: number)
       batch.setMatrixAt(batch.count, tmp)
       batch.setColorAt(batch.count++, c.tint)
     }
-    for (const batch of batches) {
-      batch.visible = batch.count > 0
-      batch.instanceMatrix.needsUpdate = true
-      if (batch.instanceColor) batch.instanceColor.needsUpdate = true
-    }
+    for (const batch of batches) instances(batch, batch.count)
   }
   const turn = new THREE.Quaternion(),
     rotation = new THREE.Euler()

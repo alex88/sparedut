@@ -4,6 +4,7 @@
  * the mitraie turrets that turn and heat up, the doors to break down, the casot's panel to tear off.
  */
 import * as THREE from "three"
+import { instances } from "../instances.ts"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 import { distantWeapon } from "../models/detailed.ts"
@@ -373,20 +374,33 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
   // --- pickups ---
   const pickMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1, envMap, emissive: "#3a2410", emissiveIntensity: 0.6 })
   const ghostMat = new THREE.MeshBasicMaterial({ color: "#fff4dc", transparent: true, opacity: 0.16, depthWrite: false })
-  const geos = new Map<PickupKind, THREE.BufferGeometry>()
-  const ringGeo = new THREE.RingGeometry(0.45, 0.62, 32)
-  ringGeo.rotateX(-Math.PI / 2)
+  // One additive draw for the floor rings. The pickups themselves
+  // share a pair of batches per shape (solid and waiting to respawn).
+  const ringGeo = new THREE.RingGeometry(0.45, 0.62, 32).rotateX(-Math.PI / 2)
+  const batch = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, PICKUPS.length))
+    mesh.count = 0
+    mesh.frustumCulled = false
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    scene.add(mesh)
+    return mesh
+  }
+  const rings = batch(ringGeo, glowMaterial("#ffffff", .55))
+  rings.setColorAt(0, new THREE.Color())
+  const shapes = new Map<PickupKind, { solid: THREE.InstancedMesh; ghost: THREE.InstancedMesh }>()
   const pickups = PICKUPS.map((p, i) => {
-    const geo = geos.get(p.kind) ?? pickupGeo(p.kind)
-    geos.set(p.kind, geo)
-    const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(geo, pickMat)
-    mesh.castShadow = false
-    mesh.position.set(p.at[0], p.at[1] + 1, p.at[2])
-    const ring = new THREE.Mesh(ringGeo, glowMaterial(KIND_GLOW[p.kind], 0.55))
-    ring.position.set(p.at[0], p.at[1] + 0.04, p.at[2])
-    scene.add(mesh, ring)
-    return { mesh, ring, phase: i * 1.7, y: p.at[1] + 1 }
+    let pair = shapes.get(p.kind)
+    if (!pair) {
+      const geo = pickupGeo(p.kind)
+      shapes.set(p.kind, pair = { solid: batch(geo, pickMat), ghost: batch(geo, ghostMat) })
+    }
+    const [x, y, z] = p.at
+    const bounds = new THREE.Sphere(new THREE.Vector3(x, y + .65, z), 1.4)
+    return { ...pair, phase: i * 1.7, x, y, z, bounds, colour: new THREE.Color(KIND_GLOW[p.kind]) }
   })
+  const parts = [rings, ...Array.from(shapes.values()).flatMap(p => [p.solid, p.ghost])]
+  const transform = new THREE.Matrix4()
+  const view = new THREE.Frustum()
 
   // --- frico flags ---
   const flags = TEAMS.map((team) => {
@@ -694,17 +708,22 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
         storm.scale.set(s.radius, 1, s.radius)
         stormMat.uniforms.uTime.value = t
       }
+      const eye = frame.camera
+      view.setFromProjectionMatrix(transform.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse))
+      for (const mesh of parts) mesh.count = 0
       pickups.forEach((p, i) => {
         const state = frame.pickups[i] ?? "up"
-        const on = state === "up"
-        p.mesh.visible = state !== "absent"
-        p.mesh.material = on ? pickMat : ghostMat
-        p.mesh.position.y = p.y + Math.sin(t * 2 + p.phase) * 0.12
-        p.mesh.rotation.y = t * 1.3 + p.phase
-        p.ring.visible = on
-        const s = 1 + Math.sin(t * 3 + p.phase) * 0.08
-        p.ring.scale.set(s, 1, s)
+        if (state === "absent") return
+        if (map.id !== "maran" && map.id !== "predil" && !view.intersectsSphere(p.bounds)) return
+        const mesh = state === "up" ? p.solid : p.ghost
+        const y = p.y + 1 + Math.sin(t * 2 + p.phase) * .12
+        mesh.setMatrixAt(mesh.count++, transform.makeRotationY(t * 1.3 + p.phase).setPosition(p.x, y, p.z))
+        if (state !== "up") return
+        const size = 1 + Math.sin(t * 3 + p.phase) * .08
+        rings.setColorAt(rings.count, p.colour)
+        rings.setMatrixAt(rings.count++, transform.makeScale(size, 1, size).setPosition(p.x, p.y + .04, p.z))
       })
+      for (const mesh of parts) instances(mesh, mesh.count)
 
       for (const f of flags) {
         const v = frame.flags?.[f.team]

@@ -4,6 +4,7 @@ import * as THREE from "three"
 import { MAPS } from "../shared/maps/index.ts"
 import type { MapId } from "../shared/map.ts"
 import { createPhysicsWorld, initPhysics, type PhysicsWorld } from "../shared/physics.ts"
+import { WEAPON_IDS } from "../shared/weapons.ts"
 import { createAvatar } from "./avatars.ts"
 import { graphics } from "./graphics.ts"
 import { createFx } from "./fx.ts"
@@ -11,12 +12,14 @@ import type { Stage } from "./game.ts"
 import { t } from "./i18n.ts"
 import { timeSlice, yieldToBrowser, type LoadingStep } from "./loading.ts"
 import { createLook, type LookId } from "./looks.ts"
-import { loadDetailed } from "./models/detailed.ts"
-import { prepareFabric } from "./models/people.ts"
+import { distantWeapon, loadDetailed } from "./models/detailed.ts"
+import { compactOutfit } from "./models/distance.ts"
+import { partsOf, prepareFabric } from "./models/people.ts"
 import { PerfMonitor, type NetStats } from "./perf.ts"
 import type { Settings } from "./settings.ts"
 import { prepareViewmodel } from "./viewmodel.ts"
 import { onViewportChange } from "./viewport.ts"
+import { footShadows } from "./world/contact.ts"
 import { createWorld } from "./world.ts"
 import { elevationsReady } from "./world/maps/glemone.ts"
 
@@ -123,6 +126,42 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
   }
   applySettings()
 
+  // Three releases a shader when its last material is disposed. Keep a
+  // single detached set per renderer so the warmed skin, morph, weapon
+  // and shadow programs survive until real actors appear.
+  let cast: THREE.Group | undefined
+  async function prepareCast() {
+    if (cast) return cast
+    const group = new THREE.Group()
+    group.add(footShadows())
+    for (const team of ["benandanti", "malandanti"] as const) {
+      await yieldToBrowser()
+      const actor = createAvatar(team, "")
+      actor.update(0, {
+        x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, crouch: false, grounded: true,
+        alive: true, weapon: "cramar", firing: false, shield: true, carrier: true, sgnape: false
+      })
+      group.add(actor.object)
+      await yieldToBrowser()
+      const full = partsOf(team)
+      const simplified = compactOutfit(full)
+      // Warm the distant buffers as well as both teams' animated faces.
+      actor.object.traverse(o => {
+        if (o instanceof THREE.Mesh && o.geometry === full.torso)
+          for (const g of Object.values(simplified)) group.add(new THREE.Mesh(g, o.material))
+      })
+    }
+    for (const id of WEAPON_IDS) {
+      const model = distantWeapon(id)
+      if (model) group.add(model.clone())
+    }
+    group.traverse(o => {
+      o.castShadow = false
+      o.frustumCulled = false
+    })
+    return cast = group
+  }
+
   let equipment: Promise<void> | undefined
   const prepare = async (id: MapId, signal: AbortSignal, report: (step: LoadingStep) => void): Promise<Stage | null> => {
     report("world")
@@ -158,18 +197,13 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
       physics = createPhysicsWorld(map)
       physicsOf.set(id, physics)
     }
-    // Build both cached outfits before the first player snapshot, and
-    // compile their materials with the lights used on this particular map.
-    const actors = []
+    const warm = await prepareCast()
+    if (signal.aborted) return null
+    scene.add(warm)
     try {
-      for (const team of ["benandanti", "malandanti"] as const) {
-        await yieldToBrowser()
-        const actor = createAvatar(team, "")
-        // Medium quality keeps the first shadow map for the whole match.
-        actor.object.traverse((part) => { part.castShadow = false })
-        actors.push(actor)
-        scene.add(actor.object)
-      }
+      // Populate the projectile pools before their first live frame.
+      fx.projectiles([["frico", 0, 0, 0], ["gjaline", 0, 0, 0], ["sgnape", 0, 0, 0], ["mine", 0, 0, 0]])
+      fx.projectiles([])
       world.menuCamera(0, camera)
       camera.updateMatrixWorld()
       world.update(0, 0, { pickups: [], flags: null, hill: null, cart: null, storm: null, turrets: [], doors: [], panels: [], lyingPanels: [], gates: [], camera })
@@ -208,10 +242,7 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
       }
     } finally {
       viewmodel.setVisible(false)
-      for (const actor of actors) {
-        actor.object.removeFromParent()
-        actor.dispose()
-      }
+      warm.removeFromParent()
     }
     return { renderer, look, scene, camera, fx, viewmodel, world, physics, createAvatar }
   }

@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import type { Block, MapDef } from "../../shared/map.ts"
+import { actors } from "../models/distance.ts"
 import type { Quality } from "../contracts.ts"
 
 /** A rectangular patch inside a solid wall. An entire detail cluster must
@@ -52,6 +53,8 @@ export function detail(mesh: THREE.InstancedMesh, distance: number, coarse?: THR
 }
 
 function partition(mesh: THREE.InstancedMesh) {
+  const hillside = !!mesh.userData.hillside
+  const size = hillside ? 56 : 6
   const transforms = mesh.instanceMatrix.array.slice()
   const tints = mesh.instanceColor?.array.slice()
   const m = new THREE.Matrix4(),
@@ -62,7 +65,7 @@ function partition(mesh: THREE.InstancedMesh) {
   for (let i = 0; i < mesh.count; i++) {
     mesh.getMatrixAt(i, m)
     const p = m.elements
-    const key = [Math.floor(p[12] / 6), Math.floor(p[13] / 5), Math.floor(p[14] / 6)].join(",")
+    const key = [Math.floor(p[12] / size), Math.floor(p[13] / (hillside ? size : 5)), Math.floor(p[14] / size)].join(",")
     let cell = cells.get(key)
     if (!cell) cells.set(key, (cell = { box: new THREE.Box3(), ids: [] }))
     cell.box.union(bounds.copy(mesh.geometry.boundingBox!).applyMatrix4(m))
@@ -78,7 +81,7 @@ function partition(mesh: THREE.InstancedMesh) {
     mesh.parent!.add(far)
   }
   const groups = Array.from(cells.values(), (c) => {
-    c.box.expandByScalar(0.35)
+    c.box.expandByScalar(hillside ? 2 : 0.35)
     return { ...c, level: -1 }
   })
   const output = far ? [mesh, far] : [mesh]
@@ -97,7 +100,7 @@ function partition(mesh: THREE.InstancedMesh) {
       const d = g.box.distanceToPoint(eye)
       let level = 1
       if (d > end || (!mirror && !mesh.castShadow && !frustum.intersectsBox(g.box))) level = 0
-      else if (d > 5 && !mirror && !mesh.castShadow && walls.some((w) => occluded(eye, g.box, w))) level = 0
+      else if (!hillside && d > 5 && !mirror && !mesh.castShadow && walls.some((w) => occluded(eye, g.box, w))) level = 0
       else if (d > end * 0.56) level = 2
       if (g.level !== level) {
         g.level = level
@@ -143,6 +146,9 @@ export function visibility(root: THREE.Group, map: MapDef) {
     rotation = new THREE.Quaternion()
   let quality = ""
   return (camera: THREE.PerspectiveCamera, q: Quality, vegetation = q, reflections = q === "alta") => {
+    // Players move even when the camera is stationary. Playback has
+    // its own group and retains the original full-detail close-ups.
+    if (root.parent) for (const actor of root.parent.children) actors.get(actor)?.(camera, q)
     const mode = q + vegetation + reflections
     if (
       mode === quality &&

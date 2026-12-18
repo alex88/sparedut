@@ -7,6 +7,7 @@ import * as THREE from "three"
 import type { Fx, P3 } from "./contracts.ts"
 import type { PickupKind } from "../shared/map.ts"
 import { FRICO_SHELL, GJALINE, RAIBL_MINE, SGNAPE_BOMB, type ProjectileKind, type WeaponId } from "../shared/weapons.ts"
+import { instances, uploadPrefix } from "./instances.ts"
 import { turbulence } from "./effects/turbulence.ts"
 import { finishes } from "./effects/surfaces.ts"
 import { createBlasts } from "./effects/blast.ts"
@@ -169,7 +170,10 @@ class Billboards {
       i++
     }
     this.geo.instanceCount = this.n
-    this.pos.needsUpdate = this.col.needsUpdate = this.sr.needsUpdate = true
+    this.mesh.visible = this.n > 0
+    uploadPrefix(this.pos, this.n)
+    uploadPrefix(this.col, this.n)
+    uploadPrefix(this.sr, this.n)
   }
 }
 
@@ -253,9 +257,7 @@ class Debris {
       this.mesh.setMatrixAt(i, this.m)
       i++
     }
-    this.mesh.count = this.n
-    this.mesh.instanceMatrix.needsUpdate = true
-    this.mesh.instanceColor!.needsUpdate = true
+    instances(this.mesh, this.n)
   }
 }
 
@@ -347,9 +349,7 @@ class Tracers {
       this.c[i * 3] = this.cr[i * 3] * br; this.c[i * 3 + 1] = this.cr[i * 3 + 1] * br; this.c[i * 3 + 2] = this.cr[i * 3 + 2] * br
       i++
     }
-    this.mesh.count = this.n
-    this.mesh.instanceMatrix.needsUpdate = true
-    this.mesh.instanceColor!.needsUpdate = true
+    instances(this.mesh, this.n)
   }
 }
 

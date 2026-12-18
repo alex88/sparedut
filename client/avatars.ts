@@ -9,6 +9,7 @@ import { TEAM_INFO } from "../shared/folklore.ts"
 import { WEAPONS, type WeaponId } from "../shared/weapons.ts"
 import { Baker, bakedMaterial, canvasTexture, clamp, damp, flashTex, ramp, rng } from "./models/kit.ts"
 import { blink, followThrough } from "./models/tailoring.ts"
+import { actors, compactOutfit, distant } from "./models/distance.ts"
 import { partsOf, travellerFabric } from "./models/people.ts"
 import { locomotion, SHANK, SOLE, THIGH } from "./models/gait.ts"
 import { faceAim, stance as createStance } from "./models/stance.ts"
@@ -295,6 +296,32 @@ export function createAvatar(team: Team, name: string): Avatar {
     h.scale.x = s
   }
 
+  let far = false
+  function dress() {
+    const outfit = far ? compactOutfit(p) : p
+    pelvis.geometry = outfit.pelvis
+    torso.geometry = outfit.torso
+    head.geometry = outfit.head
+    gear.visible = !far
+    for (const pocket of pouches) pocket.visible = !far
+    for (const l of legs) {
+      l.thigh.geometry = outfit.thigh
+      l.shin.geometry = outfit.shin
+      l.boot.geometry = outfit.boot
+    }
+    for (const a of arms) {
+      a.a.geometry = outfit.arm
+      a.lower.geometry = outfit.forearm
+      a.h.geometry = outfit.hand
+    }
+  }
+  actors.set(object, (camera, quality) => {
+    const next = distant(object.position.distanceTo(camera.position), camera.getEffectiveFOV(), quality, far)
+    if (far === next) return
+    far = next
+    dress()
+  })
+
   return {
     object,
     get fallenAt() {
@@ -471,24 +498,13 @@ export function createAvatar(team: Team, name: string): Avatar {
       if (next === team) return
       team = next
       p = partsOf(team)
-      pelvis.geometry = p.pelvis
-      torso.geometry = p.torso
       head.geometry = p.head
       head.updateMorphTargets()
       gear.geometry = p.gear
       gear.morphTargetInfluences = undefined
       gear.updateMorphTargets()
       pouches.forEach((pouch, i) => { pouch.geometry = p.pockets[i] })
-      for (const l of legs) {
-        l.thigh.geometry = p.thigh
-        l.shin.geometry = p.shin
-        l.boot.geometry = p.boot
-      }
-      for (const a of arms) {
-        a.a.geometry = p.arm
-        a.lower.geometry = p.forearm
-        a.h.geometry = p.hand
-      }
+      dress()
       labelMat.map?.dispose()
       labelMat.map = nameLabel(name, TEAM_INFO[team].color)
     },

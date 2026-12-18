@@ -63,6 +63,7 @@ function sign(lines: readonly string[], w: number, h: number, bg: string, ink: s
     g.fillText(line, c.width / 2, (c.height * (i + 0.75)) / (lines.length + 0.5), c.width - 40)
   })
   const tex = new THREE.CanvasTexture(c)
+  tex.userData.mapLocal = true
   tex.colorSpace = THREE.SRGBColorSpace
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: tex }))
 }
@@ -219,6 +220,7 @@ function sleeper() {
     x.textBaseline = "middle"
     x.fillText("z", 32, 34)
     const t = new THREE.CanvasTexture(c)
+    t.userData.mapLocal = true
     return new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })
   })()
   const zs = Array.from({ length: 3 }, () => {

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import * as THREE from "three"
+import { instances } from "../client/instances.ts"
 import { resolutionStep } from "../client/perf.ts"
 import { bc1 } from "../client/world/blocks.ts"
 import { detail, occluded, visibility, wallScreen } from "../client/world/visibility.ts"
@@ -57,4 +58,19 @@ test("BC1 stores 4x4 blocks with correct endpoint indices, including the last mi
   expect(Array.from(data)).toEqual([255, 255, 0, 0, 85, 85, 0, 0])
   expect(bc1(pixels, 1, 1)).toHaveLength(8)
   expect(bc1(new Uint8ClampedArray(512 * 512 * 4), 512, 512)).toHaveLength(131072)
+})
+
+test("effect pools skip empty uploads and send only the latest active transforms and colours", () => {
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 4096)
+  mesh.setColorAt(0, new THREE.Color())
+  instances(mesh, 128)
+  instances(mesh, 7)
+  expect(mesh.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 7 * 16 }])
+  expect(mesh.instanceColor!.updateRanges).toEqual([{ start: 0, count: 7 * 3 }])
+  const version = mesh.instanceMatrix.version
+  instances(mesh, 0)
+  expect(mesh.visible).toBe(false)
+  expect(mesh.instanceMatrix.version).toBe(version)
+  instances(mesh, 1)
+  expect(mesh.visible).toBe(true)
 })

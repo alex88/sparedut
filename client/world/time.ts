@@ -85,8 +85,21 @@ export function streetLights(batch: object, root: THREE.Group) {
     root.add(light)
     return light
   })
+  const previous = new THREE.Vector3(Infinity, 0, 0)
+  let lit = false
   return (eye: THREE.Vector3, lamps: number) => {
-    if (lamps) points.sort((a, b) => a.distanceToSquared(eye) - b.distanceToSquared(eye))
+    if (!lamps && !lit) return
+    lit = !!lamps
+    if (lit && eye.distanceToSquared(previous) > .25) {
+      previous.copy(eye)
+      // Only the nearest two sockets matter, even on a long street.
+      for (let i = 0; i < lights.length; i++) {
+        let best = i
+        for (let j = i + 1; j < points.length; j++)
+          if (points[j].distanceToSquared(eye) < points[best].distanceToSquared(eye)) best = j
+        if (best !== i) [points[i], points[best]] = [points[best], points[i]]
+      }
+    }
     for (let i = 0; i < lights.length; i++) {
       const light = lights[i]
       light.position.copy(points[i])

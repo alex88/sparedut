@@ -96,6 +96,7 @@ function reliefOf(map: THREE.Texture, strength: number): THREE.Texture | null {
     out.repeat.copy(map.repeat)
     out.anisotropy = map.anisotropy
   }
+  if (out) map.addEventListener("dispose", () => out.dispose())
   reliefs.set(map, out)
   return out
 }
@@ -339,7 +340,7 @@ function createRealLook(renderer: THREE.WebGLRenderer, textureLimit: number): Lo
   const hidden: THREE.Object3D[] = []
   const gbuffer = ao as unknown as { _overrideVisibility(): void; _restoreVisibility(): void }
   gbuffer._overrideVisibility = () => {
-    ao.scene.traverse((o) => {
+    ao.scene.traverseVisible((o) => {
       if (!o.visible) return
       const m = (o as THREE.Mesh).material
       const one = Array.isArray(m) ? m[0] : m
@@ -468,11 +469,16 @@ function createRealLook(renderer: THREE.WebGLRenderer, textureLimit: number): Lo
   let occlusion = true, hdr = true, reflect = true, aa = true
   const cameraEffects = renderer.extensions.has("EXT_color_buffer_float") ? optics(renderer) : null
 
+  // The world is assembled before its first draw. A map switch replaces
+  // its fog. Dynamic siblings (avatars, projectiles) still arrive later.
+  let prepared: THREE.FogExp2 | null = null
+  let overlayDone: THREE.Scene | undefined
   /** Relief, the sky reflected on models and metals, colour grading and haze. */
   const prepare = (scene: THREE.Scene, overlay?: Overlay | null) => {
     // The sky reflects on models and metals (a plain room where there is no sky).
-    let env: THREE.Texture | undefined
-    scene.traverse((o) => {
+    const scan = collecting || !prepared || prepared !== scene.fog
+    let env = scan ? undefined : scene.environment
+    if (scan) scene.traverse((o) => {
       const m = (o as THREE.Mesh).material
       if (m instanceof THREE.MeshStandardMaterial && m.envMap) env = m.envMap
     })
@@ -482,8 +488,13 @@ function createRealLook(renderer: THREE.WebGLRenderer, textureLimit: number): Lo
       hazed.add(scene.fog)
     }
     sunlight.prepare(scene)
-    restyle(scene, seen, surfaced)
-    scene.traverse((o) => {
+    if (scan) {
+      restyle(scene, seen, surfaced)
+      prepared = scene.fog instanceof THREE.FogExp2 && scene.children.some(o => o.userData.mapRoot) ? scene.fog : null
+    } else {
+      for (const child of scene.children) if (!child.userData.mapRoot) restyle(child, seen, surfaced)
+    }
+    if (scan) scene.traverse((o) => {
       if (!o.userData.heightfield || blended.has(o)) return
       blended.add(o)
       const m = (o as THREE.Mesh).material
@@ -500,9 +511,12 @@ function createRealLook(renderer: THREE.WebGLRenderer, textureLimit: number): Lo
     scene.environment = env
     scene.environmentIntensity = env === fallback ? 0.21 : 0.39 * (1 - .86 * (scene.userData.night ?? 0))
     if (overlay) {
-      restyle(overlay.scene, seen, relieved)
-      // Standalone model previews have no map lighting.
-      if (!overlay.scene.environment) {
+      if (scan || overlayDone !== overlay.scene) {
+        restyle(overlay.scene, seen, relieved)
+        overlayDone = overlay.scene
+      }
+      // A replacement world owns a new environment render target.
+      if (!overlay.scene.environment || prepared && overlay.scene.environment !== env) {
         overlay.scene.environment = env
         overlay.scene.environmentIntensity = 0.42
       }
