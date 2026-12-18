@@ -107,6 +107,7 @@ export function streetLife(root: THREE.Group, map: MapDef, ground: (x: number, z
   const signs = map.buildings
     .filter((b) => b.room && map.id !== "osoppo")
     .map((b) => ({
+      across: b.room?.side === "north" || b.room?.side === "south",
       pivot: new THREE.Vector3(...roomPlan(b).at(-0.78, 3.17, 2.95)),
       angle: 0,
       speed: 0
@@ -115,12 +116,14 @@ export function streetLife(root: THREE.Group, map: MapDef, ground: (x: number, z
   const boards = new THREE.InstancedMesh(shopSign(), material, signs.length)
   boards.name = "shop-signs"
   boards.frustumCulled = false
-  for (const { pivot: p } of signs) {
-    brackets.add(new THREE.BoxGeometry(1.62, 0.052, 0.059), iron, p.x, p.y, p.z)
-    brackets.add(new THREE.BoxGeometry(1.59, 0.015, 0.066), gold, p.x, p.y + 0.02, p.z)
+  for (const { pivot: p, across } of signs) {
+    const yaw = across ? Math.PI / 2 : 0
+    brackets.add(new THREE.BoxGeometry(1.62, 0.052, 0.059), iron, p.x, p.y, p.z, 0, yaw)
+    brackets.add(new THREE.BoxGeometry(1.59, 0.015, 0.066), gold, p.x, p.y + 0.02, p.z, 0, yaw)
   }
   if (signs.length) root.add(new THREE.Mesh(brackets.build(), material))
   root.add(jars, boards)
+  const turn = new THREE.Matrix4().makeRotationY(Math.PI / 2)
   const line = new THREE.Line3()
   const inverse = new THREE.Matrix4(),
     ray = new THREE.Ray()
@@ -199,7 +202,9 @@ export function streetLife(root: THREE.Group, map: MapDef, ground: (x: number, z
         s.speed += (wind - 16 * Math.sin(s.angle) - 1.9 * s.speed) * h
         s.angle = THREE.MathUtils.clamp(s.angle + h * s.speed, -1.16, 1.16)
       }
-      boards.setMatrixAt(i, matrix.makeRotationX(s.angle).setPosition(s.pivot))
+      matrix.makeRotationX(s.angle)
+      if (s.across) matrix.premultiply(turn)
+      boards.setMatrixAt(i, matrix.setPosition(s.pivot))
     }
     boards.instanceMatrix.needsUpdate = true
     jars.count = 0

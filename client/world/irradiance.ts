@@ -1,7 +1,7 @@
 /** Coarse, static light transport through the actual walls, terraces and roof slabs.
  * One voxel per metre. The same field can light both architecture and moving objects. */
 import * as THREE from "three"
-import type { MapDef } from "../../shared/map.ts"
+import { wedgeHeight, type MapDef } from "../../shared/map.ts"
 
 export function irradianceGrid(map: MapDef, sun: THREE.Vector3) {
   const b = map.bounds
@@ -31,8 +31,13 @@ export function irradianceGrid(map: MapDef, sun: THREE.Vector3) {
     fill(...min, ...max)
   }
   for (const w of map.wedges) {
-    for (let z = w.z0; z < w.z1; z++) {
-      const h = w.y0 + ((w.y1 - w.y0) * (z + 0.5 - w.z0)) / (w.z1 - w.z0)
+    if (w.axis) {
+      for (let x = w.x0; x < w.x1; x++) {
+        const h = wedgeHeight(w, x + 0.5, w.z0)
+        fill(x, h - 0.6, w.z0, x + 1, h, w.z1)
+      }
+    } else for (let z = w.z0; z < w.z1; z++) {
+      const h = wedgeHeight(w, w.x0, z + 0.5)
       fill(w.x0, h - 0.6, z, w.x1, h, z + 1)
     }
   }

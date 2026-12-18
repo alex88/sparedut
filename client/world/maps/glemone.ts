@@ -238,11 +238,12 @@ export async function houses(B: Masonry, root: THREE.Group, buildings: readonly 
       if (!lower) B.add("intonaco", boxAt([x0, y0, z0], [x1, y0 + 0.11, z1]), C("#948065"))
       function row(normal: V, origin: V, length: number) {
         // Preserve the rest of the terrace around the open, furnished bay.
-        if (room && normal[0] === (room.side === "east" ? 1 : -1) && length === z1 - z0) {
+        const street = normal[0] ? (normal[0] > 0 ? "east" : "west") : (normal[2] > 0 ? "south" : "north")
+        if (room?.side === street && length === (normal[0] ? z1 - z0 : x1 - x0)) {
           const end = length / 2 - bay
           if (end > 5) {
             row(normal, origin, end)
-            row(normal, [origin[0], 0, origin[2] - normal[0] * (length - end)], end)
+            row(normal, [origin[0] + normal[2] * (length - end), 0, origin[2] - normal[0] * (length - end)], end)
           }
           return
         }

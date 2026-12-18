@@ -27,13 +27,21 @@ const accents = {
   zucca: "#b04b19",
   candles: "#943541",
   infirmary: "#3a6559",
-  garrison: "#893635"
+  garrison: "#893635",
+  cheese: "#94601e",
+  salumi: "#8b302f",
+  bread: "#526c51",
+  wine: "#61354d"
 }
 
 // The floor above can have a separate purpose.
 const upstairs: Partial<Record<Interior["use"], Interior["use"]>> = {
   infirmary: "apothecary",
   garrison: "survey",
+  bread: "hearth",
+  cheese: "wine",
+  wine: "salumi",
+  salumi: "cheese",
   apothecary: "candles",
   mason: "survey",
   zucca: "hearth",

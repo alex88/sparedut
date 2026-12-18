@@ -1,7 +1,7 @@
 /** Map weather is a function of simulated time. Joining a match partway
  * through a shower restores the same cloud, snowpack and runoff. */
 import * as THREE from "three"
-import type { MapDef, MapId } from "../../shared/map.ts"
+import { wedgeHeight, type MapDef, type MapId } from "../../shared/map.ts"
 import { WATER } from "../../shared/maps/maran.ts"
 import { MONT } from "../../shared/maps/predil.ts"
 import type { Quality } from "../contracts.ts"
@@ -50,8 +50,11 @@ export function catchment(map: MapDef) {
   }
   for (const { min, max, mat } of map.blocks) if (mat !== "invisibile") cover(min[0], min[2], max[0], max[2], max[1])
   for (const r of map.wedges) {
-    for (let z = r.z0; z < r.z1; z += 0.5)
-      cover(r.x0, z, r.x1, Math.min(z + 0.5, r.z1), THREE.MathUtils.lerp(r.y0, r.y1, (z + 0.25 - r.z0) / (r.z1 - r.z0)))
+    if (r.axis) {
+      for (let x = r.x0; x < r.x1; x += 0.5)
+        cover(x, r.z0, Math.min(x + 0.5, r.x1), r.z1, wedgeHeight(r, x + 0.25, r.z0))
+    } else for (let z = r.z0; z < r.z1; z += 0.5)
+      cover(r.x0, z, r.x1, Math.min(z + 0.5, r.z1), wedgeHeight(r, r.x0, z + 0.25))
   }
   if (map.id === "predil") cover(MONT.minX, MONT.minZ, MONT.maxX, MONT.maxZ, MONT.ceiling)
   return { data, w, h, rect: new THREE.Vector4(minX, minZ, 2 / w, 2 / h) }

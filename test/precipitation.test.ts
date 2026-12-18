@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 import * as THREE from "three"
 import { catchment, weatherAt, weather } from "../client/world/weather.ts"
 import { MAPS, MAP_IDS } from "../shared/maps/index.ts"
+import { cabinPlan } from "../shared/cabin.ts"
+import type { V3 } from "../shared/map.ts"
 import { roomPlan } from "../shared/interior.ts"
 
 test("rain starts before wetting, ends before drying, and snow accumulates in the mountains", () => {
@@ -27,13 +29,18 @@ test("rain starts before wetting, ends before drying, and snow accumulates in th
 test("rain is caught by each ceiling without sheltering the open street", () => {
   for (const map of Object.values(MAPS)) {
     const { w, rect, data } = catchment(map)
-    const top = (x: number, z: number) => data[Math.floor((x - rect.x) * 2) + Math.floor((z - rect.y) * 2) * w]
+    const top = ([x, , z]: V3) => data[Math.floor((x - rect.x) * 2) + Math.floor((z - rect.y) * 2) * w]
     for (const b of map.buildings.filter((b) => b.room)) {
       const { at } = roomPlan(b)
-      const [x, y, z] = at(3, 0, 0)
-      expect(top(x, z)).toBeGreaterThan(y + 7)
-      expect(top(at(-2.5, 0, 0)[0], z)).toBeLessThan(y + 1)
-      expect(top(at(-1, 0, 0)[0], z)).toBeCloseTo(y + 3.6)
+      const y = b.min[1]
+      expect(top(at(3, 0, 0))).toBeGreaterThan(y + 7)
+      expect(top(at(-2.5, 0, 0))).toBeLessThan(y + 1)
+      expect(top(at(-1, 0, 0))).toBeCloseTo(y + 3.6)
+    }
+    for (const b of map.buildings.filter(b => b.cabin)) {
+      const { at, d } = cabinPlan(b)
+      expect(top(at(0, 0, 0))).toBeCloseTo(b.max[1])
+      for (const s of [-1, 1]) expect(top(at(0, 0, s * (d + 0.75)))).toBeLessThan(b.min[1] + 1)
     }
   }
 })

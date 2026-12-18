@@ -118,6 +118,11 @@ export function workroom(
     rod([x, h + 0.065, z], [x, h + t, z], 0.058, cream, "stoffa")
     put("luce", "#ffc351", new THREE.OctahedronGeometry(0.044).scale(0.7, 1.84, 0.7).translate(...at(x, y + h + t + 0.07, z)))
   }
+  function wheel(x: number, h: number, z: number, i: number) {
+    rod([x, h, z], [x, h + 0.249, z], 0.314, i % 2 ? "#d28832" : "#e4ad43", "stoffa")
+    rod([x, h + 0.083, z], [x, h + 0.142, z], 0.318, i % 2 ? accent : "#b33c26", "stoffa")
+    rod([x, h + 0.248, z], [x, h + 0.255, z], 0.155, cream, "stoffa")
+  }
   switch (use) {
     case "survey":
       return {
@@ -341,6 +346,115 @@ export function workroom(
             }
           }
           for (const s of [-1, 1]) rod([1.66, 1.38, 3.13 + s * 0.11], [2.28, 1.382, 3.13 - s * 0.17], 0.021, pine, "legno")
+        }
+      }
+    case "cheese":
+      return {
+        wall() {
+          for (let j = 0; j < 3; j++) {
+            const h = 0.68 + 0.71 * j
+            block(3, h, 5.61, 4.59, 0.094, 0.711)
+            for (let i = 0; i < 6; i++) {
+              const x = 1.17 + i * 0.73
+              wheel(x, h + 0.094, 5.56, i + j)
+              if ((i + j) % 3 !== 1) wheel(x, h + 0.343, 5.56, i + j + 1)
+            }
+          }
+        },
+        table() {
+          for (let j = 0; j < 2; j++) wheel(1.81, 0.855 + j * 0.249, 3.13, j)
+          wheel(2.69, 0.855, 3.19, 3)
+          rod([3.18, 0.856, 2.7], [3.18, 0.856, 3.06], 0.043, pine, "legno")
+          block(3.18, 0.857, 3.277, 0.112, 0.036, 0.44, "#c0c3bc", "ferro")
+        }
+      }
+    case "salumi":
+      return {
+        shelf,
+        wall() {
+          rod([0.93, 2.73, 5.56], [5.07, 2.73, 5.56], 0.061, oak, "legno")
+          for (const x of [1.01, 4.99]) rod([x, 2.73, 5.56], [x, 2.73, 6], 0.036, coal)
+          for (let j = 0; j < 9; j++) {
+            const x = 1.267 + j * 0.428,
+              h = 1.72 + 0.23 * Math.cos(j * 2.7)
+            rod([x, h + 0.35, 5.55], [x, 2.75, 5.55], 0.018, cream, "stoffa")
+            put(
+              "stoffa",
+              j % 2 ? "#9e462b" : "#803736",
+              new THREE.SphereGeometry(0.138, 8, 7).scale(1, 3.34, 1).translate(...at(x, y + h, 5.55))
+            )
+            for (let i = -1; i <= 1; i++)
+              rod([x, h + i * 0.217, 5.55], [x, h + i * 0.217 + 0.021, 5.55], i ? 0.13 : 0.142, cream, "stoffa")
+          }
+        },
+        table() {
+          block(2.43, 0.856, 3.11, 1.63, 0.068, 0.76, pine)
+          rod([1.79, 1.066, 3.19], [2.538, 1.066, 3.19], 0.136, accent, "stoffa")
+          for (let j = 0; j < 6; j++) {
+            const x = 2.61 + j * 0.087
+            rod([x, 0.937 + j * 0.013, 3.09], [x, 0.96 + j * 0.013, 3.09], 0.139, "#d17048", "stoffa")
+          }
+          bottle(3.37, 0.857, 3.37, "#414e36")
+        }
+      }
+    case "bread":
+      return {
+        wall() {
+          block(3, 0.03, 5.69, 2.66, 1.68, 0.574, "#a76a46", "mattoni")
+          disc(3, 1.63, 1.243, "#c68859", 5.34)
+          disc(3, 1.49, 0.79, "#442522", 5.28)
+          block(3, 0.76, 5.26, 1.57, 0.79, 0.06, "#291710", "stoffa")
+          for (let j = 0; j < 12; j++) {
+            const x = 2.35 + 0.118 * j
+            rod([x, 0.89, 5.17], [x, 1.37 + 0.24 * Math.cos(4 * j), 5.18], 0.064, j % 2 ? "#ffbb51" : "#d35423", "luce")
+          }
+          block(3, 0.726, 5.267, 2.72, 0.16, 0.454, cream, "pietra")
+          for (const x of [1.24, 4.76]) {
+            rod([x, 0.66, 5.62], [x, 2.52, 5.62], 0.043, pine, "legno")
+            block(x, 1.756, 5.59, 0.453, 0.79, 0.075, pine)
+          }
+        },
+        table() {
+          for (let j = 0; j < 4; j++) {
+            const x = 1.68 + j * 0.52
+            put(
+              "stoffa",
+              j % 2 ? "#e69b4a" : "#c8792e",
+              new THREE.SphereGeometry(0.209, 10, 7).scale(1, 0.77, 1.91).translate(...at(x, y + 1.013, 3.11))
+            )
+            for (let i = -1; i <= 1; i++)
+              rod([x - 0.087, 1.153, 3.078 + 0.14 * i], [x + 0.084, 1.153, 3.134 + 0.14 * i], 0.018, cream, "stoffa")
+          }
+        }
+      }
+    case "wine":
+      return {
+        shelf(h) {
+          for (let i = 0; i < 8; i++) bottle(1.91 + i * 0.31, h, -5.7, i % 3 === 0 ? copper : accent)
+        },
+        wall() {
+          block(3, 0.461, 5.526, 4.574, 0.16, 0.611)
+          for (let j = 0; j < 5; j++) {
+            const x = 1.51 + (j % 3) * 1.49 + (j >= 3 ? 0.745 : 0),
+              h = j >= 3 ? 2.267 : 1.168
+            rod([x, h, 5.98], [x, h, 5.352], 0.636, oak, "legno")
+            disc(x, h, 0.647, coal, 5.297)
+            rod([x, h, 5.299], [x, h, 5.257], 0.563, pine, "legno")
+            for (let k = -2; k <= 2; k++) {
+              const dz = Math.sqrt(0.55 * 0.55 - k * k * 0.034)
+              rod([x + k * 0.184, h - dz, 5.242], [x + k * 0.184, h + dz, 5.242], 0.012, oak, "legno")
+            }
+            rod([x, h - 0.31, 5.25], [x, h - 0.31, 5.053], 0.051)
+            rod([x, h - 0.31, 5.05], [x, h - 0.425, 5.05], 0.038)
+          }
+        },
+        table() {
+          for (let j = 0; j < 3; j++) bottle(1.67 + j * 0.29, 0.858, 3.18 + j * 0.099, j % 2 ? accent : "#38513a")
+          for (const x of [2.83, 3.24]) {
+            rod([x, 0.86, 3.02], [x, 0.879, 3.02], 0.086)
+            rod([x, 0.879, 3.02], [x, 1.01, 3.02], 0.022)
+            rod([x, 1, 3.02], [x, 1.132, 3.02], 0.092)
+          }
         }
       }
     default:

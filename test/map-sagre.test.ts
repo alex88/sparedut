@@ -4,6 +4,8 @@
  */
 import { beforeAll, describe, expect, test } from "bun:test"
 import { BUTTON, IDLE_INPUT } from "../shared/input.ts"
+import { roomPlan, storey } from "../shared/interior.ts"
+import { wedgeHeight } from "../shared/map.ts"
 import type { Bounds, V3 } from "../shared/map.ts"
 import { SAGRE, SAGRE_STATIONS } from "../shared/maps/sagre.ts"
 import { stepBody, type Body } from "../shared/movement.ts"
@@ -51,6 +53,23 @@ describe("Sagre dal Frico", () => {
     expect(PLACES).toHaveLength(12)
     expect(PLACES.map((s) => s.gate)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, null])
     expect(SAGRE.gates).toHaveLength(11)
+  })
+
+  test("fair shops face the street and keep their balconies away from the closed ways", () => {
+    const shops = SAGRE.buildings.filter(b => b.room)
+    expect(shops).toHaveLength(4)
+    for (const shop of shops) {
+      const { at, path, stair } = roomPlan(shop)
+      const station = PLACES.find(s => inside(s.area, path[0]))!
+      expect(station.area.maxX - path[0][0]).toBeGreaterThan(12)
+      expect(inside(station.area, at(-1.83, storey, -2.62))).toBe(true)
+      expect(inside(station.area, at(-1.83, storey, 2.62))).toBe(true)
+      expect(stair.axis).toBe("x")
+      for (const t of [0, 0.25, 0.75, 1]) {
+        const [x, , z] = at(7.46, 0, -3.85 + 7.4 * t)
+        expect(wedgeHeight(stair, x, z)).toBeCloseTo(t * storey)
+      }
+    }
   })
 
   for (let i = 0; i < 11; i++) {

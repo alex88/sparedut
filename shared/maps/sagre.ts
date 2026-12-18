@@ -53,10 +53,19 @@ const row = (side: "north" | "south", xs: readonly number[]) => {
   for (let i = 1; i < xs.length; i++) {
     const [z0, z1] = side === "north" ? [BOUNDS.minZ, -STREET] : [STREET, BOUNDS.maxZ]
     const h = 7 + ((i * 2 + (side === "north" ? 0 : 1)) % 3) * 1.5
-    buildings.push({ name: `Cjase ${side === "north" ? "N" : "S"}${i}`, min: [xs[i - 1], 0, z0], max: [xs[i], h, z1], mat: MATS[(i + (side === "north" ? 0 : 2)) % MATS.length], roof: "falde" })
+    const room = shops[side + "/" + xs[i - 1]]
+    buildings.push({ room, name: `Cjase ${side === "north" ? "N" : "S"}${i}`, min: [xs[i - 1], 0, z0], max: [xs[i], h, z1], mat: MATS[(i + (side === "north" ? 0 : 2)) % MATS.length], roof: "falde" })
   }
 }
 const SOUTH_ROW = [BOUNDS.minX, -140, -124, -108, -92, -76, -60, -44, -28, -12, 4, 20, 36, 52, 68, 84, 100, 112, SQUARE.minX]
+// Only open bays clear of stalls and painted targets. Leave a full
+// run-up between each balcony and the next closed training gate.
+const shops: Record<string, Building["room"]> = {
+  "south/-44": { side: "north", use: "cheese" },
+  "south/-28": { side: "north", use: "salumi", reverse: true },
+  "south/20": { side: "north", use: "bread" },
+  "north/84": { side: "south", use: "wine", reverse: true }
+}
 // The north row leaves room for the shed of station 3 (x -80..-76).
 row("north", [BOUNDS.minX, -140, -124, -108, -92, -80])
 row("north", [-76, -60, -44, -28, -12, 4, 20, 36, 52, 68, 84, 100, 112, SQUARE.minX])

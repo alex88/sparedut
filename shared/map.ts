@@ -45,16 +45,23 @@ export interface Block {
   readonly look?: "muro" | "pilastro" | "terreno" | "copertura" | "cassa" | "fontana" | "bancarele" | "parapetto"
 }
 
-/** A ramp: a plane sloping along z, solid underneath (no gaps). */
+/** A solid ramp, rising along z unless the stair flight runs along x. */
 export interface Wedge {
+  readonly axis?: "x"
   readonly x0: number
   readonly x1: number
   readonly z0: number
   readonly z1: number
-  /** Surface height at z0 and at z1. */
+  /** Surface heights at the start and end of the ramp axis. */
   readonly y0: number
   readonly y1: number
   readonly mat: Mat
+}
+
+/** Sample ramps along the direction of travel, including cross-street staircases. */
+export function wedgeHeight(w: Wedge, x: number, z: number) {
+  const t = w.axis === "x" ? (x - w.x0) / (w.x1 - w.x0) : (z - w.z0) / (w.z1 - w.z0)
+  return w.y0 + (w.y1 - w.y0) * t
 }
 
 export interface Portico {

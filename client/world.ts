@@ -10,7 +10,7 @@ import * as THREE from "three"
 import { timeSlice } from "./loading.ts"
 import { cabinPlan } from "../shared/cabin.ts"
 import { roomPlan, storey } from "../shared/interior.ts"
-import { buildingBlocks, type Block, type MapDef, type Mat } from "../shared/map.ts"
+import { buildingBlocks, wedgeHeight, type Block, type MapDef, type Mat } from "../shared/map.ts"
 import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/glemone.ts"
 import type { WorldFrame, WorldScene, Quality } from "./contracts.ts"
 import { makeSky, makeTown, nearGround, SKIES } from "./world/backdrop.ts"
@@ -71,7 +71,7 @@ function groundOf(map: MapDef) {
   const terrain = map.blocks.filter((b) => b.look === "terreno")
   return (x: number, z: number): number => {
     for (const w of map.wedges) {
-      if (x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1) return w.y0 + ((w.y1 - w.y0) * (z - w.z0)) / (w.z1 - w.z0)
+      if (x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1) return wedgeHeight(w, x, z)
     }
     let y = -Infinity
     for (const b of terrain) if (x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2]) y = Math.max(y, b.max[1])
@@ -245,13 +245,14 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
     // the same solid as the collider (base half a metre below the lowest point): a raised
     // ramp, like a staircase, is visible from below and from the ends too
     const yb = Math.min(w.y0, w.y1) - 0.5
+    const y01 = w.axis ? w.y0 : w.y1, y10 = w.axis ? w.y1 : w.y0
     const top = surface(w.mat)
     const sideKey: K = top === "porfido" ? "pietra" : top === "erba" ? "terra" : top
-    if (!isGround(map.id,w.mat)) B.add(top, orient(quad([w.x0, w.y0, w.z0], [w.x0, w.y1, w.z1], [w.x1, w.y1, w.z1], [w.x1, w.y0, w.z0]), [0, 1, 0]), matColor(w.mat))
-    B.add(sideKey, orient(quad([w.x0, yb, w.z0], [w.x0, yb, w.z1], [w.x0, w.y1, w.z1], [w.x0, w.y0, w.z0]), [-1, 0, 0]))
-    B.add(sideKey, orient(quad([w.x1, yb, w.z0], [w.x1, yb, w.z1], [w.x1, w.y1, w.z1], [w.x1, w.y0, w.z0]), [1, 0, 0]))
-    B.add(sideKey, orient(quad([w.x0, yb, w.z0], [w.x1, yb, w.z0], [w.x1, w.y0, w.z0], [w.x0, w.y0, w.z0]), [0, 0, -1]))
-    B.add(sideKey, orient(quad([w.x0, yb, w.z1], [w.x1, yb, w.z1], [w.x1, w.y1, w.z1], [w.x0, w.y1, w.z1]), [0, 0, 1]))
+    if (!isGround(map.id,w.mat)) B.add(top, orient(quad([w.x0, w.y0, w.z0], [w.x0, y01, w.z1], [w.x1, w.y1, w.z1], [w.x1, y10, w.z0]), [0, 1, 0]), matColor(w.mat))
+    B.add(sideKey, orient(quad([w.x0, yb, w.z0], [w.x0, yb, w.z1], [w.x0, y01, w.z1], [w.x0, w.y0, w.z0]), [-1, 0, 0]))
+    B.add(sideKey, orient(quad([w.x1, yb, w.z0], [w.x1, yb, w.z1], [w.x1, w.y1, w.z1], [w.x1, y10, w.z0]), [1, 0, 0]))
+    B.add(sideKey, orient(quad([w.x0, yb, w.z0], [w.x1, yb, w.z0], [w.x1, y10, w.z0], [w.x0, w.y0, w.z0]), [0, 0, -1]))
+    B.add(sideKey, orient(quad([w.x0, yb, w.z1], [w.x1, yb, w.z1], [w.x1, w.y1, w.z1], [w.x0, y01, w.z1]), [0, 0, 1]))
     B.add(sideKey, orient(quad([w.x0, yb, w.z0], [w.x1, yb, w.z0], [w.x1, yb, w.z1], [w.x0, yb, w.z1]), [0, -1, 0]))
   }
   // The terraces continue beyond the edges, under the rest of the town.
