@@ -153,7 +153,7 @@ test("first person uses recorded eyes, aim, shots and hands through the fall, wi
   const crouch = sample(33)
   const a = crouch.players.get("A")!
   crouch.players.set("A", { ...a, f: 7, pitch: -0.28, yaw: 0.14 })
-  followThrough(pov, crouch)
+  followThrough(pov, { ...crouch, shots: [{ t: "launch", k: "mine", s: "A" }] })
   render(0)
   expect(camera.position.y).toBeCloseTo(EYE_STAND)
   expect(camera.rotation.y).toBeCloseTo(3.12)
@@ -162,7 +162,11 @@ test("first person uses recorded eyes, aim, shots and hands through the fall, wi
   expect(render(impact / 2 + 0.02).shot).toBeUndefined()
   render(impact)
   expect(deaths.at(-1)).toBe(true)
-  for (let i = 1; i <= 60; i++) render(impact + i / TICK_RATE)
+  for (let i = 1; i <= 60; i++) {
+    render(impact + i / TICK_RATE)
+    if (i === 6) expect(rig.release?.kind).toBe("mine")
+  }
+  expect(rig.release).toBeNull()
   expect(camera.position.y).toBeCloseTo(EYE_CROUCH)
   expect(camera.rotation.x).toBeCloseTo(-0.28)
   expect(camera.rotation.y).toBeCloseTo(0.14)
@@ -172,7 +176,7 @@ test("first person uses recorded eyes, aim, shots and hands through the fall, wi
   playback.reset()
   expect(playback.group.children).toHaveLength(0)
   rig.setWeapon("mulin")
-  rig.throwBomb()
+  rig.deploy("sgnape")
   rig.resetWeapon("mandi")
   rig.update(1 / 60, standing)
   expect(hands(rig)).toHaveLength(1)

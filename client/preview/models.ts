@@ -1,7 +1,7 @@
 /**
  * Preview of avatars, viewmodel and effects. On the left the world in third person,
  * on the right first person with the weapon cycling. Keys: 1-6 weapon, F fire,
- * R reload, G bomb, E explosion, P pause the automatic cycle. With ?w=gjalinis
+ * R reload, G bomb, M mine, E explosion, P pause the automatic cycle. With ?w=gjalinis
  * it stays on one weapon.
  */
 import * as THREE from "three"
@@ -183,7 +183,8 @@ document.addEventListener("keydown", e => {
   }
   if (e.key === "f") shoot()
   if (e.key === "r") reload()
-  if (e.key === "g") vm.throwBomb()
+  if (!e.repeat && e.key === "g") vm.deploy("sgnape")
+  if (!e.repeat && e.key === "m") vm.deploy("mine")
   if (e.key === "e") fx.explosion([0, 0.3, -3], Math.random() < 0.5 ? "frico" : "sgnape", 0)
   if (e.key === "p") auto = !auto
 })
@@ -237,7 +238,7 @@ function frame() {
       }
     }
     if (wTimer > 2.3 && wTimer - dt <= 2.3) reload()
-    if (wTimer > 2.3 + w.reloadTicks / 60 + 0.2 && wTimer - dt <= 2.3 + w.reloadTicks / 60 + 0.2) vm.throwBomb()
+    if (wTimer > 2.3 + w.reloadTicks / 60 + 0.2 && wTimer - dt <= 2.3 + w.reloadTicks / 60 + 0.2) vm.deploy("sgnape")
     if (wTimer > 3.4 + w.reloadTicks / 60) {
       wTimer = 0
       wIndex = (wIndex + 1) % WEAPON_IDS.length
@@ -349,7 +350,7 @@ function frame() {
   renderer.render(vm.scene, vm.camera)
   renderer.setScissorTest(false)
 
-  info.textContent = `fps ${fps.toFixed(0)}  weapon: ${WEAPON_IDS[wIndex]}   [1-6 weapon, F fire, R reload, G bomb, E explosion, P ${auto ? "pause" : "resume"} cycle]\ndraw calls: ${renderer.info.render.calls}`
+  info.textContent = `fps ${fps.toFixed(0)}  weapon: ${WEAPON_IDS[wIndex]}   [1-6 weapon, F fire, R reload, G bomb, M mine, E explosion, P ${auto ? "pause" : "resume"} cycle]\ndraw calls: ${renderer.info.render.calls}`
   requestAnimationFrame(frame)
 }
 renderer.info.autoReset = false

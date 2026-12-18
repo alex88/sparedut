@@ -268,7 +268,7 @@ export class Playback {
       this.lastShot = -Infinity
     }
     if (shot) {
-      if (shot.t === "launch" && (shot.k === "mine" || shot.k === "sgnape")) hands.throwBomb()
+      if (shot.t === "launch" && (shot.k === "mine" || shot.k === "sgnape")) hands.deploy(shot.k)
       else {
         this.lastShot = tick
         hands.fire()

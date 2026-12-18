@@ -13,7 +13,7 @@ import type { GameEvent } from "./sim/events.ts"
 import type { ArsenalValue, FlagState, HillValue, TurretState } from "./sim/schema.ts"
 import type { StormValue } from "./sim/rules.ts"
 import type { CartView, PanelView, PhaseView, PickupView, TrainingView } from "./sim/view.ts"
-import { PRIMARIES, type PrimaryId, type ProjectileKind, type WeaponId } from "./weapons.ts"
+import { PRIMARIES, type Deployable, type PrimaryId, type ProjectileKind, type WeaponId } from "./weapons.ts"
 import { INTERFACE_ACTIONS } from "./training/interface.ts"
 import { isStepId, isStepOf, STATION_IDS, type StepId } from "./training/index.ts"
 import { DEVICES } from "./devices.ts"
@@ -221,6 +221,9 @@ export const pickupsOf = (chars: string): PickupView[] => [...chars].map((c) => 
 export const FLAG_BIT = { alive: 1, crouch: 2, grounded: 4, shield: 8, firing: 16, aiming: 32, carrier: 64, sgnape: 128 } as const
 
 export interface SnapSelf {
+  /** Indices in this snapshot's proj array for my own recently launched items.
+   * The first-person hand can display them until release without a second copy in flight. */
+  readonly releasing?: Partial<Record<Deployable, number>>
   readonly body: Body
   readonly seq: number
   readonly hp: number

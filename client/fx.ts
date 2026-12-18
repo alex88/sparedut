@@ -4,7 +4,7 @@
  * instanced fragments. Small incidental puffs share a billboard batch.
  */
 import * as THREE from "three"
-import type { Fx, P3 } from "./contracts.ts"
+import type { Fx, P3, Release } from "./contracts.ts"
 import type { PickupKind } from "../shared/map.ts"
 import { FRICO_SHELL, GJALINE, RAIBL_MINE, SGNAPE_BOMB, type ProjectileKind, type WeaponId } from "../shared/weapons.ts"
 import { instances, uploadPrefix } from "./instances.ts"
@@ -12,7 +12,7 @@ import { turbulence } from "./effects/turbulence.ts"
 import { finishes } from "./effects/surfaces.ts"
 import { createBlasts } from "./effects/blast.ts"
 import { flashTex } from "./models/kit.ts"
-import { fricoDisc, gjaline, sgnapeBottle } from "./models/props.ts"
+import { fricoDisc, gjaline, raiblMine, sgnapeBottle } from "./models/props.ts"
 
 const C = (hex: number) => new THREE.Color(hex)
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
@@ -377,20 +377,14 @@ const PICKUP: Record<PickupKind, THREE.Color> = {
 
 const BLAST = { frico: FRICO_SHELL.radius, sgnape: SGNAPE_BOMB.radius, mine: RAIBL_MINE.radius, gjaline: GJALINE.radius } as const satisfies Record<ProjectileKind, number>
 
-/** The Raibl mine: an iron disc with a fuse and a blinking red light. */
-function raiblMine(): { g: THREE.Group; light: THREE.MeshBasicMaterial } {
-  const g = new THREE.Group()
-  const iron = new THREE.MeshLambertMaterial({ color: 0x4a4a40 })
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.09, 14), iron)
-  body.position.y = 0.045
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.06, 10), new THREE.MeshLambertMaterial({ color: 0x8a6a3a }))
-  cap.position.y = 0.12
-  const light = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false })
-  const led = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), light)
-  led.position.set(0.12, 0.1, 0)
-  g.add(body, cap, led)
-  return { g, light }
+function place(item: THREE.Group, x: number, y: number, z: number, from: Release | null) {
+  item.position.set(x, y, z)
+  item.scale.setScalar(from ? THREE.MathUtils.lerp(from.scale, 1, from.fraction) : 1)
+  if (!from) return
+  item.position.lerp(from.origin, 1 - from.fraction)
+  item.quaternion.slerp(from.rotation, 1 - from.fraction)
 }
+
 export function createFx(scene: THREE.Scene): Fx {
   const add = new Billboards(1600, true)
   const smoke = new Billboards(700, false)
@@ -570,12 +564,17 @@ export function createFx(scene: THREE.Scene): Fx {
         flashLight(at, hue, kind === "mine" ? 168 : 248, radius * 4.2, grounded && kind !== "mine" ? 5.4 : 0.85, true)
       }
     },
-    projectiles(list) {
+    projectiles(list, index, release) {
       let nf = 0
       let nb = 0
       let nm = 0
       let nh = 0
-      for (const [kind, x, y, z] of list) {
+      for (let i = 0; i < list.length; i++) {
+        const [kind, x, y, z] = list[i]
+        // A confirmed item exists in the simulation while the glove still
+        // holds it. Draw it once, blending into flight just after release.
+        const from = i === index && release?.kind === kind ? release : null
+        if (from && from.fraction < 0) continue
         if (kind === "mine") {
           let m = mines[nm]
           if (!m) {
@@ -584,7 +583,8 @@ export function createFx(scene: THREE.Scene): Fx {
             mines.push(m)
           }
           m.g.visible = true
-          m.g.position.set(x, y, z)
+          m.g.quaternion.identity()
+          place(m.g, x, y, z, from)
           // blinks once per second, out of phase with each other
           m.light.color.setHex((time + nm * 0.37) % 1 < 0.15 ? 0xff3a20 : 0x3a0a06)
           nm++
@@ -630,8 +630,8 @@ export function createFx(scene: THREE.Scene): Fx {
             bottles.push(m)
           }
           m.visible = true
-          m.position.set(x, y, z)
           m.rotation.set(time * 9 + nb, nb, time * 5.5 + nb * 2)
+          place(m, x, y, z, from)
           nb++
         }
       }

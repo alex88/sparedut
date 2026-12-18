@@ -93,6 +93,23 @@ describe("the trainee cannot die before the skirmish", () => {
 })
 
 describe("station 7: bombs and mines", () => {
+  test("mashing during cooldown only confirms one of each item and tracks them until the next throw", () => {
+    const { drive, snap, you } = reach("throw")
+    const mash = () => drive(16, tick => ({ buttons: tick % 2 ? 0 : BUTTON.bomb | BUTTON.mine }))
+      .filter(e => e.t === "launch" && e.s === you)
+    const launches: GameEvent[] = [{ t: "launch", s: you, k: "sgnape" }, { t: "launch", s: you, k: "mine" }]
+    expect(mash()).toEqual(launches)
+    const s = snap()
+    for (const kind of ["sgnape", "mine"] as const) {
+      const index = s.you!.releasing?.[kind]
+      expect(index).toBeDefined()
+      expect(s.proj[index!][0]).toBe(kind)
+    }
+    drive(SGNAPE_BOMB.cooldownTicks, () => ({}))
+    expect(snap().you!.releasing).toBeUndefined()
+    expect(mash()).toEqual(launches)
+  })
+
   test("bombs and mines are refilled when the station starts, however many were used before", () => {
     const { drive, snap, autoplay, at } = reach("armoury")
     drive(60, (tick) => ({ pitch: -1.5, buttons: tick === 0 ? BUTTON.bomb : tick === 10 ? BUTTON.mine : 0 }))

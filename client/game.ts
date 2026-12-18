@@ -175,8 +175,6 @@ export class Game {
    */
   private ownReload: { weapon: WeaponId; at: number; seconds: number; mag: number; reserve: number; hensIn: number; sound: ReturnType<typeof reloadSounds> } | null = null
   private prevFire = false
-  private prevBomb = false
-  private prevMine = false
   /** Predicted Mulin spin-up (ticks), counted as the server does. */
   private localSpin = 0
   /** Seconds since my last shot, for the first-person view (the mitraie's recoil on its tripod). */
@@ -789,17 +787,25 @@ export class Game {
         return
       }
       case "launch": {
-        if (e.k === "mine") {
-          const at = this.posOf(e.s)
-          if (e.s === me) audio.play("mine_plant")
-          else if (at) audio.play("mine_plant", { at, volume: 0.6 })
+        // The host checks cooldowns, inventory and the active mine limit.
+        // Taps that fail those checks must never animate or make a sound.
+        if (e.k === "mine" || e.k === "sgnape") {
+          const sound = e.k === "mine" ? "mine_plant" : "throw"
+          if (e.s === me) {
+            if (this.film !== "kill" && this.snap?.you?.alive) {
+              this.stage!.viewmodel.deploy(e.k)
+              audio.play(sound)
+            }
+          } else {
+            const at = this.posOf(e.s)
+            if (at) audio.play(sound, { at, volume: e.k === "mine" ? 0.6 : 1 })
+          }
           return
         }
         if (e.s === me) return
         const at = this.posOf(e.s)
-        if (at) audio.play(e.k === "frico" ? "launch_frico" : e.k === "gjaline" ? "launch_gjaline" : "throw", { at })
-        if (e.k === "gjaline" || e.k === "frico")
-          this.shotEffects.push({ s: e.s, w: e.k === "gjaline" ? "gjalinis" : "lanciafrico", e: [] })
+        if (at) audio.play(e.k === "frico" ? "launch_frico" : "launch_gjaline", { at })
+        this.shotEffects.push({ s: e.s, w: e.k === "gjaline" ? "gjalinis" : "lanciafrico", e: [] })
         return
       }
       case "hit": {
@@ -950,7 +956,7 @@ export class Game {
         if (e.s === me && this.film !== "kill") {
           audio.play("respawn")
           this.stage!.viewmodel.setVisible(true)
-          this.stage!.viewmodel.setWeapon(this.wanted)
+          this.stage!.viewmodel.resetWeapon(this.wanted)
         }
         return
       case "reload":
@@ -1984,16 +1990,6 @@ export class Game {
         }
       }
     }
-    const bomb = (buttons & BUTTON.bomb) !== 0
-    const bombEdge = bomb && !this.prevBomb
-    this.prevBomb = bomb
-    if (bombEdge && you.arsenal.bombs > 0) {
-      this.stage!.viewmodel.throwBomb()
-      this.d.audio.play("throw")
-    }
-    const mine = (buttons & BUTTON.mine) !== 0
-    if (mine && !this.prevMine && you.arsenal.mines > 0) this.stage!.viewmodel.throwBomb()
-    this.prevMine = mine
   }
 
   private localShot(id: WeaponId, input: PlayerInput) {
@@ -2451,7 +2447,8 @@ export class Game {
       this.shotEffects.length = 0
       // The casot's disco: audible only nearby, and muffled while the door is closed.
       audio.disco(this.room?.map === "maran" ? DISCO : null, (s.doors[0] ?? 1) <= 0)
-      fx.projectiles(s.proj)
+      const release = !pov && view.drawWeapon ? viewmodel.release : null
+      fx.projectiles(s.proj, release ? you?.releasing?.[release.kind] : undefined, release)
       const outside = !!s.storm && !!you?.alive && !!b && outsideStorm(s.storm, b)
       this.hud.top(s, mode ?? "bataie", this.names, outside)
       this.hud.training(s.training, this.controls.device)

@@ -67,7 +67,7 @@ test("each reload retains one pair of hands and recovers its grip after a throw 
     const n = WEAPONS[id].magazine
     if (!WEAPONS[id].reloadTicks) continue
     for (let k = 0; k < 120; k++) {
-      if (k === 33) vm.throwBomb()
+      if (k === 33) vm.deploy("sgnape")
       vm.update(1 / 60, { ...frame, mag: 0, reloadRounds: n, reload: k / 120, reloadHens: id === "gjalinis" ? n : 0 })
       const active = hands(vm)
       expect(active.length).toBeLessThanOrEqual(2)
@@ -121,7 +121,7 @@ test("the rifle advances only the available rounds, the shooting hand works the 
   expect(rounds(.55)).toBe(1)
   expect(rounds(.79)).toBe(0)
   vm.update(.1, frame)
-  vm.throwBomb()
+  vm.deploy("sgnape")
   for (let i = 0; i < 4; i++) vm.update(.1, frame)
   expect(Math.abs(finger.rotation.y)).toBeLessThan(grip * .25)
 })

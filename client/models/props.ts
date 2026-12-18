@@ -4,7 +4,7 @@
  */
 import * as THREE from "three"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
-import { canvasTexture, fricoTex, linenTex, std, woodTex } from "./kit.ts"
+import { Baker, canvasTexture, fricoTex, linenTex, std, woodTex } from "./kit.ts"
 
 const labelTex = () =>
   canvasTexture("sgnape-label", 512, 128, (g, w, h) => {
@@ -76,6 +76,45 @@ export function sgnapeBottle(): THREE.Group {
   glass.renderOrder = 1
   g.add(glass)
   return g
+}
+
+// One stamped housing for the carried and planted versions. Only the
+// indicator has per-instance material state, so planted mines can blink independently.
+let mineBody: THREE.BufferGeometry | undefined
+const indicator = new THREE.SphereGeometry(0.018, 12, 8)
+export function raiblMine() {
+  if (!mineBody) {
+    const body = new Baker()
+    const rim = 0x383d33, enamel = 0x777858, bronze = 0xba9051
+    const disc = (base: number, top: number, bottom: number, y: number, tint: number) =>
+      body.add(new THREE.CylinderGeometry(top, base, y - bottom, 40), tint, 0, (bottom + y) / 2)
+    disc(0.236, 0.254, 0, 0.015, rim)
+    disc(0.254, 0.254, 0.015, 0.061, enamel)
+    disc(0.26, 0.26, 0.055, 0.067, rim)
+    disc(0.253, 0.217, 0.067, 0.091, enamel)
+    disc(0.178, 0.178, 0.091, 0.097, rim)
+    disc(0.155, 0.143, 0.097, 0.111, 0x999870)
+    disc(0.072, 0.066, 0.111, 0.136, bronze)
+    disc(0.049, 0.046, 0.136, 0.143, rim)
+    body.add(new THREE.BoxGeometry(0.062, 0.006, 0.011), bronze, 0, 0.144, 0)
+    for (const r of [0.115, 0.14, 0.211])
+      body.add(new THREE.TorusGeometry(r, 0.004, 6, 40), r > 0.2 ? bronze : rim, 0, r > 0.2 ? 0.091 : 0.111, 0, Math.PI / 2)
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6
+      const x = Math.sin(a), z = Math.cos(a)
+      body.add(new THREE.CylinderGeometry(0.011, 0.014, 0.008, 6), bronze, 0.193 * x, 0.095, 0.193 * z)
+      body.add(new THREE.BoxGeometry(0.038, 0.03, 0.009), rim, 0.253 * x, 0.036, 0.253 * z, 0, a)
+    }
+    body.add(new THREE.CylinderGeometry(0.026, 0.03, 0.017, 16), rim, 0.119, 0.119, 0)
+    mineBody = body.build()
+  }
+  const g = new THREE.Group()
+  g.name = "raibl-mine"
+  const light = new THREE.MeshBasicMaterial({ color: 0xff3519, toneMapped: false })
+  const led = new THREE.Mesh(indicator, light)
+  led.position.set(0.119, 0.129, 0)
+  g.add(new THREE.Mesh(mineBody, std("raibl-iron", { vertexColors: true, roughness: 0.54, metalness: 0.43 })), led)
+  return { g, light }
 }
 
 let fricoGeo: { disc: THREE.BufferGeometry; rim: THREE.BufferGeometry } | null = null

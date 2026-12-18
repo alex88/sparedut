@@ -417,7 +417,9 @@ export const RAIBL_MINE = {
 /** What flies or sits planted: frico wheels, sgnape bombs, mines, chickens. */
 export type ProjectileKind = "frico" | "sgnape" | "mine" | "gjaline"
 
-/** What a weapon fires (bombs and mines are thrown with their own keys). */
+/** Items deployed with their own keys, independent of the weapon in hand. */
+export type Deployable = Extract<ProjectileKind, "sgnape" | "mine">
+/** What a weapon fires. */
 export type ShellKind = Extract<ProjectileKind, "frico" | "gjaline">
 
 export const FRICO_SHELL = {

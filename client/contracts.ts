@@ -9,7 +9,7 @@ import type * as THREE from "three"
 import type { PhysicsWorld, RayHit } from "../shared/physics.ts"
 import type { MapDef, PickupKind, Team } from "../shared/map.ts"
 import type { PickupView } from "../shared/sim/view.ts"
-import type { ProjectileKind, WeaponId } from "../shared/weapons.ts"
+import type { Deployable, ProjectileKind, WeaponId } from "../shared/weapons.ts"
 
 export type P3 = readonly [number, number, number]
 
@@ -163,6 +163,16 @@ export interface ViewmodelFrame {
   /** Actual rounds to insert, limited by the magazine and reserve. */
   readonly reloadRounds?: number
 }
+/** During a throw the world item starts at the glove and catches up
+ * to its simulated position. A negative fraction means it is still held. */
+export interface Release {
+  readonly kind: Deployable
+  readonly origin: THREE.Vector3
+  readonly rotation: THREE.Quaternion
+  readonly scale: number
+  readonly fraction: number
+}
+
 export interface Viewmodel {
   illuminate(dt: number, light: Daylight, trace: PhysicsWorld["raycast"]): void
   readonly scene: THREE.Scene
@@ -173,7 +183,8 @@ export interface Viewmodel {
   /** Replaces a weapon's meshes with a detailed model (`client/models/detailed.ts`). */
   remodel(id: WeaponId, detailed: THREE.Object3D): void
   fire(audio?: Pick<GameAudio, "play">): void
-  throwBomb(): void
+  deploy(kind: Deployable): void
+  readonly release: Release | null
   update(dt: number, frame: ViewmodelFrame): void
   setVisible(visible: boolean): void
   /** Muzzle point in the world (for tracers and flashes), given an up-to-date `worldCamera`. */
@@ -192,7 +203,7 @@ export interface Fx {
   /** Explosion: fireball, shrapnel, shockwave. With `ground` (y of the floor below) it leaves fire and a scorch mark. */
   explosion(at: P3, kind: ProjectileKind, ground: number | null, normal?: RayHit["normal"]): void
   /** Projectiles in flight and planted mines: spinning frico wheels, sgnape bottles, blinking mines. Call every frame with the current list. */
-  projectiles(list: readonly (readonly [ProjectileKind, number, number, number])[]): void
+  projectiles(list: readonly (readonly [ProjectileKind, number, number, number])[], index?: number, release?: Release | null): void
   /** Wood splinters: a door hit, or (`big`) broken down. */
   splinters(at: P3, big: boolean, floor?: number): void
   /** Rings/puffs of hay when someone uses a cjar di fen. */
