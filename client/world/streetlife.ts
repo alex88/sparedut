@@ -105,7 +105,7 @@ export function streetLife(root: THREE.Group, map: MapDef, ground: (x: number, z
   jars.name = "street-pottery"
   jars.frustumCulled = false
   const signs = map.buildings
-    .filter((b) => b.room)
+    .filter((b) => b.room && map.id !== "osoppo")
     .map((b) => ({
       pivot: new THREE.Vector3(...roomPlan(b).at(-0.78, 3.17, 2.95)),
       angle: 0,

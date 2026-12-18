@@ -1,6 +1,6 @@
 import type { Block, Building, DoorDef, Mat, V3, Wedge } from "./map.ts"
 
-export type Interior = { side: "east" | "west"; reverse?: boolean; use: "weaver" | "kitchen" | "study" | "inn" | "gallery" | "archive" | "clockmaker" | "survey" | "lampHouse" | "hearth" | "minerals" | "apothecary" | "mason" | "zucca" | "candles" }
+export type Interior = { side: "east" | "west"; reverse?: boolean; use: "weaver" | "kitchen" | "study" | "inn" | "gallery" | "archive" | "clockmaker" | "survey" | "lampHouse" | "hearth" | "minerals" | "apothecary" | "mason" | "zucca" | "candles" | "infirmary" | "garrison" }
 export const storey = 3.6
 export const bay = 6
 

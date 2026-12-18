@@ -48,7 +48,7 @@ const NEAR = RINGS[RINGS.length - 1]
 
 export const scenery: Scenery = {
   build(kit) {
-    for (const b of kit.map.buildings) workyard(kit, b.min, b.max, "barracks")
+    for (const b of kit.map.buildings) workyard(kit, b.min, b.max, "barracks", b)
     const { B, C, map, orient, cylBetween, sphere, roof, door, win } = kit
     const bounds = map.bounds
     const height = heightOf(bounds)

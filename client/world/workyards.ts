@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import type { Building } from "../../shared/map.ts"
+import { furnish } from "./interior.ts"
 import { elevation } from "./masonry.ts"
 import { boxAt, orient, quad, tri, type V } from "./geo.ts"
 import type { SceneryKit, K } from "./scenery.ts"
@@ -39,7 +41,7 @@ function northLights({ B, C }: SceneryKit, min: V, max: V) {
 
 /** Build the solid around the openings, leaving a deep reveal at each pane.
  * No windows, doors or brickwork extend into the open gallery below the slab. */
-export function workyard(kit: SceneryKit, min: V, max: V, style: Style) {
+export function workyard(kit: SceneryKit, min: V, max: V, style: Style, building?: Building) {
   const { B, C } = kit
   const [x0, y0, z0] = min,
     [x1, y1, z1] = max
@@ -60,7 +62,10 @@ export function workyard(kit: SceneryKit, min: V, max: V, style: Style) {
     [[x1, y0, z1], [1, 0, 0], d],
     [[x0, y0, z0], [-1, 0, 0], d]
   ]
+  const room = building?.room
+  if (building && room) furnish(B, building, room, kit.root)
   for (const [origin, normal, len] of sides) {
+    if (room && normal[0] === (room.side === "east" ? 1 : -1)) continue
     const { block, rod, add, arch, gate, lantern } = elevation(kit, origin, normal)
     const entrance = !yard && (hut ? normal[2] * z0 < 0 : normal[0] * x0 < 0 || normal[2] * z0 < 0 || (style === "hoist" && normal[2] === 1))
     let count = Math.max(1, Math.round(len / (yard ? 4.8 : 3.1)))

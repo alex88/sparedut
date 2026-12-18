@@ -139,8 +139,8 @@ for (const [a, b] of [[-36, -14], [14, 36]] as const) box([BOUNDS.maxX - 0.4, O_
 // North yard (Benandanti); the south is the same turned by half a turn.
 
 const buildings: Building[] = [
-  { name: "Caserme Napoleoniche (nord)", min: [-40, O_LOW, -104], max: [-22, O_LOW + 10, -84], mat: "intonacoOcra", roof: "falde" },
-  { name: "Caserme Napoleoniche (sud)", min: [22, O_LOW, 84], max: [40, O_LOW + 10, 104], mat: "intonacoOcra", roof: "falde" }
+  { name: "Caserme Napoleoniche (nord)", room: { side: "east", use: "infirmary" }, min: [-40, O_LOW, -104], max: [-22, O_LOW + 10, -84], mat: "intonacoOcra", roof: "falde" },
+  { name: "Caserme Napoleoniche (sud)", room: { side: "west", reverse: true, use: "garrison" }, min: [22, O_LOW, 84], max: [40, O_LOW + 10, 104], mat: "intonacoOcra", roof: "falde" }
 ]
 {
   const { minX, maxX, minZ, maxZ, top } = FORT.powder

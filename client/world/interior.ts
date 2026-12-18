@@ -25,11 +25,15 @@ const accents = {
   apothecary: "#415e46",
   mason: "#425268",
   zucca: "#b04b19",
-  candles: "#943541"
+  candles: "#943541",
+  infirmary: "#3a6559",
+  garrison: "#893635"
 }
 
-// Domestic rooms above the shops and workshops.
+// The floor above can have a separate purpose.
 const upstairs: Partial<Record<Interior["use"], Interior["use"]>> = {
+  infirmary: "apothecary",
+  garrison: "survey",
   apothecary: "candles",
   mason: "survey",
   zucca: "hearth",
@@ -42,6 +46,7 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
   const { at, bounds, blocks, shell, furniture, half, height, props } = roomPlan(b)
   const accent = accents[room.use],
     plaster = room.use === "weaver" ? "#d39b84" : room.use === "kitchen" ? "#e6d9c9" : "#ddbd86"
+  const barracks = room.use === "infirmary" || room.use === "garrison"
   const snowy = ["inn", "survey", "lampHouse", "minerals", "hearth"].includes(room.use)
   const random = rng(9812)
   function put(k: K, c: string, g: THREE.BufferGeometry) {
@@ -79,7 +84,13 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
     cloth([-1.891, storey + 0.31, z - 0.022], [-1.88, storey + 0.68, z + 0.022], stone)
   }
   // Window boxes of trailing geraniums, bare in snowy Raibl.
-  for (const z of [-1.57, 1.57]) {
+  if (barracks) {
+    // Battalion colours hung over the central rail.
+    cloth([-1.96, storey - 0.13, -1.12], [-1.92, storey + 1.01, 1.12], accent)
+    for (const s of [-1, 1]) cloth([-1.97, storey - 0.13, s - 0.046], [-1.96, storey + 1.01, s + 0.046], stone)
+    rail([-2.03, 4.07, 0], [-1.96, 4.07, 0], 0.35, "#cc9e53")
+    rail([-2.047, 4.07, 0], [-2.03, 4.07, 0], 0.25, accent)
+  } else for (const z of [-1.57, 1.57]) {
     box("stoffa", "#9b5135", [-2.15, 4.01, z - 0.6], [-1.88, 4.29, z + 0.6])
     box("stoffa", "#ba6946", [-2.2, 4.27, z - 0.65], [-1.89, 4.33, z + 0.65])
     if (snowy) cloth([-2.18, 4.33, z - 0.63], [-1.9, 4.39, z + 0.63])

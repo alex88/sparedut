@@ -284,6 +284,65 @@ export function workroom(
           for (let i = 0; i < 6; i++) candle(1.71 + i * 0.32, 0.858, 3.12 + 0.17 * Math.sin(i * 5), 0.31 + 0.14 * Math.cos(i * 1.6))
         }
       }
+    case "infirmary":
+      return {
+        shelf(h) {
+          for (let i = 0; i < 8; i++) bottle(1.91 + i * 0.31, h, -5.7, i % 3 ? accent : copper)
+        },
+        wall() {
+          panel("#e4d9b7")
+          // The field hospital's staff and serpent, flanked by the medicine ledgers.
+          rod([3, 1.14, 5.55], [3, 2.61, 5.55], 0.062, oak)
+          const snake = (i: number): V => [3 + 0.25 * Math.sin(i * 0.65), 1.25 + i * 0.065, 5.55 - 0.13 * Math.cos(i * 0.65)]
+          for (let i = 0; i < 19; i++) rod(snake(i), snake(i + 1), 0.048, accent)
+          disc(2.84, 2.5, 0.092, accent, 5.36)
+          for (const x of [1.73, 4.27]) {
+            block(x, 1.3, 5.63, 0.67, 1.05, 0.043, cream, "stoffa")
+            for (let j = 0; j < 9; j++) block(x, 1.39 + j * 0.1, 5.59, 0.48 - 0.09 * Math.sin(j), 0.02, 0.04, accent, "stoffa")
+          }
+        },
+        table() {
+          block(2.36, 0.857, 3.16, 1.68, 0.04, 0.77, "#dbe1cd", "ferro")
+          for (let i = 0; i < 4; i++) {
+            const x = 1.72 + i * 0.236
+            rod([x, 0.999, 2.96], [x, 0.999, 3.34], 0.1, cream, "stoffa")
+            rod([x, 0.999, 2.95], [x, 0.999, 2.96], 0.052, pine)
+          }
+          for (let i = 0; i < 3; i++) bottle(2.81 + i * 0.268, i === 2 ? 0.86 : 0.899, 3.13, i ? copper : accent)
+        }
+      }
+    case "garrison":
+      return {
+        shelf,
+        wall() {
+          rod([0.93, 2.72, 5.67], [5.07, 2.72, 5.67], 0.044)
+          for (let j = 0; j < 3; j++) {
+            const x = 1.68 + j * 1.32
+            block(x, 1.07, 5.63, 1.1, 1.65, 0.046, j === 1 ? accent : "#244855", "stoffa")
+            for (const s of [-1, 1]) block(x + s * 0.46, 1.07, 5.591, 0.039, 1.64, 0.046, brass, "stoffa")
+            for (let k = 0; k < 11; k++) block(x + 0.1 * (k - 5), 0.976, 5.62, 0.042, 0.098, 0.047, brass, "stoffa")
+            disc(x, 1.9, 0.314, brass, 5.541)
+            disc(x, 1.9, 0.208, coal, 5.48)
+            for (const k of [-1, 1]) rod([x + k * 0.21, 1.66, 5.46], [x - k * 0.21, 2.14, 5.46], 0.024, cream)
+          }
+        },
+        table() {
+          for (const x of [1.93, 2.98]) {
+            rod([x, 0.86, 3.13], [x, 1.33, 3.13], 0.302, accent, "legno")
+            for (const h of [0.861, 1.27]) rod([x, h, 3.13], [x, h + 0.07, 3.13], 0.335)
+            rod([x, 1.34, 3.13], [x, 1.35, 3.13], 0.29, cream, "stoffa")
+            for (let j = 0; j < 16; j++) {
+              const tie = (i: number): V => [
+                x + Math.sin((i * Math.PI) / 8) * 0.322,
+                i % 2 ? 1.31 : 0.887,
+                3.13 + Math.cos((i * Math.PI) / 8) * 0.322
+              ]
+              rod(tie(j), tie(j + 1), 0.014, cream, "stoffa")
+            }
+          }
+          for (const s of [-1, 1]) rod([1.66, 1.38, 3.13 + s * 0.11], [2.28, 1.382, 3.13 - s * 0.17], 0.021, pine, "legno")
+        }
+      }
     default:
       return null
   }
