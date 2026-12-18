@@ -139,6 +139,8 @@ test("first person uses recorded eyes, aim, shots and hands through the fall, wi
       hit() {},
       flash() {},
       reload() {},
+      deploy() {},
+      release: null,
       muzzleWorld: () => null,
       soles() {},
       dispose() {},

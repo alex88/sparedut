@@ -564,7 +564,7 @@ export function createFx(scene: THREE.Scene): Fx {
         flashLight(at, hue, kind === "mine" ? 168 : 248, radius * 4.2, grounded && kind !== "mine" ? 5.4 : 0.85, true)
       }
     },
-    projectiles(list, index, release) {
+    projectiles(list, releases) {
       let nf = 0
       let nb = 0
       let nm = 0
@@ -573,7 +573,8 @@ export function createFx(scene: THREE.Scene): Fx {
         const [kind, x, y, z] = list[i]
         // A confirmed item exists in the simulation while the glove still
         // holds it. Draw it once, blending into flight just after release.
-        const from = i === index && release?.kind === kind ? release : null
+        const release = releases?.get(i)
+        const from = release?.kind === kind ? release : null
         if (from && from.fraction < 0) continue
         if (kind === "mine") {
           let m = mines[nm]

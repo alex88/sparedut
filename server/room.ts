@@ -500,8 +500,20 @@ export class Room {
     const w = this.world
     const carriers = new Set<string>()
     for (const f of Object.values(w.flags)) if (f._tag === "carried") carriers.add(f.by)
+    // A projectile can change indices when another expires. Resolve each
+    // recent launch against this exact snapshot for all watching clients.
+    const releasing = new Map<string, Partial<Record<Deployable, number>>>()
+    const proj = w.projectiles.map((p, index) => {
+      if ((p.kind === "sgnape" && p.age < SGNAPE_BOMB.cooldownTicks) || (p.kind === "mine" && p.age < RAIBL_MINE.cooldownTicks)) {
+        const recent = releasing.get(p.owner) ?? {}
+        recent[p.kind] = index
+        releasing.set(p.owner, recent)
+      }
+      return [p.kind, r2(p.x), r2(p.y), r2(p.z)] as const
+    })
     const others: SnapOther[] = w.players.map((p) => ({
       id: p.session,
+      releasing: releasing.get(p.session),
       x: r2(p.body.x),
       y: r2(p.body.y),
       z: r2(p.body.z),
@@ -522,9 +534,6 @@ export class Room {
       w: w.turrets.some((t) => t.gunner === p.session) ? "mitraie" : p.arsenal.current,
       hp: Math.ceil(p.hp)
     }))
-    // Indices can move when another projectile expires. Only its owner needs
-    // this information, and only until the next legal launch of the same kind.
-    const releasing = new Map<string, Partial<Record<Deployable, number>>>()
     const base: Omit<Snapshot, "you"> = {
       t: "snap",
       tick: w.tick,
@@ -539,14 +548,7 @@ export class Room {
       doors: w.doors.map((d) => Math.ceil(d)),
       panels: w.panels.map((p) => (p.tag === "tearing" ? { ...p, progress: r2(p.progress) } : p)),
       pickups: w.pickups.map((p) => PICKUP_CHAR[p]).join(""),
-      proj: w.projectiles.map((p, index) => {
-        if ((p.kind === "sgnape" && p.age < SGNAPE_BOMB.cooldownTicks) || (p.kind === "mine" && p.age < RAIBL_MINE.cooldownTicks)) {
-          const recent = releasing.get(p.owner) ?? {}
-          recent[p.kind] = index
-          releasing.set(p.owner, recent)
-        }
-        return [p.kind, r2(p.x), r2(p.y), r2(p.z)] as const
-      }),
+      proj,
       players: others,
       training: w.training,
       ev: this.events

@@ -104,6 +104,7 @@ describe("station 7: bombs and mines", () => {
       const index = s.you!.releasing?.[kind]
       expect(index).toBeDefined()
       expect(s.proj[index!][0]).toBe(kind)
+      expect(s.players.find(p => p.id === you)?.releasing?.[kind]).toBe(index)
     }
     drive(SGNAPE_BOMB.cooldownTicks, () => ({}))
     expect(snap().you!.releasing).toBeUndefined()

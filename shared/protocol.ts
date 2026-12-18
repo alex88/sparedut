@@ -197,6 +197,8 @@ export type RoomInfo = RoomSummary & {
 
 /** Another player, compact. */
 export interface SnapOther {
+  /** Indices are local to this snapshot, for hand-to-world transitions. */
+  readonly releasing?: SnapSelf["releasing"]
   readonly id: string
   readonly x: number
   readonly y: number

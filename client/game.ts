@@ -26,7 +26,7 @@ import { entryChoice, listOnEntry, stationButtonId, stationEntries, stationListH
 import { PANEL_HP, PRIMARIES, usesAmmo, WEAPONS, type PrimaryId, type Slot, type WeaponId } from "../shared/weapons.ts"
 import { firstPerson, stepDistance } from "./firstperson.ts"
 import { drawShot, type ShotEffect } from "./shot-effects.ts"
-import type { Avatar, Fx, GameAudio, MotoseeEngine, P3, SoundName, TurretVisual, Viewmodel, WorldScene } from "./contracts.ts"
+import type { Avatar, Release, Fx, GameAudio, MotoseeEngine, P3, SoundName, TurretVisual, Viewmodel, WorldScene } from "./contracts.ts"
 import { Controls, trackedIn } from "./controls.ts"
 import { boardHtml, esc, fmtClock, Hud, rosterHtml } from "./hud.ts"
 import { lang, t } from "./i18n.ts"
@@ -184,6 +184,7 @@ export class Game {
   /** Last time (s) the heal sound played, so it doesn't turn into a barrage. */
   private healSoundAt = 0
   /** The others' avatars; `rev`: how far a Motosee in their hands has revved, in ticks, judged from its trigger as the server does. */
+  private readonly releases = new Map<number, Release>()
   private avatars = new Map<string, { avatar: Avatar; shadow: ReturnType<typeof footShadows>; team: Team; stepAcc: number; last: { x: number; z: number } | null; rev: number }>()
   /** High quality adds a dynamic sun shadow to the contact shadows. */
   private dynamicShadows = false
@@ -798,6 +799,7 @@ export class Game {
             }
           } else {
             const at = this.posOf(e.s)
+            this.avatars.get(e.s)?.avatar.deploy(e.k)
             if (at) audio.play(sound, { at, volume: e.k === "mine" ? 0.6 : 1 })
           }
           return
@@ -2247,6 +2249,7 @@ export class Game {
       this.takeAwayBody(localAvatar)
       this.avatars.delete(this.me)
     }
+    this.releases.clear()
     const engines: MotoseeEngine[] = []
     if (s) {
       for (const p of s.players) {
@@ -2270,6 +2273,9 @@ export class Game {
           entry.shadow.visible = false
           continue
         }
+        const held = entry.avatar.release
+        const index = held && p.releasing?.[held.kind]
+        if (held && index != null) this.releases.set(index, held)
         entry.shadow.visible = (q.f & FLAG_BIT.alive) !== 0
         if (entry.shadow.visible) placeShadows(entry.shadow, entry.avatar, this.physics.raycast, this.dynamicShadows)
         if (entry.last && q.f & FLAG_BIT.grounded && q.f & FLAG_BIT.alive) {
@@ -2448,7 +2454,9 @@ export class Game {
       // The casot's disco: audible only nearby, and muffled while the door is closed.
       audio.disco(this.room?.map === "maran" ? DISCO : null, (s.doors[0] ?? 1) <= 0)
       const release = !pov && view.drawWeapon ? viewmodel.release : null
-      fx.projectiles(s.proj, release ? you?.releasing?.[release.kind] : undefined, release)
+      const index = release && you?.releasing?.[release.kind]
+      if (release && index != null) this.releases.set(index, release)
+      fx.projectiles(s.proj, this.releases)
       const outside = !!s.storm && !!you?.alive && !!b && outsideStorm(s.storm, b)
       this.hud.top(s, mode ?? "bataie", this.names, outside)
       this.hud.training(s.training, this.controls.device)

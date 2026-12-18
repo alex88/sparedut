@@ -120,6 +120,8 @@ export interface Avatar {
   hit(damage: number, side: number, head: boolean): void
   /** Muzzle flash (the core calls it on other players' shots). */
   flash(): void
+  deploy(kind: Deployable): void
+  readonly release: Release | null
   /** Other players start their reload on the corresponding match event. */
   reload(id: WeaponId, onProgress?: (progress: number, pose: AvatarPose) => void): void
   /** Handheld effect marker after posing the avatar, absent when the model is hidden. */
@@ -203,7 +205,7 @@ export interface Fx {
   /** Explosion: fireball, shrapnel, shockwave. With `ground` (y of the floor below) it leaves fire and a scorch mark. */
   explosion(at: P3, kind: ProjectileKind, ground: number | null, normal?: RayHit["normal"]): void
   /** Projectiles in flight and planted mines: spinning frico wheels, sgnape bottles, blinking mines. Call every frame with the current list. */
-  projectiles(list: readonly (readonly [ProjectileKind, number, number, number])[], index?: number, release?: Release | null): void
+  projectiles(list: readonly (readonly [ProjectileKind, number, number, number])[], releases?: ReadonlyMap<number, Release>): void
   /** Wood splinters: a door hit, or (`big`) broken down. */
   splinters(at: P3, big: boolean, floor?: number): void
   /** Rings/puffs of hay when someone uses a cjar di fen. */

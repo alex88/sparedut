@@ -15,6 +15,7 @@ import { locomotion, SHANK, SOLE, THIGH } from "./models/gait.ts"
 import { faceAim, stance as createStance } from "./models/stance.ts"
 import { collapse } from "./models/ragdoll.ts"
 import { drawWeapon, recoil } from "./models/handling.ts"
+import { throwing } from "./models/throw.ts"
 import { hangingBell } from "./models/bell.ts"
 import { distantWeapon } from "./models/detailed.ts"
 import { bakedWeapon } from "./models/weapons.ts"
@@ -154,6 +155,7 @@ export function createAvatar(team: Team, name: string): Avatar {
   })
   const gait = locomotion(hips, pelvis, legs)
   const spine = pivot(hips, 0, 0.06, 0)
+  const toss = throwing(spine)
   const torso = mesh(p.torso, spine)
   const gear = mesh(p.gear, spine)
   gear.position.y = .455
@@ -337,6 +339,7 @@ export function createAvatar(team: Team, name: string): Avatar {
           if (!lastLive) update(0.1, { ...pose, alive: true })
           const motion = lastLive ?? pose
           head.morphTargetInfluences![0] = 1
+          toss.reset()
           deadT = 0
           aim.visible = label.visible = muzzleFlash.visible = aura.visible = frico.visible = cheeks.visible = false
           for (const leg of legs) leg.ankle.quaternion.identity()
@@ -383,6 +386,7 @@ export function createAvatar(team: Team, name: string): Avatar {
       object.position.set(pose.x, pose.y, pose.z)
 
       const held = curWeapon ?? pose.weapon
+      const throwing = toss.step(dt)
       const stance = motion.step(dt, pose, held, reset, flashT < .13)
       const yaw = stance.yaw
       object.rotation.y = yaw
@@ -390,7 +394,7 @@ export function createAvatar(team: Team, name: string): Avatar {
       pitch = damp(pitch, clamp(pose.pitch, -1.3, 1.3), 18, dt)
 
       const { crouch, lean, twist, roll, swing, drive } = gait(dt, pose, yaw, reset, stance)
-      spine.rotation.set(-lean - stance.bend + pitch * .2, stance.shoulder + twist, roll + stance.bank, "YXZ")
+      spine.rotation.set(-lean - stance.bend - toss.bend + pitch * .2, stance.shoulder + twist, roll + stance.bank, "YXZ")
       const breath = Math.sin(t * 1.58 + seed * 2)
       torso.scale.set(1 + .006 * breath, 1 + .003 * breath, 1 + .014 * breath)
       fabricMotion(dt, pose, yaw, swing, drive, t, reset)
@@ -401,7 +405,7 @@ export function createAvatar(team: Team, name: string): Avatar {
       kick.step(dt)
       flashT += dt
       faceAim(aim, spine, stance.sight + .31 * handling - .28 * lower,
-        pitch - stance.drop + kick.pitch - lower * .82 + handling * .16,
+        pitch - stance.drop - .41 * throwing + kick.pitch - lower * .82 + handling * .16,
         spine.rotation.z * .15 + kick.roll - .45 * handling + .36 * lower)
       // Tuck a long stock into the shoulder to keep the support elbow
       // bent, including when aiming across the body during a strafe.
@@ -448,6 +452,7 @@ export function createAvatar(team: Team, name: string): Avatar {
         }
         tmpV.lerp(toPart, handling)
       }
+      toss.pose(tmpV)
       reach(arms[1], tmpV)
 
       // sgnape: staggers and blushes
@@ -479,6 +484,10 @@ export function createAvatar(team: Team, name: string): Avatar {
       if (!curWeapon || !weapon.visible || fall || !object.visible) return null
       return muzzleFlash.getWorldPosition(target)
     },
+    deploy(kind) {
+      if (!fall) toss.start(kind)
+    },
+    get release() { return toss.release },
     reload(id, onProgress) {
       if (fall || WEAPONS[id].reloadTicks <= 0) return
       loading = id
@@ -516,6 +525,7 @@ export function createAvatar(team: Team, name: string): Avatar {
     },
     dispose() {
       object.removeFromParent()
+      toss.dispose()
       fabric.dispose()
       mat.dispose()
       labelMat.map?.dispose()
