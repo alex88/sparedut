@@ -2,7 +2,8 @@
  * space so the animation can cross a step, slide down a slope or meet a wall. */
 import * as THREE from "three"
 import type { PhysicsWorld } from "../../shared/physics.ts"
-import type { AvatarPose } from "../contracts.ts"
+import { pressure } from "../effects/pressure.ts"
+import type { AvatarPose, P3 } from "../contracts.ts"
 
 type Node = THREE.Object3D
 interface Rig {
@@ -239,7 +240,24 @@ export function collapse(rig: Rig, start: AvatarPose, surface?: Surface) {
   }
   return {
     center: seat.p,
+    shock(at: P3, radius: number) {
+      const centre = new THREE.Vector3(...at)
+      const push = pressure(centre, lumbar.p, radius, surface)
+      if (push < .025) return
+      // A fresh hit can slide a settled body but cannot relaunch it.
+      // Discard any elapsed sleeping time before restarting the solver.
+      if (quiet >= 10) remainder = 0
+      quiet = 0
+      for (const j of joints) {
+        delta.subVectors(j.p, centre)
+        delta.y = Math.max(.18, delta.y)
+        delta.setLength(push * (landed ? 2.4 : 5.7) * (.8 + .26 * j.mobility))
+        delta.y = landed ? 0 : Math.min(1.95, delta.y)
+        j.motion.addScaledVector(delta, STEP).clampLength(0, STEP * 7)
+      }
+    },
     update(dt: number) {
+      if (quiet >= 10) return
       remainder += Math.min(0.1, dt)
       while (remainder >= STEP && quiet < 10) {
         step()

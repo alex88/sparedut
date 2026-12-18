@@ -189,6 +189,9 @@ export class Game {
   private avatars = new Map<string, { avatar: Avatar; shadow: ReturnType<typeof footShadows>; team: Team; stepAcc: number; last: { x: number; z: number } | null; rev: number }>()
   /** High quality adds a dynamic sun shadow to the contact shadows. */
   private dynamicShadows = false
+  // An explosion may precede the interpolated killing pose by several
+  // ticks. Each victim should receive its impulse once, after collapse.
+  private readonly shocks: { at: P3; radius: number; tick: number; victims: Set<string> }[] = []
   private readonly shotEffects: ShotEffect[] = []
   private snapArrivals: number[] = []
   private names = new Map<string, string>()
@@ -462,6 +465,7 @@ export class Game {
     this.openOverlay("none")
     for (const a of this.avatars.values()) this.takeAwayBody(a)
     this.avatars.clear()
+    this.shocks.length = 0
     if (this.ownBody) this.takeAwayBody(this.ownBody)
     this.ownBody = null
     this.shotEffects.length = 0
@@ -857,7 +861,13 @@ export class Game {
         return
       case "boom": {
         const down = this.physics.raycast({ x: e.p[0], y: e.p[1] + 0.3, z: e.p[2] }, { x: 0, y: -1, z: 0 }, 4)
-        this.world.blast(e.p, e.k === "gjaline" ? 4 : 6, this.physics.raycast)
+        const radius = e.k === "gjaline" ? 4 : 6
+        this.world.blast(e.p, radius, this.physics.raycast)
+        if (this.snap) {
+          const victims = new Set(this.snap.players.filter(p => !(p.f & FLAG_BIT.alive) &&
+            Math.hypot(p.x - e.p[0], p.y - e.p[1], p.z - e.p[2]) < radius + 3).map(p => p.id))
+          if (victims.size) this.shocks.push({ at: e.p, radius, tick: this.snap.tick, victims })
+        }
         fx.explosion(e.p, e.k, down ? e.p[1] + 0.3 - down.dist : null, down?.normal)
         const hen = e.k === "gjaline"
         audio.play(hen ? "boom_gjaline" : "boom", { at: e.p })
@@ -2258,6 +2268,7 @@ export class Game {
       this.avatars.delete(this.me)
     }
     this.releases.clear()
+    while (s && this.shocks.length && s.tick - this.shocks[0].tick > 16) this.shocks.shift()
     const engines: MotoseeEngine[] = []
     if (s) {
       for (const p of s.players) {
@@ -2277,6 +2288,9 @@ export class Game {
         entry.avatar.setLabelVisible(!local && entry.team === myTeam)
         const pose = poseOf(q, this.physics.raycast)
         entry.avatar.update(paused ? 0 : dt, local ? { ...pose, alive: false } : pose)
+        if (entry.avatar.fallenAt) {
+          for (const wave of this.shocks) if (wave.victims.delete(p.id)) entry.avatar.shock(wave.at, wave.radius)
+        }
         if (local) {
           entry.shadow.visible = false
           continue

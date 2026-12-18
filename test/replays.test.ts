@@ -140,6 +140,7 @@ test("first person uses recorded eyes, aim, shots and hands through the fall, wi
       flash() {},
       reload() {},
       deploy() {},
+      shock() {},
       release: null,
       muzzleWorld: () => null,
       soles() {},

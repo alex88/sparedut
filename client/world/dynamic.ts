@@ -12,7 +12,8 @@ import { burlapTex, canvasTexture, satinTex, woodTex } from "../models/kit.ts"
 import { TEAMS, type MapDef, type PanelDef, type PickupKind, type Team } from "../../shared/map.ts"
 import { TURRET } from "../../shared/weapons.ts"
 import { breakableDoor } from "./door.ts"
-import type { WorldFrame } from "../contracts.ts"
+import { pressure } from "../effects/pressure.ts"
+import type { P3, WorldFrame } from "../contracts.ts"
 
 export const TEAM_COLOR: Record<Team, THREE.Color> = {
   benandanti: new THREE.Color("#7fd16b"),
@@ -347,7 +348,21 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
       g.name = d.name
       for (const m of scene.children.filter((o) => o.userData.prop === d.name)) g.add(m)
       scene.add(g)
-      return { g, reset() { g.visible = true }, update(hp: number) { g.visible = hp > 0 } }
+      // Furniture is baked in map coordinates. A damped rattle returns it
+      // exactly to the collider unless the host removes it first.
+      const recoil = new THREE.Vector3()
+      let age = 1
+      return {
+        g,
+        reset() { g.visible = true; age = 1; g.position.setScalar(0) },
+        shock(force: THREE.Vector3) { recoil.copy(force); age = 0 },
+        update(hp: number, dt: number) {
+          g.visible = hp > 0
+          if (age >= 1) return
+          age += dt
+          g.position.copy(recoil).multiplyScalar(age >= 1 ? 0 : .065 * Math.sin(30 * age) * Math.exp(-8 * age))
+        }
+      }
     }
     const door = breakableDoor(d)
     scene.add(door.g)
@@ -633,6 +648,16 @@ export function createDynamic(scene: THREE.Object3D, envMap: THREE.Texture | nul
 
   return {
     barriers: [...doors.map((d) => d.g), ...panels.map((p) => p.board), ...gates],
+    shock(at: P3, radius: number, trace: NonNullable<WorldFrame["trace"]>) {
+      const centre = new THREE.Vector3(...at)
+      const point = new THREE.Vector3()
+      for (const [i, d] of map.doors.entries()) {
+        const { min, max } = d
+        point.set((min[0]+max[0])/2, (min[1]+max[1])/2, (min[2]+max[2])/2)
+        const strength = pressure(centre, point, radius, trace, i)
+        if (strength) doors[i].shock(point.sub(centre).setLength(strength))
+      }
+    },
     resetDoors() {
       for (const door of doors) door.reset()
     },

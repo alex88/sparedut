@@ -122,6 +122,7 @@ export interface Avatar {
   flash(): void
   deploy(kind: Deployable): void
   readonly release: Release | null
+  shock(at: P3, radius: number): void
   /** Other players start their reload on the corresponding match event. */
   reload(id: WeaponId, onProgress?: (progress: number, pose: AvatarPose) => void): void
   /** Handheld effect marker after posing the avatar, absent when the model is hidden. */

@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { pressureWaves } from "../effects/pressure.ts"
 import type { MapId } from "../../shared/map.ts"
 
 // Horizontal flow in metres per second. The mountain pass channels the
@@ -25,6 +26,7 @@ const bend = {
 export function windShader(source: string, plant: keyof typeof bend) {
   return (
     `uniform vec2 uFlow; uniform float uBreezeTime; uniform vec3 uWalkers[4];
+      uniform vec4 uShock[3]; uniform vec3 uAge;
 ` +
     source.replace(
       "#include <begin_vertex>",
@@ -42,6 +44,16 @@ export function windShader(source: string, plant: keyof typeof bend) {
         float f=max(0.,1.-1.65*dot(away,away));
         sway+=away.xz*f*f*smoothstep(0.,.21,position.y)*.86;
       }` : ""}
+      // A sharp outward front followed by a smaller elastic return.
+      for(int j=0;j<3;j++){
+        if(uShock[j].w<=0.)continue;
+        vec3 displacement=origin-uShock[j].xyz;
+        float range=length(displacement);
+        float age=uAge[j]-range/28.;
+        if(age<0. || range>=uShock[j].w)continue;
+        float force=(1.-range/uShock[j].w)*sin(age*22.)*exp(-age*7.);
+        sway+=displacement.xz/max(.38,range)*force*min(.79,20.*(${bend[plant]}));
+      }
       vec3 offset = vec3(sway.x, -dot(sway,sway)*.21, sway.y);
       for (int i=0;i<3;i++) {
         vec3 axis = instanceMatrix[i].xyz;
@@ -53,7 +65,7 @@ export function windShader(source: string, plant: keyof typeof bend) {
   )
 }
 
-export function animatePlants(root: THREE.Group, flow: THREE.Vector2, time: { value: number }, feet = Array.from({ length: 4 }, () => new THREE.Vector3(0, -1000, 0))) {
+export function animatePlants(root: THREE.Group, flow: THREE.Vector2, time: { value: number }, feet = Array.from({ length: 4 }, () => new THREE.Vector3(0, -1000, 0)), waves = pressureWaves()) {
   const seen = new Set<THREE.Material>()
   const patch = (m: THREE.Material, kind: keyof typeof bend) => {
     if (seen.has(m)) return
@@ -63,6 +75,8 @@ export function animatePlants(root: THREE.Group, flow: THREE.Vector2, time: { va
     m.customProgramCacheKey = () => key + "-wind-" + kind
     m.onBeforeCompile = (sh, renderer) => {
       previous.call(m, sh, renderer)
+      sh.uniforms.uShock = { value: waves.centres }
+      sh.uniforms.uAge = { value: waves.ages }
       sh.uniforms.uWalkers = { value: feet }
       sh.uniforms.uFlow = { value: flow }
       sh.uniforms.uBreezeTime = time

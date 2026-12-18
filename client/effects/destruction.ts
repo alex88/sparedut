@@ -1,6 +1,7 @@
 /** Furniture follows the server's destructible cover snapshots. Panes and
  * shutter leaves dress solid walls, so their fragments are purely visual. */
 import * as THREE from "three"
+import { pressure } from "./pressure.ts"
 import { instances } from "../instances.ts"
 import type { DoorDef } from "../../shared/map.ts"
 import type { PhysicsWorld } from "../../shared/physics.ts"
@@ -185,6 +186,16 @@ export function destruction(root: THREE.Object3D, ground: (x: number, z: number)
   }
   function blast(at: P3, radius: number, trace: Trace) {
     const centre = new THREE.Vector3(...at)
+    // Lift loose fragments again without extending their pooled lifetime.
+    for (const c of pieces) {
+      const push = pressure(centre, c.p, radius, trace)
+      if (push < .06) continue
+      c.sleep = false
+      delta.subVectors(c.p, centre).normalize()
+      c.v.addScaledVector(delta, (c.kind === "stone" ? 3 : 7) * push)
+      c.v.y = Math.max(c.v.y, 3 * push)
+      c.spin.addScaledVector(delta, 8 * push)
+    }
     for (const f of targets) {
       if (f.missing || f.centre.distanceToSquared(centre) > radius * radius) continue
       delta.subVectors(f.centre, centre)

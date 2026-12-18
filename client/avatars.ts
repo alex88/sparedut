@@ -504,6 +504,7 @@ export function createAvatar(team: Team, name: string, firstPerson = false): Ava
       if (!fall) toss.start(kind)
     },
     get release() { return toss.release },
+    shock(at, radius) { fall?.shock(at, radius) },
     reload(id, onProgress) {
       if (fall || WEAPONS[id].reloadTicks <= 0) return
       loading = id

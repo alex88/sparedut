@@ -1043,6 +1043,8 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
     setQuality,
     root,
     blast(at, radius, trace) {
+      dyn.shock(at, radius, trace)
+      air.shock(at, radius)
       props.blast(at, radius, trace)
       damage.blast(at, radius, trace)
     },
@@ -1063,6 +1065,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
       props.reset()
       closed.fill(true)
       received = false
+      air.resetWaves()
       dyn.resetDoors()
     },
     light: { sun, hemisphere: hemi, direction: sunDir, environment: envMap, indirect: indirect.sample },
@@ -1090,7 +1093,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
       }
       cull(frame.camera, detailQuality, details.vegetation, details.reflections)
       props.update(dt, t, frame.walkers, frame.trace)
-      air.update(t, frame.camera.position, frame.weatherTime ?? t, frame.walkers)
+      air.update(t, frame.camera.position, frame.weatherTime ?? t, frame.walkers, dt)
       const glow = clock(frame.timeOfDay, frame.dayProgress ?? 0, details.shadows === "alta")
       indirect.update(frame.camera.position, t)
       if (scene.userData.night !== sun.userData.night) {

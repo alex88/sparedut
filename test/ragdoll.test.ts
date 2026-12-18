@@ -86,3 +86,21 @@ test("a running fall cannot launch again after the hips hit the ground", () => {
     }
   }
 })
+
+test("an exposed fall travels away from a blast, while a resting body only slides", () => {
+  const pushed = collapse(rig(), pose)
+  const control = collapse(rig(), pose)
+  pushed.shock([-1, 0, 0], 5)
+  for (let i = 0; i < 140; i++) {
+    pushed.update(1/60)
+    control.update(1/60)
+  }
+  expect(pushed.center.x - control.center.x).toBeGreaterThan(.45)
+  const rest = pushed.center.clone()
+  pushed.shock([rest.x - .7, 0, rest.z], 6)
+  for (let i = 0; i < 60; i++) {
+    pushed.update(1/60)
+    expect(pushed.center.y - rest.y).toBeLessThan(.06)
+  }
+  expect(pushed.center.x).toBeGreaterThan(rest.x)
+})

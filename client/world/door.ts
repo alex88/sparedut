@@ -33,6 +33,9 @@ export function breakableDoor({ min, max }: DoorDef, grain: THREE.Texture = wood
   const g = new THREE.Group()
   g.position.set((min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2)
   if (length > width) g.rotation.y = -Math.PI / 2
+  // Spring travel is measured along the plank normal. Transfer its
+  // momentum once to released boards when the break snapshot arrives.
+  let travel = 0, speedZ = 0
   const woods = [0xb38b65, 0x946d4d, 0xa57953, 0x895c3a].map((color) =>
     new THREE.MeshStandardMaterial({ color, name: "legno", map: grain, vertexColors: true, roughness: 0.86 }))
   const batten = new THREE.MeshStandardMaterial({ color: 0x5f3d25, name: "legno", map: grain, roughness: 0.77 })
@@ -74,7 +77,13 @@ export function breakableDoor({ min, max }: DoorDef, grain: THREE.Texture = wood
         velocity.multiplyScalar(Math.exp(-dt * 7))
       }
     }
-    return { pose, fall }
+    return {
+      pose, fall,
+      impulse(z: number) {
+        velocity.z += z
+        velocity.y += Math.abs(z) * .28
+      }
+    }
   }
 
   const pieces: ReturnType<typeof piece>[] = []
@@ -117,6 +126,8 @@ export function breakableDoor({ min, max }: DoorDef, grain: THREE.Texture = wood
   let previous: number | null = null, age = 0
   function reset() {
     previous = null
+    speedZ = travel = 0
+    g.rotation.x = g.rotation.z = 0
     g.visible = true
     g.userData.broken = false
     for (const p of pieces) p.pose(0)
@@ -126,12 +137,28 @@ export function breakableDoor({ min, max }: DoorDef, grain: THREE.Texture = wood
       for (const board of g.children) board.castShadow = hp > 0
     }
     if (hp > 0) {
+      if (speedZ || travel) {
+        const t = Math.min(dt, .1)
+        const envelope = Math.exp(-10 * t)
+        const s = Math.sin(26 * t), c = Math.cos(26 * t)
+        const b = (speedZ + 10 * travel) / 26
+        speedZ = envelope * (speedZ * c - (26 * travel + 10 * b) * s)
+        travel = envelope * (travel * c + b * s)
+        if (Math.abs(travel) + Math.abs(speedZ) < .0005) speedZ = travel = 0
+        g.rotation.x = Math.cos(g.rotation.y) * travel
+        g.rotation.z = -Math.sin(g.rotation.y) * travel
+      }
       if (hp !== previous) for (const p of pieces) p.pose((1 - hp) ** 2)
       g.visible = true
       g.userData.broken = false
     } else {
       // Joining after destruction must not replay it.
-      if (previous !== 0) age = previous === null ? 10 : 0
+      if (previous !== 0) {
+        age = previous === null ? 10 : 0
+        for (const p of pieces) p.impulse(speedZ * 2.8)
+        speedZ = travel = 0
+        g.rotation.x = g.rotation.z = 0
+      }
       g.userData.broken = true
       g.visible = age < 9.5
       if (g.visible && (age < 3 || age + dt > 7.5)) {
@@ -145,5 +172,13 @@ export function breakableDoor({ min, max }: DoorDef, grain: THREE.Texture = wood
     }
     previous = hp
   }
-  return { g, update, reset }
+  return {
+    g, update, reset,
+    shock(force: THREE.Vector3) {
+      const along = length > width ? -force.x : force.z
+      if (previous === 0) {
+        if (age < 2) for (const p of pieces) p.impulse(along * 2.2)
+      } else speedZ = THREE.MathUtils.clamp(speedZ + 1.9 * along, -2.3, 2.3)
+    }
+  }
 }

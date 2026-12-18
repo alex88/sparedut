@@ -1,5 +1,6 @@
 /** Local colour, ground contact and weather. Everything here belongs to the current map. */
 import * as THREE from "three"
+import { pressureWaves } from "../effects/pressure.ts"
 import { animatePlants, WIND } from "./wind.ts"
 import { chimneySmoke, flock } from "./airborne.ts"
 import { reflection, reflectionShader } from "./reflection.ts"
@@ -182,6 +183,7 @@ export function atmosphere(kit: SceneryKit, sun: THREE.DirectionalLight, hemi: T
   const contact = surfaces(kit, relief)
   const time = { value: 0 }
   const viewTime = { value: 0 }
+  const waves = pressureWaves()
   const feet = Array.from({ length: 4 }, () => new THREE.Vector3(0, -1000, 0))
   const flow = new THREE.Vector2(...WIND[map.id])
   const reduced = matchMedia("(prefers-reduced-motion: reduce)")
@@ -283,11 +285,15 @@ export function atmosphere(kit: SceneryKit, sun: THREE.DirectionalLight, hemi: T
   }
   return {
     tiles: terrain.tiles,
+    shock(at: readonly number[], radius: number) {
+      if (!reduced.matches) waves.fire(at, radius)
+    },
+    resetWaves: waves.reset,
     install(sky: THREE.ShaderMaterial) {
       sky.uniforms.uClimate = skyWeather.uniforms.uClimate
       sky.uniforms.uFlow.value = flow
       sky.uniforms.uTime = time
-      animatePlants(root, flow, time, feet)
+      animatePlants(root, flow, time, feet, waves)
       root.add(birds.birds)
       const lit = (kit.flues ?? []).filter((_, i) => i % (snow ? 3 : map.id === "sagre" ? 11 : 6) === 0)
       if (lit.length) {
@@ -296,7 +302,8 @@ export function atmosphere(kit: SceneryKit, sun: THREE.DirectionalLight, hemi: T
       }
       mirror?.install(root, MATS.acqua, viewTime)
     },
-    update(t: number, eye: THREE.Vector3, weatherTime: number, walkers: WorldFrame["walkers"] = []) {
+    update(t: number, eye: THREE.Vector3, weatherTime: number, walkers: WorldFrame["walkers"] = [], dt = 0) {
+      waves.step(dt)
       // Only the four nearest sets of feet bend grass. Reuse the uniform array.
       for (const foot of feet) foot.set(0, -1000, 0)
       for (const p of walkers) {
