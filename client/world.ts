@@ -961,7 +961,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
   const props = streetLife(root, map, groundAt, damage.rubble)
   let received = false
   await pause()
-  const cull = visibility(root, map)
+  const cull = visibility(root, map, statics)
   const street = streetLights(B, root)
   const reflections = new Map<THREE.MeshStandardMaterial, number>()
   const windows = new Set<{ value: number }>([occupied])

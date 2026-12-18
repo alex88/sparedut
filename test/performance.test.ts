@@ -4,7 +4,9 @@ import { instances } from "../client/instances.ts"
 import { Batch } from "../client/world/geo.ts"
 import { effectsBudget, resolutionStep } from "../client/perf.ts"
 import { bc1 } from "../client/world/blocks.ts"
-import { detail, occluded, visibility, wallScreen } from "../client/world/visibility.ts"
+import { detail, entrances, occluded, staticRanges, visibility, wallScreen } from "../client/world/visibility.ts"
+import { roomPlan } from "../shared/interior.ts"
+import { cabinPlan } from "../shared/cabin.ts"
 import { MAPS } from "../shared/maps/index.ts"
 
 test("adjust resolution for sustained load and recover on a capped 60 Hz display", () => {
@@ -122,4 +124,61 @@ test("occlusion hides the furniture together while the parent retains its broken
   update(camera, "alta")
   expect(mesh.visible).toBeTrue()
   expect(group.visible).toBeFalse()
+})
+
+test("static scenery keeps index order, recovers on turn, and casts complete shadows", () => {
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute("position", new THREE.Float32BufferAttribute([
+    -1, 0, -8, 1, 0, -8, 0, 1, -8,
+    -1, 0, 8, 1, 0, 8, 0, 1, 8
+  ], 3))
+  const original = Array.from({ length: 3 * 192 }, (_, i) => (i < 288 ? 0 : 3) + i % 3)
+  geo.setIndex(original)
+  const mesh = new THREE.Mesh(geo)
+  const refresh = staticRanges(mesh)
+  const camera = new THREE.PerspectiveCamera()
+  const draw = (mirror = false) => {
+    camera.updateMatrixWorld()
+    const vp = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    refresh(camera.position, new THREE.Frustum().setFromProjectionMatrix(vp), mirror)
+  }
+  const visible = () => Array.from(geo.index!.array.slice(geo.drawRange.start, geo.drawRange.start + geo.drawRange.count))
+  draw()
+  expect(visible()).toEqual(original.slice(0, 288))
+  const version = geo.index!.version
+  draw()
+  expect(geo.index!.version).toBe(version)
+  const pass = [null, mesh, camera, camera, geo, mesh.material, null] as unknown as Parameters<typeof mesh.onBeforeShadow>
+  mesh.onBeforeShadow(...pass)
+  expect(visible()).toEqual(original)
+  mesh.onAfterShadow(...pass)
+  expect(visible()).toEqual(original.slice(0, 288))
+  camera.rotation.y = Math.PI
+  draw()
+  expect(visible()).toEqual(original.slice(288))
+  draw(true)
+  expect(visible()).toEqual(original)
+})
+
+test("furniture can be seen through the room door and either end of a cabin", () => {
+  for (const map of Object.values(MAPS)) {
+    const blocked = entrances(map)
+    for (const b of map.buildings) {
+      if (!b.room && !b.cabin) continue
+      const plan = b.room ? roomPlan(b) : cabinPlan(b)
+      const table = plan.props[0]
+      const box = new THREE.Box3(new THREE.Vector3(...table.min), new THREE.Vector3(...table.max))
+      const hidden = blocked.get(table.name)!
+      if ("stair" in plan) {
+        expect(hidden(new THREE.Vector3(...plan.at(-.6, 1.5, 0)), box)).toBeFalse()
+        expect(hidden(new THREE.Vector3(...plan.at(-5, 1.5, 5)), box)).toBeTrue()
+        expect(hidden(new THREE.Vector3(...plan.at(4, 1.5, 0)), box)).toBeFalse()
+      } else {
+        for (const sign of [-1, 1]) {
+          expect(hidden(new THREE.Vector3(...plan.at(0, 1.5, sign * (plan.d + .5))), box)).toBeFalse()
+          expect(hidden(new THREE.Vector3(...plan.at(-6, 1.5, sign * (plan.d + .5))), box)).toBeTrue()
+        }
+      }
+    }
+  }
 })

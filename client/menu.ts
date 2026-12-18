@@ -5,6 +5,7 @@ import { TIMES } from "../shared/day.ts"
  */
 import type { TrainingStart } from "../shared/training/start.ts"
 import type { MapId } from "../shared/map.ts"
+import { MAP_IDS } from "../shared/maps/index.ts"
 import type { Access, RoomSummary } from "../shared/protocol.ts"
 import { PRIMARIES, WEAPON_IDS, WEAPONS, type PrimaryId, type WeaponId } from "../shared/weapons.ts"
 import { GAME_BUILD, versionLabel } from "../shared/version.ts"
@@ -201,6 +202,11 @@ export class Menu {
   /** Everything the menu writes from JS, in the active language. */
   private renderTexts() {
     this.previewLabels()
+    const testMap = $<HTMLSelectElement>("s-combat-map")
+    const selected = testMap.value || this.settings.lastMap
+    testMap.replaceChildren(...MAP_IDS.map(id => new Option(t().maps[id].name, id)))
+    testMap.value = selected
+    testMap.setAttribute("aria-label", t().static.mapLabel)
     for (const el of document.querySelectorAll<HTMLButtonElement>("[data-lang]")) {
       el.classList.toggle("selected", el.dataset.lang === this.settings.lang)
       el.setAttribute("aria-pressed", String(el.dataset.lang === this.settings.lang))
@@ -540,6 +546,7 @@ export class Menu {
     })
     cardGroup($("c-map"), options.maps, (v) => {
       this.model.chooseMap(v)
+      $<HTMLSelectElement>("s-combat-map").value = v
       this.handlers.mapChanged(v)
       chosen()
     })

@@ -341,6 +341,9 @@ export function createAvatar(team: Team, name: string, firstPerson = false): Ava
       return fall?.center ?? null
     },
     update: function update(dt, pose: AvatarPose) {
+      // A shadow-only face, weapon and arms have no pass to draw on
+      // presets using contact shadows. Restore them on live quality changes.
+      if (silhouette) silhouette.visible = head.castShadow
       dt = Math.min(dt, 0.1)
       if (!pose.alive) {
         if (!fall) {

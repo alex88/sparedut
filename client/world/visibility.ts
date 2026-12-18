@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { cabinPlan } from "../../shared/cabin.ts"
+import { bay, roomPlan } from "../../shared/interior.ts"
 import type { Block, MapDef } from "../../shared/map.ts"
 import { actors } from "../models/distance.ts"
 import type { Quality } from "../contracts.ts"
@@ -132,7 +134,102 @@ function partition(mesh: THREE.InstancedMesh) {
   }
 }
 
-export function visibility(root: THREE.Group, map: MapDef) {
+/** Keep the map's one draw per material. Adjacent triangles in a static
+ * batch mostly belong to the same building. Clip small consecutive ranges
+ * together, preserving order, vertex data and material seams. The original
+ * index stays resident for shadow views and water reflections. */
+export function staticRanges(mesh: THREE.Mesh) {
+  const geo = mesh.geometry
+  const indices = geo.index!
+  const n = indices.count
+  const packed = indices.array instanceof Uint16Array ? new Uint16Array(2 * n) : new Uint32Array(2 * n)
+  packed.set(indices.array)
+  const stream = new THREE.BufferAttribute(packed, 1).setUsage(THREE.DynamicDrawUsage)
+  geo.setIndex(stream)
+  geo.setDrawRange(0, n)
+  const points = geo.getAttribute("position")
+  const step = 96 * 3
+  const ranges: { box: THREE.Box3; visible: boolean }[] = []
+  const vertex = new THREE.Vector3()
+  for (let i = 0; i < n; i += step) {
+    const box = new THREE.Box3()
+    for (let j = i; j < Math.min(n, i + step); j++) box.expandByPoint(vertex.fromBufferAttribute(points, packed[j]))
+    ranges.push({ box: box.expandByScalar(.35), visible: true })
+  }
+  let start = 0, count = n
+  mesh.onBeforeShadow = () => geo.setDrawRange(0, n)
+  mesh.onAfterShadow = () => geo.setDrawRange(start, count)
+  const padded = new THREE.Box3()
+  return (eye: THREE.Vector3, frustum: THREE.Frustum, mirror: boolean) => {
+    let dirty = false
+    for (const range of ranges) {
+      // Include turns and steps smaller than the visibility refresh threshold.
+      const show = mirror || frustum.intersectsBox(padded.copy(range.box).expandByScalar(.025 * range.box.distanceToPoint(eye)))
+      if (range.visible !== show) {
+        range.visible = show
+        dirty = true
+      }
+    }
+    if (!dirty) return
+    let write = n
+    for (let i = 0; i < ranges.length;) {
+      if (!ranges[i].visible) { i++; continue }
+      const from = step * i
+      while (i < ranges.length && ranges[i].visible) i++
+      const end = Math.min(n, step * i)
+      packed.copyWithin(write, from, end)
+      write += end - from
+    }
+    count = write - n
+    start = count === n ? 0 : n
+    geo.setDrawRange(start, count)
+    stream.clearUpdateRanges()
+    if (start && count) {
+      stream.addUpdateRange(start, count)
+      stream.needsUpdate = true
+    }
+  }
+}
+
+// The interior shell is closed except at the central doors. Seen from
+// outside, the projection of a prop must overlap a door to be visible.
+// Cabins have two open ends. Test only the end separating eye and box.
+export function entrances(map: MapDef) {
+  const byName = new Map<string, (eye: THREE.Vector3, box: THREE.Box3) => boolean>()
+  for (const building of map.buildings) {
+    const room = building.room && roomPlan(building)
+    const cabin = building.cabin && cabinPlan(building)
+    if (!room && !cabin) continue
+    const plan = room || cabin!
+    const front = new THREE.Vector3(...(room ? room.at(.24, 0, 0) : cabin!.at(0, 0, -cabin!.d + .18)))
+    const end = new THREE.Vector3(...(room ? room.at(8.6, 0, 0) : cabin!.at(0, 0, cabin!.d - .18)))
+    const axis = front.x === end.x ? "z" : "x"
+    const across = axis === "x" ? "z" : "x"
+    const sign = Math.sign(end[axis] - front[axis])
+    const length = Math.abs(end[axis] - front[axis])
+    const half = room ? bay : cabin!.w
+    const door = (room ? 1.23 : cabin!.opening) + .32
+    function blocked(eye: THREE.Vector3, box: THREE.Box3) {
+      const depth = sign * (eye[axis] - front[axis])
+      if (room && depth > length + .35) return true
+      if (depth >= -.3 && depth <= length + .3)
+        return depth > .32 && depth < length - .32 && Math.abs(eye[across] - front[across]) > half + .4
+      const plane = (depth < 0 ? front : end)[axis]
+      const a = (plane - eye[axis]) / (box.min[axis] - eye[axis])
+      const b = (plane - eye[axis]) / (box.max[axis] - eye[axis])
+      if (a <= 0 || b <= 0 || a >= 1 || b >= 1) return false
+      const offset = eye[across] - front[across]
+      const left = box.min[across] - eye[across], right = box.max[across] - eye[across]
+      return offset + Math.min(left * a, left * b) > door || offset + Math.max(right * a, right * b) < -door
+    }
+    for (const prop of plan.props) byName.set(prop.name, blocked)
+  }
+  return byName
+}
+
+export function visibility(root: THREE.Group, map: MapDef, statics: THREE.Mesh[] = []) {
+  const portals = entrances(map)
+  const ranges = statics.filter(m => !m.userData.prop && (m.geometry.index?.count ?? 0) >= 12288).map(staticRanges)
   const walls = map.blocks.map(wallScreen).filter((w) => w !== null)
   // Only cull the render meshes. Their parent controls breakage and is
   // also read by the simulation. Union each prop's materials for one test.
@@ -173,8 +270,10 @@ export function visibility(root: THREE.Group, map: MapDef) {
     previous.copy(camera.projectionMatrix)
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(previous, camera.matrixWorldInverse))
     const reflect = reflections && (map.id === "maran" || map.id === "predil")
-    for (const { box, parts } of props.values()) {
-      const hidden = !reflect && box.distanceToPoint(last) > 3 && walls.some(wall => occluded(last, box, wall))
+    for (const compact of ranges) compact(last, frustum, reflect)
+    for (const [name, { box, parts }] of props) {
+      const hidden = !reflect && box.distanceToPoint(last) > 3 &&
+        (portals.get(name)?.(last, box) || walls.some(wall => occluded(last, box, wall)))
       for (const mesh of parts) mesh.visible = !hidden
     }
     for (const batch of batches) batch(last, frustum, walls, q === "alta" ? 1.32 : q === "media" ? 1 : 0.65, reflect, vegetation)

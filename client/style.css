@@ -1260,7 +1260,9 @@ html[data-film] #hud :is(#muster,#endscreen)::backdrop { background: transparent
   .live-portrait .brand:has(+ .home:not(.hidden)) .brand-title { margin-top: clamp(90px,18dvh,175px); }
 }
 
-#s-combat { color: var(--gold); background: #193132; border: 1px solid #eece8e55; min-height: 44px; margin-bottom: 12px; }
+.combat-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+#s-combat-map { flex: 1 1 9rem; min-height: 44px; }
+#s-combat { flex: 1 1 auto; color: var(--gold); background: #193132; border: 1px solid #eece8e55; min-height: 44px; }
 .testing-combat #menu { visibility: hidden; }
 #combat { padding: 0; border: none; background: transparent; color: #ffefd2; width: min(92vw, 430px); max-height: 92dvh; }
 #combat[open]:has(progress:not([hidden])) { margin: auto auto max(18px, env(safe-area-inset-bottom)); }

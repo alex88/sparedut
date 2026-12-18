@@ -1,10 +1,12 @@
+import type { MapId } from "../shared/map.ts"
 import type { Stage } from "./game.ts"
 import type { combat } from "./combat.ts"
 import { t } from "./i18n.ts"
 
 /** Runs from the main menu only. The modal blocks mouse, keyboard and touch
  * input to the menu until the caller closes it, including during preparation. */
-export function bindBenchmark(prepare: () => Promise<Stage | null>, restore: () => void) {
+export function bindBenchmark(prepare: (id: MapId) => Promise<Stage | null>, restore: () => void) {
+  const picker = document.getElementById("s-combat-map") as HTMLSelectElement
   const start = document.getElementById("s-combat") as HTMLButtonElement
   const close = document.getElementById("combat-stop") as HTMLButtonElement
   const panel = document.getElementById("combat") as HTMLDialogElement
@@ -46,14 +48,14 @@ export function bindBenchmark(prepare: () => Promise<Stage | null>, restore: () 
     output.replaceChildren()
     progress.hidden = false
     progress.removeAttribute("value")
-    status.textContent = t().static.combat
+    const map = picker.value as MapId
+    status.textContent = t().maps[map].name + " · " + t().static.combat
     try {
-      const [stage, simulation] = await Promise.all([prepare(), import("./combat.ts")])
+      const [stage, simulation] = await Promise.all([prepare(map), import("./combat.ts")])
       if (token !== generation) return
       if (!stage) throw Error("Benchmark stage unavailable")
       run = simulation.combat(stage)
       document.documentElement.classList.add("testing-combat")
-      status.textContent = t().static.combat
     } catch (error) {
       if (token === generation) fail(error)
     }
@@ -80,7 +82,7 @@ export function bindBenchmark(prepare: () => Promise<Stage | null>, restore: () 
         stop()
         progress.hidden = true
         const labels = t().static
-        status.textContent = "Glemone · " + r.width + " × " + r.height + " · " + r.frames + " " + labels.combatFrames
+        status.textContent = t().maps[r.map].name + " · " + r.width + " × " + r.height + " · " + r.frames + " " + labels.combatFrames
         metric(labels.combatMean, r.fps.toFixed(1) + " FPS")
         metric("1% low", r.frames < 100 ? labels.combatFew : r.low.toFixed(1) + " FPS")
         metric(labels.combatSlow, r.worst.toFixed(1) + " ms")

@@ -225,7 +225,10 @@
 
       <section id="menu-settings" class="panel hidden">
         <h2 data-t="settings"></h2>
-        <button type="button" id="s-combat" data-t="combat"></button>
+        <div class="combat-row">
+          <select id="s-combat-map"></select>
+          <button type="button" id="s-combat" data-t="combat"></button>
+        </div>
         <!-- The form moves into the match menu when it is opened from there. -->
         <div id="settings-home"><div id="settings-form" class="settings-form">
           <div id="graphics-pending" role="status" aria-atomic="true" hidden>

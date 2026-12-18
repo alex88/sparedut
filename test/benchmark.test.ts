@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { MAPS, MAP_IDS } from "../shared/maps/index.ts"
 import { frameReport, gpuTimer } from "../client/frame-study.ts"
 
 test("report uses elapsed time, the slowest percentile and exact spike threshold", () => {
@@ -56,18 +57,20 @@ test("GPU timings never block or substitute CPU time for an unsupported GPU coun
 test("the same route and blast schedule run at different refresh rates and clean up", async () => {
   const { combat } = await import("../client/combat.ts")
   const THREE = await import("three")
-  function exercise(hz: number) {
+  function exercise(hz: number, map: keyof typeof MAPS) {
     const scene = new THREE.Scene()
     let released = 0,
       shots = 0,
       visible = false
     const explosions: string[] = []
+    const deployments: string[] = []
+    let blasts = 0, inspections = 0, shocks = 0
     const idle = () => {}
     const stage = {
       scene,
       camera: new THREE.PerspectiveCamera(),
-      physics: {},
-      world: { resetDamage: idle, update: idle },
+      physics: { map: MAPS[map], raycast: () => null },
+      world: { resetDamage: idle, update: idle, blast: () => blasts++ },
       renderer: {
         shadowMap: { enabled: false },
         getContext: () => ({ getExtension: () => null }),
@@ -79,12 +82,15 @@ test("the same route and blast schedule run at different refresh rates and clean
         object: new THREE.Group(),
         update: idle,
         flash: idle,
+        deploy: (kind: string) => deployments.push(kind),
+        shock: () => shocks++,
         setLabelVisible: idle,
         muzzleWorld: () => null,
         dispose: () => released++
       }),
       viewmodel: {
         resetWeapon: idle,
+        inspect: () => inspections++,
         setVisible: (v: boolean) => {
           visible = v
         },
@@ -96,7 +102,8 @@ test("the same route and blast schedule run at different refresh rates and clean
       fx: {
         clear: () => {
           explosions.length = 0
-          shots = 0
+          shots = blasts = inspections = shocks = 0
+          deployments.length = 0
         },
         tracer: idle,
         muzzle: idle,
@@ -111,19 +118,27 @@ test("the same route and blast schedule run at different refresh rates and clean
     for (let frame = 0; frame < 12 * hz; frame++) run.tick(1500 + (frame * 1000) / hz)
     const result = run.tick(13500)
     if (typeof result === "number") throw Error("missing results")
+    expect(result.map).toBe(map)
     expect(result.fps).toBeCloseTo(hz)
     expect(result.low).toBeCloseTo(hz)
     expect(result.calls).toBe(34)
     expect(result.triangles).toBe(501)
     expect(result.gpu).toBeNull()
     expect(explosions.length).toBe(7)
+    expect(blasts).toBe(7)
+    expect(inspections).toBe(1)
+    expect(deployments).toEqual(["mine", "sgnape"])
+    expect(shocks).toBe(3)
     expect(shots).toBeGreaterThan(50)
     const events = [...explosions]
     run.dispose()
     expect(scene.children.length).toBe(0)
-    expect(released).toBe(6)
+    expect(stage.camera.position.length()).toBe(0)
+    expect(stage.camera.fov).toBe(50)
+    expect(released).toBe(7)
     expect(visible).toBe(false)
     return events
   }
-  expect(exercise(30)).toEqual(exercise(120))
+  const events = exercise(120, "glemone")
+  for (const id of MAP_IDS) expect(exercise(30, id)).toEqual(events)
 })

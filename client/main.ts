@@ -387,7 +387,7 @@ addEventListener("pointerdown", () => {
 }, { once: true })
 
 const benchmark = bindBenchmark(
-  () => maps.select("glemone"),
+  (id) => maps.select(id),
   () => { if (!game?.active) void maps.select(settings.lastMap) }
 )
 const cover = document.getElementById("menu")!
