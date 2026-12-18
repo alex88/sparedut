@@ -14,13 +14,14 @@ function sequence(id: WeaponId, ammo?: Ammo): Cue[] {
   switch (id) {
     case "mandi": {
       const cues: Cue[] = [[.09, "reload_release", 1.14], [.33, "reload_pouch"], [.52, "reload_insert", 1.15]]
-      // An empty pistol already has its slide locked back.
-      if (ammo?.mag) cues.push([.76, "reload_pull", 1.21])
-      cues.push([.83, "reload_close", 1.19])
+      if (!ammo?.mag) cues.push([.83, "reload_close", 1.19])
       return cues
     }
-    case "cramar":
-      return [[.19, "reload_release"], [.386, "reload_pouch", .9], [.569, "reload_insert"], [.78, "reload_pull"], [.845, "reload_close"]]
+    case "cramar": {
+      const cues: Cue[] = [[.19, "reload_release"], [.386, "reload_pouch", .9], [.569, "reload_insert"]]
+      if (!ammo?.mag) cues.push([.78, "reload_pull"], [.845, "reload_close"])
+      return cues
+    }
     case "doplete": {
       const cues: Cue[] = [[.07, "reload_release", .82], [.19, "reload_eject"]]
       if (ammo?.mag === 0) cues.push([.213, "reload_eject", .91, .78])

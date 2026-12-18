@@ -142,3 +142,31 @@ test("the barrel tucks at a right jamb, clears short guns and returns smoothly",
   eye.rotateY(Math.PI)
   expect(probe(1.13).tucked).toBeCloseTo(0, 4)
 })
+
+test("inspection shows a loaded magazine only when it holds rounds and is interrupted by combat", async () => {
+  const vm = await setup()
+  const cues: string[] = []
+  const round = vm.scene.getObjectByName("inspection-round")!
+  for (const id of WEAPON_IDS) {
+    if (!WEAPONS[id].reloadTicks) continue
+    for (const mag of [0, 1]) {
+      vm.resetWeapon(id)
+      vm.inspect({ play: name => cues.push(name) })
+      for (let i = 0; i < 114; i++) {
+        vm.update(1 / 60, { ...frame, mag })
+        if (i === 43) expect(round.visible).toBe(!!mag && (id === "mandi" || id === "cramar"))
+        expect(hands(vm).length).toBeLessThanOrEqual(2)
+      }
+      expect(round.visible).toBeFalse()
+    }
+  }
+  vm.resetWeapon("cramar")
+  cues.length = 0
+  vm.inspect({ play: name => cues.push(name) })
+  for (let i = 0; i < 43; i++) vm.update(1 / 60, { ...frame, mag: 4 })
+  expect(round.visible).toBeTrue()
+  vm.fire()
+  for (let i = 0; i < 70; i++) vm.update(1 / 60, { ...frame, mag: 3 })
+  expect(round.visible).toBeFalse()
+  expect(cues).toEqual(["reload_release"])
+})

@@ -2,7 +2,7 @@ import * as THREE from "three"
 import { WEAPONS, type WeaponId } from "../../shared/weapons.ts"
 import type { ViewmodelFrame } from "../contracts.ts"
 import { henDrop, HEN_IN, HEN_RELOAD, PUMP, RIFLE_FEED } from "../firstperson.ts"
-import { charger } from "./ammunition.ts"
+import { cartridge, charger } from "./ammunition.ts"
 import type { Arm } from "./hands.ts"
 import type { RigOffset } from "./handling.ts"
 import { bump, clamp, ramp } from "./kit.ts"
@@ -26,6 +26,10 @@ function interval(p: number, a: number, b: number, c: number, d: number) {
 export function loading(rig: THREE.Group, left: Arm, right: Arm, A: RigOffset) {
   const grip = new THREE.Vector3()
   const tray = charger(rig)
+  const round = cartridge(false, true)
+  round.name = "inspection-round"
+  round.visible = false
+  rig.add(round)
   const hens: THREE.Object3D[] = []
   let occupied = false
   const support = left.root.position
@@ -48,7 +52,7 @@ export function loading(rig: THREE.Group, left: Arm, right: Arm, A: RigOffset) {
       hens.length = 0
     },
     reset(f: ViewmodelFrame) {
-      tray.visible = false
+      round.visible = tray.visible = false
       for (const hen of hens) hen.visible = false
       if (f.reload === null) occupied = f.henAtMouth
     },
@@ -58,6 +62,71 @@ export function loading(rig: THREE.Group, left: Arm, right: Arm, A: RigOffset) {
       A.px -= .064 * bump(p, 0, 1)
       A.ry -= .102 * bump(p, 0, 1)
       A.py -= .023 * bump(p, 0, 1)
+    },
+    /** Check the magazine, then crack the action just far enough to see
+     * the chamber. No ammunition leaves the weapon during inspection. */
+    inspect(id: WeaponId, model: WeaponModel, p: number, rounds: number) {
+      const lift = interval(p, 0, .18, .83, 1)
+      const out = interval(p, .19, .34, .48, .6)
+      const check = interval(p, .68, .74, .811, .85)
+      const { mag, slide, bolt, barrels, shells, lid } = model.parts
+      const mill = id === "mulin"
+      const pistol = id === "mandi"
+      A.px -= (mill ? .214 : .092) * lift
+      A.py += (mill ? .11 : .082) * lift
+      A.pz -= .046 * lift
+      A.rx += .12 * lift - .08 * check
+      A.ry += (mill ? -.65 : .69) * lift
+      A.rz += (mill ? .38 : -.55) * lift + .49 * check
+      right.index = .23
+      if (mag) {
+        const take = interval(p, .06, .18, .6, .68)
+        mag.position.y -= (mill ? .052 : pistol ? .089 : .119) * out
+        mag.position.x += (mill ? .096 : -.088) * out
+        if (pistol) mag.position.z -= .058 * out
+        mag.rotation.z += (mill ? -.4 : .41) * out
+        if (mill) {
+          trigger.lerp(onPart(grip, mag, .093, .021, -.02), take)
+          right.pose(-.48, .24, mag.rotation.z, take, .74)
+        } else {
+          onPart(grip, mag, pistol ? 0 : -.027, pistol ? .011 : -.068, .025)
+          if (pistol) grip.applyQuaternion(mag.parent!.quaternion)
+          if (pistol) support.set(-.31, -.32, .112)
+          support.lerp(grip, take)
+          left.pose(-.45, -.46, mag.rotation.z, take, .84)
+          if (rounds && out > .65) {
+            round.visible = true
+            const lip = pistol ? (mag.getObjectByName("mag") ? .065 : .09) : .033
+            onPart(round.position, mag, 0, lip, .016)
+            round.quaternion.copy(mag.quaternion)
+            if (pistol) {
+              round.position.applyQuaternion(mag.parent!.quaternion)
+              round.quaternion.premultiply(mag.parent!.quaternion)
+            }
+          }
+        }
+      }
+      if (barrels && shells) {
+        const open = interval(p, .21, .35, .7, .82)
+        barrels.rotation.x -= .57 * open
+        support.sub(barrels.position).applyAxisAngle(across, barrels.rotation.x).add(barrels.position)
+        left.pose(-1.24 + barrels.rotation.x, 0, .14, open, .93)
+        shells.forEach((sh, i) => { sh.visible = open > .02 && i >= 2 - rounds })
+      } else if (id === "cjampanili") {
+        workBolt(bolt!, interval(p, .27, .38, .73, .81), .54 * interval(p, .36, .44, .65, .74), interval(p, .11, .26, .81, .94))
+      } else if (slide || bolt) {
+        const handle = (slide ?? bolt)!
+        const touch = interval(p, .6, .68, .84, .954)
+        if (!slide || rounds) handle.position.z += .021 * check
+        support.lerp(onPart(grip, handle, -.01, .012, slide ? .073 : 0), touch)
+        support.x -= .096 * Math.sin(touch * Math.PI)
+        left.pose(1.16, -.16, -.25, touch, .81)
+      } else if (lid) {
+        lid.rotation.x += 1.48 * interval(p, .25, .39, .64, .78)
+        const touch = interval(p, .09, .25, .78, .92)
+        support.lerp(onPart(grip, lid, -.026, .016, -.058), touch)
+      }
+      return !pistol || (p > .06 && p < .954)
     },
     /** All positions depend on the match's reload clock. Pausing, skipping
      * frames or receiving a higher detail mesh never advances this clock. */
@@ -86,15 +155,18 @@ export function loading(rig: THREE.Group, left: Arm, right: Arm, A: RigOffset) {
           onPart(grip, mag, 0, -.017, .004).applyQuaternion(mag.parent!.quaternion)
           const bring = ramp(p, .33, .4)
           support.set(-.31, -.32, .112).lerp(grip, bring)
-          const rack = interval(p, .67, .763, .854, .978)
-          const empty = f.mag === 0
-          slide.position.z += .034 * (empty ? 1 - ramp(p, .826, .858) : interval(p, .76, .822, .83, .867))
+          const empty = !f.mag
+          const rack = empty ? interval(p, .67, .763, .854, .978) : 0
+          // Keep the chambered round and catch the partial magazine. An
+          // empty magazine drops free and the slide stays locked until seated.
+          if (!empty) support.lerp(grip, interval(p, .015, .09, .25, .33))
+          if (empty) slide.position.z += .034 * (1 - ramp(p, .826, .858))
           support.lerp(onPart(grip, slide, -.006, .012, .073), rack)
           support.x -= .126 * Math.sin(rack * Math.PI)
-          support.lerp(grip.set(-.31, -.33, .09), ramp(p, .873, .978))
+          support.lerp(grip.set(-.31, -.33, .09), empty ? ramp(p, .873, .978) : ramp(p, .7, .91))
           left.pose(-.25, 0, mag.rotation.z, 1, .9 - .57 * seat)
           left.pose(1.34, -.22, -.16, rack, .73, .86, .86)
-          return p > .33 && p < .978
+          return empty ? p > .33 && p < .978 : p > .015 && p < .91
         }
         case "cramar": {
           // Withdraw low to the left, carry the drum back by the lower
@@ -119,9 +191,9 @@ export function loading(rig: THREE.Group, left: Arm, right: Arm, A: RigOffset) {
           support.x -= .065 * Math.sin(take * Math.PI)
           left.pose(-.54, -.67, .24 + mag.rotation.z, take, .7, .61, .83)
           const bolt = parts.bolt!
-          const tug = interval(p, .78, .842, .846, .874)
+          const tug = f.mag ? 0 : interval(p, .78, .842, .846, .874)
           bolt.position.z += .054 * tug
-          const rack = interval(p, .695, .773, .854, .965)
+          const rack = f.mag ? 0 : interval(p, .695, .773, .854, .965)
           const sweep = Math.sin(rack * Math.PI)
           support.lerp(onPart(grip, bolt, -.012, .012, 0), rack)
           support.x -= .084 * sweep

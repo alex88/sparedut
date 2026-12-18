@@ -1122,6 +1122,10 @@ export class Game {
     }
     // Enter presses a menu's button: chat and phrases open only over the match itself.
     const playing = this.controls.active && this.overlay === "none"
+    if (code === "KeyI" && playing && this.you()?.alive && !this.film && !this.quickOpen && this.mounted() < 0) {
+      this.stage!.viewmodel.inspect(this.d.audio)
+      return true
+    }
     if (code === "KeyV" && playing) this.toggleQuick(!this.quickOpen)
     if ((code === "Enter" || code === "KeyT") && playing) this.openChat()
     // The armoury opens only where the primary can change: in a training.

@@ -31,7 +31,10 @@ test("every reloadable weapon has a distinct sequence independent of frame rate"
 
 test("slide lock, ejected shells, partial magazines and limited reserves follow the visible ammunition", () => {
   expect(listen("mandi")).not.toContain("reload_pull")
-  expect(listen("mandi", 1)).toContain("reload_pull")
+  expect(listen("mandi", 0)).toContain("reload_close")
+  expect(listen("mandi", 1)).not.toContain("reload_close")
+  expect(listen("cramar", 0)).toContain("reload_pull")
+  expect(listen("cramar", 1)).not.toContain("reload_pull")
   const count = (id: WeaponId, mag: number, reserve: number, sound: SoundName) =>
     listen(id, mag, reserve).filter(name => name === sound).length
   expect(count("cjampanili", 0, 10, "reload_round")).toBe(5)
@@ -46,7 +49,7 @@ test("slide lock, ejected shells, partial magazines and limited reserves follow 
 
 test("a paused drum reload stays silent and a returning tab skips obsolete cues", () => {
   const played: SoundName[] = []
-  const step = reloadSounds("cramar", { play: name => played.push(name) }, { mag: 20, reserve: 30 })
+  const step = reloadSounds("cramar", { play: name => played.push(name) }, { mag: 0, reserve: 30 })
   for (let i = 0; i < 80; i++) step(.2)
   expect(played).toEqual(["reload_release"])
   step(.79)

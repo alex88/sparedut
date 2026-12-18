@@ -15,7 +15,7 @@ export function cartridge(long: boolean, live: boolean) {
   const profile = shape.map(([r, y]) => new THREE.Vector2(r * .001, y * .001))
   put(part, new THREE.LatheGeometry(profile, 14), brass, 0, 0, 0, -Math.PI / 2)
   put(part, new THREE.CylinderGeometry(.0025, .0025, .0008, 10), primer, 0, 0, 0, Math.PI / 2)
-  if (live) put(part, new THREE.CylinderGeometry(.0006, .004, .018, 12), copper, 0, 0, -.055, -Math.PI / 2)
+  if (live) put(part, new THREE.CylinderGeometry(long ? .0006 : .0027, long ? .004 : .005, long ? .018 : .009, 12), copper, 0, 0, long ? -.055 : -.025, -Math.PI / 2)
   return part
 }
 

@@ -4,8 +4,8 @@
  * summed onto a single "rig": breathing, step, inertia, recoil, reload, switch.
  */
 import * as THREE from "three"
-import type { Viewmodel, ViewmodelFrame } from "./contracts.ts"
-import { WEAPON_IDS, type WeaponId } from "../shared/weapons.ts"
+import type { GameAudio, Viewmodel, ViewmodelFrame } from "./contracts.ts"
+import { WEAPONS, WEAPON_IDS, type WeaponId } from "../shared/weapons.ts"
 import { stepDistance } from "./firstperson.ts"
 import { hangingBell } from "./models/bell.ts"
 import { bump, clamp, damp, flashTex, ramp } from "./models/kit.ts"
@@ -156,7 +156,10 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
   const A = { px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0 }
   const reloadMotion = loading(rig, left, right, A)
 
+  let inspection: { progress: number; audio?: Pick<GameAudio, "play"> } | null = null
+
   function show(id: WeaponId) {
+    inspection = null
     if (cur) cur.model.root.visible = false
     cur = slots[id]
     const bell = cur.model.parts.bell
@@ -344,8 +347,30 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
       if (was < .146 + .437 * BOLT_CYCLE && q >= .437) shells.eject(s.id)
       if (q >= 1) boltT = -1
     }
-    const supporting = reload === null ? s.model.left !== null : reloadMotion.pose(s.id, s.model, reload, f)
+    let supporting = reload === null ? s.model.left !== null : reloadMotion.pose(s.id, s.model, reload, f)
     if (f.reload === 1 && s.id === "lanciafrico") loaded = true
+    if (reloading || f.aiming || f.sprinting || sw || item.active || !rig.visible) inspection = null
+    if (inspection) {
+      const before = inspection.progress
+      const p = inspection.progress = Math.min(1, before + dt / 1.86)
+      supporting = reloadMotion.inspect(s.id, s.model, p, f.mag ?? 0)
+      const { mag, slide, bolt, barrels, lid } = s.model.parts
+      const cue = (at: number, sound: "reload_pull" | "reload_release" | "reload_insert" | "reload_close") => {
+        if (before < at && p >= at) inspection?.audio?.play(sound, { volume: .51, rate: 1.08 })
+      }
+      if (mag) {
+        cue(.182, "reload_release")
+        cue(.554, "reload_insert")
+      }
+      if ((slide && f.mag) || s.id === "cramar") {
+        cue(.68, "reload_pull")
+        cue(.812, "reload_close")
+      } else if (barrels || bolt || lid) {
+        cue(.245, "reload_pull")
+        cue(.736, "reload_close")
+      }
+      if (p >= 1) inspection = null
+    }
     item.step(dt, A)
 
     // pendulum of the cramâr's pouch (the medic's `pouch` is a pump rod: it does not swing)
@@ -401,7 +426,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
 
     // Let the shoulders settle into a breath after stopping. The hands
     // and sleeves rise together, independently of the camera and aim ray.
-    const busy = reloading || sw > 0 || item.active || swingT >= 0 || bashT >= 0 || fireT < .28
+    const busy = inspection || reloading || sw > 0 || item.active || swingT >= 0 || bashT >= 0 || fireT < .28
     const resting = f.grounded && !busy && !f.sprinting ? 1 - ramp(f.speed, .06, 1.35) : 0
     restBreath = damp(restBreath, resting, resting > restBreath ? 3.2 : 10, dt)
     const breath = restBreath * (1 - .91 * aimB) * (1 - .48 * crouchB)
@@ -464,7 +489,12 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
       flash.visible = false
       muzzleLight.intensity = 0
     },
+    inspect(audio) {
+      if (cur && WEAPONS[cur.id].reloadTicks && !inspection && rig.visible && boltT < 0 && fireT > .15)
+        inspection = { progress: 0, audio }
+    },
     fire(audio) {
+      inspection = null
       if (!cur) return
       if (cur.id === "mescul") {
         swingT = 0
