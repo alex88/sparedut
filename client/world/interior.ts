@@ -9,7 +9,15 @@ const oak = "#986540",
   stone = "#dac6a8",
   iron = "#39322e",
   linen = "#f4e3bf"
-const accents = { weaver: "#9c3336", kitchen: "#4c6c56", study: "#345975", inn: "#794233" }
+const accents = {
+  weaver: "#9c3336",
+  kitchen: "#4c6c56",
+  study: "#345975",
+  inn: "#794233",
+  gallery: "#36586b",
+  archive: "#80342e",
+  clockmaker: "#476352"
+}
 
 /** Inset street bay and two storeys, batched with the surrounding architecture. */
 export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Group) {
@@ -109,6 +117,24 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
     }
   }
   for (const y of [0, storey]) {
+    // A cut runner and brass stair nosings give both landings a clear edge.
+    if (room.use === "clockmaker" || room.use === "gallery" || room.use === "archive") {
+      cloth([1.13, y + 0.026, -1.03], [5.26, y + 0.034, 1.03], accent)
+      for (const side of [-1, 1]) {
+        const z = side * 0.92
+        cloth([1.13, y + 0.035, z - 0.033], [5.26, y + 0.04, z + 0.033], "#e7b662")
+        for (let j = 0; j < 20; j++) {
+          const d = 1.19 + j * 0.204
+          cloth([d, y + 0.035, z * 0.85 - 0.046], [d + 0.096, y + 0.039, z * 0.85 + 0.046])
+        }
+      }
+      if (!y)
+        for (let j = 0; j < 20; j++) {
+          const z = -3.85 + 0.37 * j,
+            h = (storey * (j + 1)) / 20
+          box("ferro", "#c89b56", [6.35, h + 0.009, z - 0.022], [8.58, h + 0.014, z + 0.017])
+        }
+    }
     // Boarded floors keep damp street textures outside. Stop at the stairwell.
     for (let j = 0; j < 40; j++) {
       const z = -6 + 0.3 * j
@@ -154,6 +180,50 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
     board([1.3, y + 0.744, 2.52], [3.68, y + 0.84, 3.72])
     cloth([2.11, y + 0.842, 2.49], [2.87, y + 0.85, 3.75])
     for (const d of [2.18, 2.24, 2.74, 2.8]) cloth([d, y + 0.85, 2.49], [d + 0.024, y + 0.855, 3.75], accent)
+    // Workbench contents share the breakable table's batch. No floating
+    // folios, pigments or watch parts after the table is shot apart.
+    const brass = "#c9984a"
+    if (room.use === "archive") {
+      for (let i = 0; i < (y ? 6 : 3); i++) {
+        const h = y + 0.86 + i * 0.062
+        board([1.54, h, 2.81], [1.97, h + 0.061, 3.42], i % 2 ? accent : walnut)
+        cloth([1.54, h + 0.01, 2.806], [1.92, h + 0.051, 3.43])
+      }
+      for (let i = 0; i < 2; i++) {
+        const x = 2.19 + i * 0.38
+        cloth([x, y + 0.857, 2.83], [x + 0.374, y + 0.87, 3.39])
+        for (let j = 0; j < 11; j++) {
+          const z = 2.89 + 0.042 * j
+          cloth([x + 0.033, y + 0.87, z], [x + 0.28 + 0.062 * random(), y + 0.874, z + 0.009], j ? walnut : accent)
+        }
+      }
+      for (const z of [2.78, 2.92, 3.06]) rail([3.3, y + 0.92, z], [3.3, y + 0.92, z + 0.12], 0.063, linen, "stoffa")
+    } else if (room.use === "gallery") {
+      let pigment = 0
+      for (const colour of [accent, "#953927", "#d59649", "#364038", "#e7d999"]) {
+        const d = 1.65 + pigment++ * 0.38
+        rail([d, y + 0.86, 3.42], [d, y + 0.94, 3.42], 0.073, colour, "stoffa")
+      }
+      rail([2, y + 0.86, 2.84], [2, y + 1.09, 2.84], 0.117, "#944735", "stoffa")
+      for (let i = -2; i <= 2; i++) {
+        rail([2, y + 0.98, 2.84], [2 + 0.093 * i, y + 1.37, 2.85], 0.012, oak, "legno")
+        rail([2 + 0.093 * i, y + 1.37, 2.85], [2 + 0.11 * i, y + 1.44, 2.85], 0.019, iron)
+      }
+    } else if (room.use === "clockmaker") {
+      for (const [d, r] of [
+        [1.87, 0.26],
+        [2.4, 0.22],
+        [2.9, 0.13]
+      ]) {
+        const centre = at(d, y + 0.88, 3.1)
+        put("ferro", brass, new THREE.TorusGeometry(r, 0.027, 5, 28).rotateX(Math.PI / 2).translate(...centre))
+        rail([d, y + 0.86, 3.1], [d, y + 0.97, 3.1], 0.05, brass)
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 3
+          rail([d, y + 0.88, 3.1], [d + r * Math.cos(a), y + 0.88, 3.1 + r * Math.sin(a)], 0.015, brass)
+        }
+      }
+    }
     batch = B.prop(props[index + 1].name)
     for (const d of [1.52, 3.46]) board([d - 0.071, y + 0.02, 4.14], [d + 0.071, y + 0.42, 4.4], walnut)
     board([1.36, y + 0.4, 4.04], [3.62, y + 0.48, 4.52])
@@ -175,7 +245,7 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
         const d = 1.86 + i * 0.19 + (i > 5 ? 0.18 : 0),
           z = -5.66
         const colour = [accent, "#cc9f58", "#784634", "#758874", "#e3d8b8"][Math.floor(random() * 5)]
-        if (room.use === "study") {
+        if (room.use === "study" || room.use === "archive") {
           board([d - 0.073, h + 0.08, z - 0.155], [d + 0.073, h + 0.34 + random() * 0.13, z + 0.15], colour)
           cloth([d - 0.066, h + 0.14, z + 0.15], [d + 0.066, h + 0.163, z + 0.155], "#d4b674")
         } else if (room.use === "inn") {
@@ -192,6 +262,49 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
       }
     }
     batch = B
+    // Locally themed pieces on the far wall, visible from the street.
+    if (room.use === "clockmaker") {
+      for (const d of [1.73, 3.05, 4.37]) {
+        const h = y + 2.05
+        board([d - 0.33, y + 0.14, 5.75], [d + 0.33, h, 5.97], walnut)
+        board([d - 0.24, y + 0.28, 5.73], [d + 0.24, h, 5.75], iron)
+        rail([d, h - 0.35, 5.7], [d, y + 0.55, 5.7], 0.021, brass)
+        rail([d, y + 0.55, 5.71], [d, y + 0.55, 5.65], 0.164, brass)
+        rail([d, h, 5.96], [d, h, 5.62], 0.5, walnut, "legno")
+        rail([d, h, 5.62], [d, h, 5.59], 0.441, linen, "stoffa")
+        for (let i = 0; i < 12; i++) {
+          const x = Math.sin((i * Math.PI) / 6),
+            v = Math.cos((i * Math.PI) / 6)
+          rail([d + 0.34 * x, h + 0.34 * v, 5.58], [d + 0.413 * x, h + 0.413 * v, 5.58], 0.019)
+        }
+        rail([d, h, 5.56], [d - 0.14, h + 0.2, 5.56], 0.03)
+        rail([d, h, 5.55], [d + 0.31, h + 0.12 * (d - 3), 5.55], 0.017)
+      }
+      continue
+    }
+    if (room.use === "gallery") {
+      // Gilded frame with overlapping mountain ridges and a village skyline.
+      board([1.09, y + 0.87, 5.79], [5.16, y + 2.95, 5.97], walnut)
+      box("ferro", brass, [1.16, y + 0.94, 5.76], [5.09, y + 2.88, 5.79])
+      cloth([1.21, y + 1, 5.74], [5.04, y + 2.82, 5.76], y ? "#be866b" : "#7ba2b0")
+      rail([3.95, y + 2.47, 5.74], [3.95, y + 2.47, 5.73], 0.2, "#ffdf95", "stoffa")
+      for (let k = 0; k < 3; k++) {
+        const z = 5.72 - 0.01 * k
+        let last = 1.5
+        for (let i = 0; i < 32; i++) {
+          const x = 1.21 + (3.83 * i) / 32,
+            next = x + 3.83 / 32
+          const h = 1.88 - 0.29 * k + 0.43 * Math.sin(i * 0.39 + k) ** 2 + 0.22 * random()
+          put("stoffa", ["#7b8282", "#485d60", "#293d35"][k], quad(at(x, y + 1, z), at(next, y + 1, z), at(next, y + h, z), at(x, y + last, z)))
+          last = h
+        }
+      }
+      for (let i = 0; i < 14; i++) {
+        const d = 1.72 + i * 0.196
+        cloth([d, y + 1.02, 5.66], [d + 0.18, y + 1.21 + (i === 5 ? 0.63 : 0.22 * random()), 5.69], i % 2 ? stone : "#b07856")
+      }
+      continue
+    }
     // Friulian blue and gold wall hanging with an embroidered spread eagle.
     cloth([2, y + 1.03, 5.86], [4.14, y + 2.76, 5.91], "#224676")
     rail([1.87, y + 2.78, 5.86], [4.27, y + 2.78, 5.86], 0.042, oak, "legno")

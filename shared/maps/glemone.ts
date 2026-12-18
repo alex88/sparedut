@@ -25,7 +25,7 @@ const BOUNDS = { minX: -40, maxX: 40, minZ: -104, maxZ: 100 } as const
 
 const buildings: Building[] = [
   // Churchyard
-  { name: "Canoniche e Museu de Pieve", min: [-40, G_DUOMO, -104], max: [-20, G_DUOMO + 11, -60], mat: "intonacoBianco", roof: "falde" },
+  { name: "Canoniche e Museu de Pieve", room: { side: "east", use: "archive" }, min: [-40, G_DUOMO, -104], max: [-20, G_DUOMO + 11, -60], mat: "intonacoBianco", roof: "falde" },
   { name: "Palaç Gurisatti (Cineteche dal Friûl)", min: [-40, G_DUOMO, -56], max: [-28, G_DUOMO + 11, -34], mat: "intonacoOcra", roof: "falde" },
   { name: "Cjase dal Plevan", min: [30, G_DUOMO, -104], max: [40, G_DUOMO + 12, -40], mat: "intonacoRosa", roof: "falde" },
   // A pair of narrow lanes around the sacristy and the old print shop.
@@ -33,7 +33,7 @@ const buildings: Building[] = [
   { name: "Stamparie", min: [20, G_DUOMO, -47], max: [30, G_DUOMO + 10, -38], mat: "intonacoBianco", roof: "falde" },
   { name: "Ostarie dai Pelegrins", min: [30, G_DUOMO, -40], max: [40, G_DUOMO + 7.7, -28], mat: "intonacoGiallo", roof: "falde" },
   // Upper Via Bini
-  { name: "Palaç Elti", min: [-40, G_MID, -28], max: [-26, G_MID + 13.1, 10], mat: "intonacoGiallo", roof: "falde" },
+  { name: "Palaç Elti", room: { side: "east", use: "gallery" }, min: [-40, G_MID, -28], max: [-26, G_MID + 13.1, 10], mat: "intonacoGiallo", roof: "falde" },
   {
     name: "Cjasis di Vie Bini (ovest)",
     min: [-18.6, G_MID, -28],
@@ -69,7 +69,7 @@ const buildings: Building[] = [
     roof: "falde",
     portico: { side: "west", depth: 3.5, height: 3.8, spacing: 3.5 }
   },
-  { name: "Cjasis dal Borc (est)", min: [28, G_LOW, 10], max: [40, G_LOW + 10, 45], mat: "intonacoOcra", roof: "falde" },
+  { name: "Cjasis dal Borc (est)", room: { side: "west", use: "clockmaker" }, min: [28, G_LOW, 10], max: [40, G_LOW + 10, 45], mat: "intonacoOcra", roof: "falde" },
   // Two offset shopfronts pinch the eastern and western lanes of the lower piazza.
   { name: "For dal pan", min: [-34, G_LOW, 45], max: [-27, G_LOW + 8.25, 52], mat: "intonacoOcra", roof: "falde" },
   { name: "Farie", min: [28, G_LOW, 62], max: [34, G_LOW + 8.9, 77], mat: "intonacoBianco", roof: "falde" },
@@ -268,7 +268,7 @@ const navPoints: V3[] = [
   [-23, G_DUOMO, -58], [-17, G_DUOMO, -51], [18, G_DUOMO, -49], [24, G_DUOMO, -35],
   [-25, G_LOW, 49], [-25, G_LOW, 60], [26, G_LOW, 60], [25, G_LOW, 74],
   // Churchyard and Duomo
-  [-17, G_DUOMO, -64], [-10, G_DUOMO, -58], [0, G_DUOMO, -58], [10, G_DUOMO, -58], [24, G_DUOMO, -62],
+  [-17, G_DUOMO, -73], [-17, G_DUOMO, -64], [-10, G_DUOMO, -58], [0, G_DUOMO, -58], [10, G_DUOMO, -58], [24, G_DUOMO, -62],
   [-18, G_DUOMO, -44], [0, G_DUOMO, -44], [18, G_DUOMO, -44], [26, G_DUOMO, -51],
   [-23, G_DUOMO, -31], [0, G_DUOMO, -31], [25, G_DUOMO, -31],
   [0, G_DUOMO, -66], [0, G_DUOMO, -78], [0, G_DUOMO, -90], [-9, G_DUOMO, -78], [9, G_DUOMO, -79.5],

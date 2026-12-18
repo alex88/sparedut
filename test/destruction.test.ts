@@ -57,5 +57,5 @@ test("Standing furniture blocks a shot until the server breaks it, then respawns
       checked++
     }
   }
-  expect(checked).toBe(24)
+  expect(checked).toBe(42)
 })
