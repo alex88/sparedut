@@ -2,7 +2,6 @@
  * One voxel per metre. The same field can light both architecture and moving objects. */
 import * as THREE from "three"
 import type { MapDef } from "../../shared/map.ts"
-import { CASONS, CASON_TOP } from "../../shared/maps/maran.ts"
 
 export function irradianceGrid(map: MapDef, sun: THREE.Vector3) {
   const b = map.bounds
@@ -31,7 +30,6 @@ export function irradianceGrid(map: MapDef, sun: THREE.Vector3) {
     if (mat === "invisibile" || max[1] - min[1] < 0.28 || look === "parapetto") continue
     fill(...min, ...max)
   }
-  if (map.id === "maran") for (const c of CASONS) fill(c.minX, 0, c.minZ, c.maxX, CASON_TOP, c.maxZ)
   for (const w of map.wedges) {
     for (let z = w.z0; z < w.z1; z++) {
       const h = w.y0 + ((w.y1 - w.y0) * (z + 0.5 - w.z0)) / (w.z1 - w.z0)

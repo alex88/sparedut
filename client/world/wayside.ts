@@ -77,7 +77,7 @@ export function wayside({ root, map, groundAt }: SceneryKit, tiles: GroundTile[]
         : map.id === "venzone"
           ? [CATHEDRAL]
           : []
-  const furnished = map.buildings.filter(b => b.room)
+  const furnished = map.buildings.filter(b => b.room || b.cabin)
   const indoors = (x: number, z: number) =>
     furnished.some(b => x > b.min[0] && x < b.max[0] && z > b.min[2] && z < b.max[2]) ||
     interiors.some((b) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ)

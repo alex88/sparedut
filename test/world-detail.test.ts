@@ -130,6 +130,7 @@ function record() {
   const parts: { key: K; box: THREE.Box3 }[] = []
   const kit = {
     B: {
+      prop() { return this },
       add(key: K, g: THREE.BufferGeometry) {
         g.computeBoundingBox()
         const box = g.boundingBox!
@@ -158,9 +159,10 @@ test("Maran's new shutters and joinery leave the original openings clear", () =>
 })
 
 test("reed roofs reach both ends of each hut, in either ridge orientation", () => {
-  for (const c of CASONS) {
+  expect(MAPS.maran.buildings.filter(b => b.cabin)).toHaveLength(CASONS.length)
+  for (const [i, c] of CASONS.entries()) {
     const { kit, parts } = record()
-    cason(kit, c)
+    cason(kit, MAPS.maran.buildings[i])
     const cover = new THREE.Box3()
     for (const p of parts) if (p.key === "canne") cover.union(p.box)
     expect(cover.min.x).toBeLessThan(c.minX)

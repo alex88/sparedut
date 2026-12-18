@@ -325,7 +325,8 @@ describe("the casot door", () => {
 
   test("a new match puts the door back", () => {
     const sim = match(maran, [["a", "benandanti", "cramar"]])
-    expect(sim.view().doors).toEqual([150])
+    expect(sim.view().doors[0]).toBe(150)
+    expect(sim.view().doors).toEqual(MARAN.doors.map(d => d.hp))
     expect(maran.raycast({ x: 37, y: 1.5, z: 27 }, { x: 1, y: 0, z: 0 }, 6)?.door).toBe(0)
   })
 })

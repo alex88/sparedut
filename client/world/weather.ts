@@ -2,7 +2,7 @@
  * through a shower restores the same cloud, snowpack and runoff. */
 import * as THREE from "three"
 import type { MapDef, MapId } from "../../shared/map.ts"
-import { CASONS, CASON_TOP, WATER } from "../../shared/maps/maran.ts"
+import { WATER } from "../../shared/maps/maran.ts"
 import { MONT } from "../../shared/maps/predil.ts"
 import type { Quality } from "../contracts.ts"
 import { rng } from "./geo.ts"
@@ -53,7 +53,6 @@ export function catchment(map: MapDef) {
     for (let z = r.z0; z < r.z1; z += 0.5)
       cover(r.x0, z, r.x1, Math.min(z + 0.5, r.z1), THREE.MathUtils.lerp(r.y0, r.y1, (z + 0.25 - r.z0) / (r.z1 - r.z0)))
   }
-  if (map.id === "maran") for (const b of CASONS) cover(b.minX, b.minZ, b.maxX, b.maxZ, CASON_TOP)
   if (map.id === "predil") cover(MONT.minX, MONT.minZ, MONT.maxX, MONT.maxZ, MONT.ceiling)
   return { data, w, h, rect: new THREE.Vector4(minX, minZ, 2 / w, 2 / h) }
 }

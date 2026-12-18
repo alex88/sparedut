@@ -15,7 +15,7 @@
  *
  * Axes: x east, y up, z south. Metres.
  */
-import { defineMap, type Block, type Mat, type PickupSpot, type Spawn, type Team, type V3, type Wedge } from "../map.ts"
+import { defineMap, type Block, type Building, type Mat, type PickupSpot, type Spawn, type Team, type V3, type Wedge } from "../map.ts"
 
 /** Dry land, lagoon floor (you wade on it), water surface (for drawing only). */
 export const LAND = 0
@@ -456,7 +456,15 @@ export const CASONS: readonly { readonly minX: number; readonly maxX: number; re
   { minX: -52, maxX: -44, minZ: -10, maxZ: -4 }
 ]
 export const CASON_TOP = 3.8
-for (const c of CASONS) box([c.minX, LAND, c.minZ], [c.maxX, LAND + CASON_TOP, c.maxZ], "invisibile")
+const trades = ["catch", "nets", "buoys", "decoys", "boatwright"] as const
+const buildings: Building[] = CASONS.map(({ minX, maxX, minZ, maxZ }, i) => ({
+  name: "Cason " + (i + 1),
+  min: [minX, LAND, minZ],
+  max: [maxX, LAND + CASON_TOP + 0.7, maxZ],
+  mat: "legno",
+  roof: "falde",
+  cabin: { alongX: maxX - minX > maxZ - minZ, use: trades[i] }
+}))
 
 // Reed bales on the arzin (the cjar passes through the middle), fish crates, the charcoal pile.
 for (const [x, z] of [[-4, -20], [2.5, -30], [-4, 30], [2.5, 40], [2.5, 4], [-4, 14]] as const) box([x, LAND, z], [x + 1.5, LAND + 1.2, z + 1.5], "fen")
@@ -643,7 +651,7 @@ export const MARAN = defineMap({
   bounds: BOUNDS,
   blocks,
   wedges,
-  buildings: [],
+  buildings,
   walls: { bottom: BOTTOM, top: 40 },
   jumpPads: [],
   spawns,

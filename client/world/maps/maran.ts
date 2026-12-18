@@ -15,7 +15,6 @@ import {
   BOARDWALK_Y,
   BOARDWALKS,
   BRICOLE,
-  CASONS,
   CASOT,
   DISCO,
   FORESTERIE,
@@ -448,7 +447,7 @@ export const scenery: Scenery = {
     root.add(leaves.build(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: sprays(), alphaTest: 0.37, side: THREE.DoubleSide }), true))
 
     // --- casons ------------------------------------------------------------------------------
-    for (const c of CASONS) cason(kit, c)
+    for (const b of kit.map.buildings) if (b.cabin) cason(kit, b)
 
     // --- foresterie ----------------------------------------------------------------------------
     guesthouse(kit)
