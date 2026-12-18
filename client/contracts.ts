@@ -163,6 +163,8 @@ export interface Viewmodel {
   readonly scene: THREE.Scene
   readonly camera: THREE.PerspectiveCamera
   setWeapon(id: WeaponId): void
+  /** A hard cut between the local player and a recorded first-person view. */
+  resetWeapon(id: WeaponId): void
   /** Replaces a weapon's meshes with a detailed model (`client/models/detailed.ts`). */
   remodel(id: WeaponId, detailed: THREE.Object3D): void
   fire(): void

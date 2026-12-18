@@ -20,7 +20,7 @@ beforeAll(async () => {
   ;({ Controls } = await import("../client/controls.ts"))
 })
 
-const make = () => {
+const make = (takeSpace = false) => {
   const calls: string[] = []
   const c = new Controls({ addEventListener() {} } as unknown as HTMLElement, {
     onSlot: (s) => calls.push(`slot${s}`),
@@ -28,7 +28,7 @@ const make = () => {
     onWheel: (d) => calls.push(`wheel${d}`),
     onKey: (code, down) => {
       calls.push(`${code}:${down ? "down" : "up"}`)
-      return false
+      return takeSpace && code === "Space" && down
     },
     onPause: () => calls.push("pause")
   })
@@ -136,4 +136,15 @@ test("with the menu open look and movement stop, Options still works", () => {
   expect(c.move()).toEqual({ mx: 0, mz: 0 })
   expect(calls).toContain("pause")
   pad.axes = [0, 0, 0, 0]
+})
+
+test("the killcam skip on the pad stays consumed until released", () => {
+  const { c, calls } = make(true)
+  set(0, true)
+  c.poll(1 / 60, false)
+  c.poll(1 / 60)
+  expect(calls).toContain("Space:down")
+  expect(c.buttons() & BUTTON.jump).toBe(0)
+  set(0, false)
+  c.poll(1 / 60)
 })

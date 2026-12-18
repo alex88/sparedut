@@ -1,6 +1,19 @@
 import { expect, test } from "bun:test"
 import * as THREE from "three"
-import { boom, clipOf, deathCamera, sampleClip, shortlist, type Frame } from "../client/replays.ts"
+import {
+  boom,
+  clipOf,
+  deathCamera,
+  followThrough,
+  KILLCAM_LEAD,
+  KILLCAM_SECONDS,
+  Playback,
+  sampleClip,
+  shortlist,
+  type Frame
+} from "../client/replays.ts"
+import { EYE_CROUCH, EYE_STAND, TICK_RATE } from "../shared/movement.ts"
+import { setup, hands, frame as standing } from "./viewmodel-setup.ts"
 import type { SnapOther } from "../shared/protocol.ts"
 import type { Team } from "../shared/map.ts"
 const teams = new Map<string, Team>([
@@ -34,7 +47,7 @@ function sample(tick: number): Frame {
       ["A", a],
       ["B", v]
     ]),
-    shots: tick === 15 ? ["A"] : []
+    shots: tick === 15 ? [{ t: "shot", s: "A", w: "cramar", o: [0, 1.6, 0], e: [], hw: [] }] : []
   }
 }
 const history = Array.from({ length: 11 }, (_, i) => sample(i * 3))
@@ -45,8 +58,8 @@ test("The last pose dies on its own tick, flashes play once and yaw crosses the 
   const halfway = sampleClip(clip, 10.5, 9)
   expect(halfway.attacker.x).toBeCloseTo(0.84)
   expect(Math.abs(halfway.attacker.yaw)).toBeCloseTo(Math.PI)
-  expect(sampleClip(clip, 16, 12).shot).toBe(true)
-  expect(sampleClip(clip, 17, 16).shot).toBe(false)
+  expect(sampleClip(clip, 16, 12).shot?.t).toBe("shot")
+  expect(sampleClip(clip, 17, 16).shot).toBeUndefined()
   expect(sampleClip(clip, 29.9, 17).victim.f & 1).toBe(1)
   expect(sampleClip(clip, 30, 29.9).victim.f & 1).toBe(0)
   expect(sampleClip(clip, 55, 30).victim.f & 1).toBe(0)
@@ -82,4 +95,71 @@ test("A low ceiling shortens the full boom and reduced motion keeps the camera s
   const pos = camera.position.clone()
   deathCamera(camera, pivot, new THREE.Vector3(13, 2, 8), 0, 1.9, () => null, true)
   expect(camera.position.equals(pos)).toBe(true)
+})
+
+test("the killcam retains a longer lead than highlights and only follows the recorded shooter after impact", () => {
+  const frames = Array.from({ length: 71 }, (_, i) => sample(3 * i))
+  const pov = clipOf(frames, event, teams, names, KILLCAM_LEAD)!
+  const best = clipOf(frames, event, teams, names)!
+  expect(pov.end - pov.samples[0].tick).toBe(KILLCAM_LEAD)
+  expect(best.end - best.samples[0].tick).toBe(90)
+  const last = pov.samples.at(-1)!
+  for (let i = 1; i <= 30; i++) followThrough(pov, sample(pov.end + i * 3))
+  expect(pov.samples.at(-1)!.tick - pov.samples[0].tick).toBe(KILLCAM_SECONDS * TICK_RATE)
+  expect(pov.samples.at(-1)!.victim).toBe(last.victim)
+  expect(pov.samples.at(-1)!.attacker.x).toBeGreaterThan(last.attacker.x)
+  expect(best.samples.at(-1)!.tick).toBe(best.end)
+})
+
+test("first person uses recorded eyes, aim, shots and hands through the fall, with no shooter body", async () => {
+  const rig = await setup()
+  const camera = new THREE.PerspectiveCamera()
+  const teamsDrawn: Team[] = []
+  const deaths: boolean[] = []
+  const playback = new Playback((team) => {
+    teamsDrawn.push(team)
+    return {
+      object: new THREE.Group(),
+      setLabelVisible() {},
+      setTeam() {},
+      hit() {},
+      flash() {},
+      reload() {},
+      muzzleWorld: () => null,
+      soles() {},
+      dispose() {},
+      update(_dt, pose) {
+        deaths.push(!pose.alive)
+      }
+    }
+  })
+  const pov = clipOf(history, event, teams, names, KILLCAM_LEAD)!
+  const render = (time: number) => playback.killcam(pov, time, camera, () => null, rig, 80, [])
+  const impact = KILLCAM_LEAD / TICK_RATE
+  const crouch = sample(33)
+  const a = crouch.players.get("A")!
+  crouch.players.set("A", { ...a, f: 7, pitch: -0.28, yaw: 0.14 })
+  followThrough(pov, crouch)
+  render(0)
+  expect(camera.position.y).toBeCloseTo(EYE_STAND)
+  expect(camera.rotation.y).toBeCloseTo(3.12)
+  expect(hands(rig)).toHaveLength(2)
+  expect(render(impact / 2 + 0.01).shot?.t).toBe("shot")
+  expect(render(impact / 2 + 0.02).shot).toBeUndefined()
+  render(impact)
+  expect(deaths.at(-1)).toBe(true)
+  for (let i = 1; i <= 60; i++) render(impact + i / TICK_RATE)
+  expect(camera.position.y).toBeCloseTo(EYE_CROUCH)
+  expect(camera.rotation.x).toBeCloseTo(-0.28)
+  expect(camera.rotation.y).toBeCloseTo(0.14)
+  expect(camera.position.x).toBeCloseTo(a.x)
+  expect(teamsDrawn).toEqual(["malandanti"])
+  expect(hands(rig)).toHaveLength(2)
+  playback.reset()
+  expect(playback.group.children).toHaveLength(0)
+  rig.setWeapon("mulin")
+  rig.throwBomb()
+  rig.resetWeapon("mandi")
+  rig.update(1 / 60, standing)
+  expect(hands(rig)).toHaveLength(1)
 })

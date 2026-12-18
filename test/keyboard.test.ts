@@ -19,7 +19,7 @@ beforeAll(async () => {
 const keyboard = (takes: readonly string[]) => {
   listeners.clear()
   const seen: string[] = []
-  new Controls({ addEventListener() {} } as unknown as HTMLElement, {
+  const controls = new Controls({ addEventListener() {} } as unknown as HTMLElement, {
     onSlot: () => {},
     onLastWeapon: () => {},
     onWheel: () => {},
@@ -35,7 +35,7 @@ const keyboard = (takes: readonly string[]) => {
     for (const on of listeners.get(type) ?? []) on({ code, repeat, preventDefault: () => (reachesBrowser = false) })
     return reachesBrowser
   }
-  return { seen, press: (code: string) => fire("keydown", code, false), repeat: (code: string) => fire("keydown", code, true), release: (code: string) => fire("keyup", code, false) }
+  return { controls, seen, press: (code: string) => fire("keydown", code, false), repeat: (code: string) => fire("keydown", code, true), release: (code: string) => fire("keyup", code, false) }
 }
 
 test("a held Tab the game took for the scoreboard never reaches the browser, its repeats included", () => {
@@ -63,4 +63,18 @@ test("a key is taken press by press: released, its next press is asked again", (
   takes.length = 0
   expect(k.press("Tab")).toBe(true)
   expect(k.repeat("Tab")).toBe(true)
+})
+
+test("Space consumed by the killcam never queues a jump, even under pointer lock", () => {
+  const takes = ["Space"]
+  const k = keyboard(takes)
+  k.controls.locked = true
+  expect(k.press("Space")).toBe(false)
+  takes.length = 0
+  expect(k.repeat("Space")).toBe(false)
+  expect(k.controls.buttons()).toBe(0)
+  expect(k.controls.isHeld("jump")).toBe(false)
+  k.release("Space")
+  expect(k.press("Space")).toBe(false)
+  expect(k.controls.isHeld("jump")).toBe(true)
 })

@@ -3,22 +3,33 @@
 import * as THREE from "three"
 import { FLAG_BIT, type SnapOther } from "../shared/protocol.ts"
 import type { GameEvent } from "../shared/sim/events.ts"
-import type { Team } from "../shared/map.ts"
+import type { Team, TurretSpot } from "../shared/map.ts"
+import { DT, EYE_CROUCH, EYE_STAND, MOVE, TICK_RATE } from "../shared/movement.ts"
+import { WEAPONS } from "../shared/weapons.ts"
+import { firstPerson } from "./firstperson.ts"
 import type { PhysicsWorld } from "../shared/physics.ts"
-import type { Avatar, AvatarPose } from "./contracts.ts"
+import type { Avatar, AvatarPose, Viewmodel } from "./contracts.ts"
 import { footShadows, placeShadows } from "./world/contact.ts"
 
 type Trace = PhysicsWorld["raycast"]
+
+// Resolve the hit just before a normal respawn. The last second follows
+// through from the same eyes while the new life has spawn protection.
+export const KILLCAM_SECONDS = 4
+export const KILLCAM_LEAD = 174
+const FOLLOW_TICKS = KILLCAM_SECONDS * TICK_RATE - KILLCAM_LEAD
+type Action = Extract<GameEvent, { t: "launch" | "melee" | "shot" }>
+
 export interface Frame {
   readonly tick: number
   readonly players: Map<string, SnapOther>
-  readonly shots: readonly string[]
+  readonly shots: readonly Action[]
 }
 interface Sample {
   tick: number
   attacker: SnapOther
   victim: SnapOther
-  shot: boolean
+  shot: Action | undefined
 }
 export interface Clip {
   samples: Sample[]
@@ -32,7 +43,8 @@ export function clipOf(
   history: readonly Frame[],
   event: Extract<GameEvent, { t: "kill" }>,
   teams: ReadonlyMap<string, Team>,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  lead = 90
 ): Clip | null {
   if (!event.k || event.k === event.v || history.length < 2) return null
   const a = teams.get(event.k),
@@ -44,19 +56,30 @@ export function clipOf(
     const f = history[i],
       attacker = f.players.get(event.k),
       victim = f.players.get(event.v)
-    if (!attacker || !victim || end - f.tick > 90) break
+    if (!attacker || !victim || end - f.tick > lead) break
     // Never run back through a respawn, a teleport or a connection stall.
     if (samples.length) {
       const next = samples[0]
       if (!(victim.f & FLAG_BIT.alive) || !(attacker.f & FLAG_BIT.alive) || next.tick - f.tick > 15 || next.tick <= f.tick) break
       if (distance(attacker, next.attacker) > 6 || distance(victim, next.victim) > 6) break
     }
-    samples.unshift({ tick: f.tick, attacker, victim, shot: f.shots.includes(event.k) })
+    samples.unshift({ tick: f.tick, attacker, victim, shot: f.shots.find((e) => e.s === event.k) })
   }
   if (!samples.length || end - samples[0].tick < 21) return null
   const last = samples[samples.length - 1]
   const rank = (event.h ? 2 : 0) + Math.min(3, event.n * 0.4) + Math.min(2, distance(last.attacker, last.victim) / 24)
   return { samples, names: [names.get(event.k) ?? "?", names.get(event.v) ?? "?"], teams: [a, v], rank, end }
+}
+
+/** Append only the shooter's recorded follow-through, never the victim's
+ * next life. Stop permanently at a discontinuity or the shooter's death. */
+export function followThrough(clip: Clip, frame: Frame) {
+  if (frame.tick <= clip.end || frame.tick > clip.end + FOLLOW_TICKS) return
+  const last = clip.samples[clip.samples.length - 1]
+  const attacker = frame.players.get(last.attacker.id)
+  if (frame.tick <= last.tick || frame.tick - last.tick > 15 || !(last.attacker.f & FLAG_BIT.alive)) return
+  if (!attacker || !(attacker.f & FLAG_BIT.alive) || distance(attacker, last.attacker) > 6) return
+  clip.samples.push({ tick: frame.tick, attacker, victim: last.victim, shot: frame.shots.find((e) => e.s === attacker.id) })
 }
 
 function distance(a: SnapOther, b: SnapOther) {
@@ -95,7 +118,7 @@ export function sampleClip(clip: Clip, tick: number, lastTick: number): Sample {
     tick,
     attacker: mix(a.attacker, b.attacker, t),
     victim: mix(a.victim, b.victim, t),
-    shot: frames.some((f) => f.shot && f.tick > lastTick && f.tick <= tick)
+    shot: frames.find((f) => f.shot && f.tick > lastTick && f.tick <= tick)?.shot
   }
 }
 
@@ -164,6 +187,10 @@ export class Playback {
   private cast: { avatar: Avatar; shadow: ReturnType<typeof footShadows> }[] = []
   private current: Clip | null = null
   private previous = -Infinity
+  private aim = 0
+  private eye = EYE_STAND
+  private lastShot = -Infinity
+  private lastPose: SnapOther | null = null
   constructor(private create: (team: Team, name: string) => Avatar) {}
   reset() {
     for (const a of this.cast) {
@@ -174,20 +201,111 @@ export class Playback {
     this.group.clear()
     this.group.removeFromParent()
     this.current = null
-    this.previous = -Infinity
+    this.previous = this.lastShot = -Infinity
+    this.lastPose = null
   }
-  draw(clip: Clip, progress: number, camera: THREE.PerspectiveCamera, trace: Trace) {
-    if (this.current !== clip) {
-      this.reset()
-      this.current = clip
-      for (const team of clip.teams) {
-        const avatar = this.create(team, "")
-        avatar.setLabelVisible(false)
-        const shadow = footShadows()
-        this.cast.push({ avatar, shadow })
-        this.group.add(avatar.object, shadow)
+
+  private prepare(clip: Clip, pov: boolean) {
+    if (this.current === clip && this.cast.length === (pov ? 1 : 2)) return
+    this.reset()
+    this.current = clip
+    // In first person the gun and hands replace the entire shooter rig.
+    for (const team of pov ? [clip.teams[1]] : clip.teams) {
+      const avatar = this.create(team, "")
+      avatar.setLabelVisible(false)
+      const shadow = footShadows()
+      this.cast.push({ avatar, shadow })
+      this.group.add(avatar.object, shadow)
+    }
+  }
+
+  private actor(i: number, p: SnapOther, dt: number, trace: Trace) {
+    const actor = this.cast[i]
+    const pose = poseOf(p, trace)
+    actor.avatar.update(dt, pose)
+    actor.shadow.visible = pose.alive
+    if (pose.alive) placeShadows(actor.shadow, actor.avatar, trace, false)
+  }
+
+  killcam(
+    clip: Clip,
+    elapsed: number,
+    camera: THREE.PerspectiveCamera,
+    trace: Trace,
+    hands: Viewmodel,
+    baseFov: number,
+    turrets: readonly TurretSpot[]
+  ) {
+    this.prepare(clip, true)
+    // A short life plays in slow motion. Do not fetch poses from a prior life.
+    const start = clip.samples[0].tick
+    const time = elapsed * TICK_RATE
+    const tick = time < KILLCAM_LEAD ? THREE.MathUtils.lerp(start, clip.end, time / KILLCAM_LEAD) : clip.end + (time - KILLCAM_LEAD)
+    const { attacker: a, victim, shot } = sampleClip(clip, tick, this.previous)
+    const dt = this.previous === -Infinity ? DT : THREE.MathUtils.clamp((tick - this.previous) * DT, 0, 0.08)
+    this.previous = tick
+    this.actor(0, victim, dt, trace)
+
+    const prev = this.lastPose
+    this.lastPose = a
+    const pose = poseOf(a, trace)
+    const aiming = !!(a.f & FLAG_BIT.aiming)
+    const eye = pose.crouch ? EYE_CROUCH : EYE_STAND
+    this.eye = prev ? THREE.MathUtils.lerp(this.eye, eye, Math.min(1, dt * 14)) : eye
+    this.aim = prev ? THREE.MathUtils.lerp(this.aim, Number(aiming), Math.min(1, dt * 12)) : Number(aiming)
+    if (prev?.w !== a.w) {
+      hands.resetWeapon(a.w)
+      this.lastShot = -Infinity
+    }
+    if (shot) {
+      if (shot.t === "launch" && (shot.k === "mine" || shot.k === "sgnape")) hands.throwBomb()
+      else {
+        this.lastShot = tick
+        hands.fire()
       }
     }
+    const turret = a.w === "mitraie" ? turrets.findIndex(({ at }) => Math.hypot(at[0] - a.x, at[1] - a.y, at[2] - a.z) < 1.5) : -1
+    const view = firstPerson({
+      chosen: a.w,
+      mount: turret < 0 ? null : { turret, spot: turrets[turret] },
+      look: a,
+      alive: true,
+      aim: this.aim,
+      baseFov,
+      aspect: camera.aspect,
+      mag: WEAPONS[a.w].magazine,
+      reserve: 0,
+      reload: null,
+      sinceShot: (tick - this.lastShot) * DT
+    })
+    camera.position.set(a.x, a.y + this.eye, a.z)
+    camera.rotation.set(a.pitch, a.yaw, 0, "YXZ")
+    camera.fov = view.fov
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    const speed = Math.hypot(a.vx, a.vz)
+    const yaw = prev ? prev.yaw - a.yaw : 0
+    hands.setVisible(view.drawWeapon)
+    // Even a slow renderer must show the first flash frame of a crossed shot.
+    hands.update(shot ? Math.min(dt, DT) : dt, {
+      speed,
+      grounded: pose.grounded,
+      crouch: pose.crouch,
+      aiming,
+      sprinting: !aiming && !pose.firing && speed > MOVE.walk + 0.6,
+      lookDx: Math.atan2(Math.sin(yaw), Math.cos(yaw)),
+      lookDy: prev ? prev.pitch - a.pitch : 0,
+      sgnape: pose.sgnape,
+      spin: pose.firing ? 1 : 0,
+      henAtMouth: view.henAtMouth,
+      reloadHens: 0,
+      reload: null
+    })
+    return { shot, view }
+  }
+
+  draw(clip: Clip, progress: number, camera: THREE.PerspectiveCamera, trace: Trace) {
+    this.prepare(clip, false)
     // Resolve the shot before the clip ends so the impact and fall are seen.
     const start = clip.samples[0].tick
     const tick = THREE.MathUtils.lerp(start, clip.end, Math.min(progress / 0.78, 1)) + Math.max(0, progress - 0.78) * 102
@@ -196,13 +314,8 @@ export class Playback {
     this.previous = tick
     const a = sample.attacker,
       v = sample.victim
-    for (const [i, p] of [a, v].entries()) {
-      const actor = this.cast[i]
-      const pose = poseOf(p, trace)
-      actor.avatar.update(dt, pose)
-      actor.shadow.visible = pose.alive
-      if (pose.alive) placeShadows(actor.shadow, actor.avatar, trace, false)
-    }
+    this.actor(0, a, dt, trace)
+    this.actor(1, v, dt, trace)
     if (sample.shot) this.cast[0].avatar.flash()
     const pivot = new THREE.Vector3(a.x, a.y + (a.f & FLAG_BIT.crouch ? 1 : 1.55), a.z)
     const target = new THREE.Vector3(v.x, v.y + (v.f & FLAG_BIT.crouch ? 0.79 : 1.17), v.z)

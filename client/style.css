@@ -1164,9 +1164,26 @@ html.in-match[data-device="touch"] #perf { top: var(--free-t); left: var(--free-
 .film-title strong { display: block; font: 700 clamp(19px,2.7vw,38px)/1.17 var(--serif); color: #fff2d6; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .film-title i { display: block; margin-top: 9px; height: 2px; background: #e8ca8745; }
 .film-title b { display: block; height: 100%; background: var(--gold); transform-origin: left center; }
-#film-skip { pointer-events: auto; position: absolute; bottom: max(7vh,env(safe-area-inset-bottom)); right: max(5vw,env(safe-area-inset-right)); min-height: 44px; }
+#cinema .film-controls { display: none; }
+html[data-film="kill"] #cinema { box-shadow: inset 0 2.1vh #071011, inset 0 -2.1vh #071011; }
+html[data-film="kill"] .film-title { top: max(5vh,env(safe-area-inset-top)); left: max(3.5vw,env(safe-area-inset-left));
+  padding: clamp(7px,1.3vh,14px) 18px; border-color: #ef7056; background: linear-gradient(104deg,#091618f5,#0b2021d9); }
+html[data-film="kill"] #film-label { display: flex; align-items: center; gap: .62em; font-size: clamp(13px,1.3vw,19px); color: #ffdfaa; }
+html[data-film="kill"] #film-label::before { content: ""; width: .62em; height: .62em; background: #fa6854; border-radius: 50%; box-shadow: 0 0 8px #f86c5166; }
+html[data-film="kill"] #film-names { margin-top: 3px; font-size: clamp(17px,2vw,28px); }
+html[data-film="kill"] #film-progress { background: #f18263; }
+html[data-film="kill"] #cinema .film-controls { position: absolute; display: flex; align-items: center; flex-wrap: wrap; justify-content: center;
+  left: 50%; transform: translateX(-50%); bottom: max(5vh,env(safe-area-inset-bottom)); gap: 5px 16px; width: max-content; max-width: 90vw; }
+/* Keep the tap target under the same thumb as the countdown ends. */
+html[data-film="kill"] #hud.touch #cinema .film-controls { flex-direction: column; }
+#film-respawn:empty { display: none; }
+#film-respawn:not(:empty) { font: 600 clamp(13px,1.2vw,17px)/1.4 var(--sans); color: #fff2d6; text-shadow: 0 1px 3px #000, 0 0 7px #000; }
+#film-skip { pointer-events: auto; min-height: 44px; border-color: var(--gold); font-weight: 700; }
+#film-skip:not(.primary) { background: #0c2022ed; color: #ffdfaa; }
+#film-skip:not(.primary):hover { background: #213b3d; }
 html[data-film] #hud { background: transparent; }
 html[data-film] #hud > :not(.match-dialog, #cinema) { visibility: hidden; }
+html[data-film="kill"] #hud > :is(#scope,#crosshair) { visibility: visible; }
 html[data-film="tour"] #hud #muster.overlay, html[data-film="best"] #hud #endscreen.overlay {
   display: block; position: fixed; inset: auto var(--right) max(5dvh,env(safe-area-inset-bottom)) var(--left);
   margin: 0 auto; width: fit-content; min-width: 0; max-width: 92vw; max-height: 38dvh;

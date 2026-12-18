@@ -438,6 +438,17 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
       if (!cur) show(id)
       else draw.select(id)
     },
+    resetWeapon(id) {
+      draw.reset()
+      show(id)
+      for (const casing of cases.children) casing.visible = false
+      tossT = TOSS
+      loaded = wasGrounded = true
+      aimB = sprintB = crouchB = airB = speedB = 0
+      restBreath = swayX = swayY = land = bob = spinA = 0
+      flash.visible = false
+      muzzleLight.intensity = 0
+    },
     fire() {
       if (!cur) return
       if (cur.id === "mescul") {

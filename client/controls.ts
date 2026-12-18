@@ -148,6 +148,7 @@ export class Controls {
   padActive = false
   private padHeld = new Set<ButtonName>()
   private padWas: boolean[] = []
+  private padConsumed = new Set<number>()
   private padMove = { mx: 0, mz: 0 }
   /** L3 turns on sprint: it stays on while the stick is pushed forward. */
   private padSprint = false
@@ -224,11 +225,13 @@ export class Controls {
       }
       this.lastUsed = "keyboard"
       const playing = this.enabled && this.locked
-      if (handlers.onKey(e.code, true) || (playing && e.code === "Space")) {
+      const consumed = handlers.onKey(e.code, true)
+      if (consumed || (playing && e.code === "Space")) {
         this.taken.add(e.code)
         e.preventDefault()
       }
-      if (!playing) return
+      // A key used to leave a replay must not also jump on the first live tick.
+      if (consumed || !playing) return
       this.keys.add(e.code)
       const b = KEYS[e.code]
       if (b) this.press(b)
@@ -623,13 +626,16 @@ export class Controls {
     for (const [i, code] of Object.entries(PAD_KEYS)) {
       const n = Number(i)
       if (edge(n)) {
-        this.handlers.onKey(code, true)
-        if (this.enabled) {
+        if (this.handlers.onKey(code, true)) this.padConsumed.add(n)
+        else if (this.enabled) {
           const b = KEYS[code]
           if (b) this.press(b, true)
           this.shortcut(code)
         }
-      } else if (!down[n] && this.padWas[n]) this.handlers.onKey(code, false)
+      } else if (!down[n] && this.padWas[n]) {
+        this.padConsumed.delete(n)
+        this.handlers.onKey(code, false)
+      }
     }
     const triangle = edge(PAD.triangle)
     const fire = edge(PAD.r2)
@@ -643,7 +649,7 @@ export class Controls {
     }
     for (const [i, code] of Object.entries(PAD_KEYS)) {
       const b = KEYS[code]
-      if (b && down[Number(i)] && !(b === "crouch" && this._crouchMode === "toggle")) this.padHeld.add(b)
+      if (b && down[Number(i)] && !this.padConsumed.has(Number(i)) && !(b === "crouch" && this._crouchMode === "toggle")) this.padHeld.add(b)
     }
     if (down[PAD.r2]) this.padHeld.add("fire")
     if (down[PAD.l2]) this.padHeld.add("aim")
