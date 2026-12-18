@@ -15,7 +15,8 @@ import { ejector } from "./models/ammunition.ts"
 import { loading } from "./models/reload.ts"
 import { handLighting } from "./models/lighting.ts"
 import { sgnapeBottle } from "./models/props.ts"
-import { buildWeapon, CHAIN_PERIOD, remodel, type WeaponModel } from "./models/weapons.ts"
+import { timeSlice } from "./loading.ts"
+import { bakedWeapon, buildWeapon, CHAIN_PERIOD, remodel, type WeaponModel } from "./models/weapons.ts"
 
 interface Hold {
   readonly hip: readonly [number, number, number]
@@ -74,7 +75,21 @@ function makeSlot(id: WeaponId): Slot {
   return { id, model, hold, leftBase, rest }
 }
 
-export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel {
+/** Bake each remote weapon from its fresh rig before fitting the detailed model.
+ * No bot has to rebuild a gun in the first few frames of a match. */
+export async function prepareViewmodel(camera: THREE.PerspectiveCamera) {
+  const slots = {} as Record<WeaponId, Slot>
+  const pause = timeSlice()
+  for (const id of WEAPON_IDS) {
+    slots[id] = makeSlot(id)
+    await pause()
+    bakedWeapon(id, slots[id].model)
+    await pause()
+  }
+  return createViewmodel(camera, slots)
+}
+
+export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?: Record<WeaponId, Slot>): Viewmodel {
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(60, worldCamera.aspect, 0.01, 10)
 
@@ -90,9 +105,9 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera): Viewmodel
   const cases = new THREE.Group()
   scene.add(cases)
   const shells = ejector(rig, cases)
-  const slots = {} as Record<WeaponId, Slot>
+  const slots = prepared ?? {} as Record<WeaponId, Slot>
   for (const id of WEAPON_IDS) {
-    slots[id] = makeSlot(id)
+    slots[id] ??= makeSlot(id)
     rig.add(slots[id].model.root)
   }
 

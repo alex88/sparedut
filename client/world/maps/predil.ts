@@ -74,7 +74,7 @@ function cart(kit: SceneryKit, min: V, max: V, root: THREE.Group, rust: THREE.Ma
 }
 
 export const scenery: Scenery = {
-  build(kit) {
+  async build(kit) {
     const { B, C, root, map, cylBetween, sphere, R } = kit
     // North façade of Sante Barbare. Split off buildings on the two
     // raised slabs and the warehouse on the middle terrace before laying
@@ -106,7 +106,7 @@ export const scenery: Scenery = {
         for(const h of [10.45,10.88])f.block("pietraChiara","#d6c6b0",0,h,.14,14.4,.24,.39)
       } else homes.push(b)
     }
-    houses(B, root, homes, "predil", kit.flues)
+    await houses(B, root, homes, "predil", kit.flues)
     const rust = new THREE.MeshStandardMaterial({ color: "#7a3a24", roughness: 0.85, metalness: 0.35 })
     const red = new THREE.MeshStandardMaterial({ color: "#8a2e22", roughness: 0.6, metalness: 0.5 })
 

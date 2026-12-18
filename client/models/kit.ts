@@ -28,7 +28,7 @@ export function canvasTexture(
   const c = document.createElement("canvas")
   c.width = w
   c.height = h
-  draw(c.getContext("2d")!, w, h)
+  draw(c.getContext("2d", { willReadFrequently: true })!, w, h)
   const t = new THREE.CanvasTexture(c)
   if (srgb) t.colorSpace = THREE.SRGBColorSpace
   t.wrapS = t.wrapT = THREE.RepeatWrapping

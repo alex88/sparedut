@@ -7,6 +7,7 @@
  * Static geometry merged by material, instanced repeats, canvas textures.
  */
 import * as THREE from "three"
+import { timeSlice } from "./loading.ts"
 import { roomPlan, storey } from "../shared/interior.ts"
 import { buildingBlocks, type Block, type MapDef, type Mat } from "../shared/map.ts"
 import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/glemone.ts"
@@ -20,7 +21,7 @@ import { registerSun } from "./world/daylight.ts"
 import { visibility } from "./world/visibility.ts"
 import { atmosphere } from "./world/atmosphere.ts"
 import { createDynamic } from "./world/dynamic.ts"
-import { buildGlemone, chest, cistern, foothills, houses, lancet, plazaWall, townElevation } from "./world/maps/glemone.ts"
+import { beginElevations, buildGlemone, chest, cistern, foothills, houses, lancet, plazaWall, townElevation } from "./world/maps/glemone.ts"
 import { brokenStone, sandbags } from "./world/weathered.ts"
 import { finishes } from "./world/surfaces.ts"
 import { SCENERY } from "./world/maps/index.ts"
@@ -76,9 +77,11 @@ function groundOf(map: MapDef) {
 
 // --- the world -----------------------------------------------------------------------------
 
-export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, map: MapDef): WorldScene {
+export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, map: MapDef): Promise<WorldScene> {
+  const pause = timeSlice()
+  beginElevations()
   setAnisotropy(renderer.capabilities.getMaxAnisotropy())
-  const tex = makeTextures()
+  const tex = await makeTextures()
   const atlas = makeAtlas()
   const R = rng(2024)
   const gemona = map.id === "glemone"
@@ -91,6 +94,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   scene.add(root)
 
   // Late-afternoon light (low sun from the south-west, warm sky, haze) or a moonlit night.
+  await pause()
   const skyKind = scenery?.light?.sky ?? "di"
   const palette = gemona
     ? { ...SKIES.di, horizon: "#c5d3df", hemi: { sky: "#d0e4ff", ground: "#cbb39a", intensity: 1.68 }, sun: { color: "#ffe3bd", intensity: 3.82 } }
@@ -136,6 +140,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   const indirect = registerSun(scene, map, sun, sunDir)
 
   // Environment map from the sky, for metals, glass, water and marble.
+  await pause()
   const pmrem = new THREE.PMREMGenerator(renderer)
   const envScene = new THREE.Scene()
   envScene.add(makeSky(sunDir, skyKind))
@@ -143,6 +148,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   pmrem.dispose()
 
   // --- materials ---
+  await pause()
   const lam = (map: THREE.Texture | null, extra: THREE.MeshLambertMaterialParameters = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra })
   const MATS: Record<K, THREE.Material> = {
     mattoni: lam(tex.pietra),
@@ -199,6 +205,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   /** The Batch material for a map `Mat`. */
   const surface = (m: Mat): K => (m === "invisibile" ? "pietra" : matKey(m))
   for (const b of BLOCKS) {
+    await pause()
     // invisible ground is drawn by the scenery (irregular banks, at Maran)
     if (!isTerrain(b) || b.mat === "invisibile") continue
     const k = surface(b.mat)
@@ -241,16 +248,17 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   }
 
   // --- 2. buildings ---------------------------------------------------------------------
+  await pause()
   const buildingKeys = new Set<string>()
   const key = (b: Block) => `${b.min.join()}|${b.max.join()}`
   for (const b of BUILDINGS) {
     for (const blk of buildingBlocks(b)) if (blk.look === "muro") buildingKeys.add(key(blk))
   }
   const flues: V[] = []
-  if (gemona) buildGlemone(B, root, BUILDINGS, flues)
-  if (map.id === "venzone") houses(B, root, BUILDINGS, map.id, flues)
+  if (gemona) await buildGlemone(B, root, BUILDINGS, flues)
+  if (map.id === "venzone") await houses(B, root, BUILDINGS, map.id, flues)
   // Sagre's stone church is dressed separately by its map scenery.
-  if (map.id === "sagre") houses(B, root, BUILDINGS.filter(b => b.mat !== "pietraChiara"), map.id, flues)
+  if (map.id === "sagre") await houses(B, root, BUILDINGS.filter(b => b.mat !== "pietraChiara"), map.id, flues)
 
   /** Pitched roof (ridge along the long side): tiles, gables, eaves soffit, ridge. */
   function roof(x0: number, z0: number, x1: number, z1: number, yTop: number, gable: THREE.Color, rise0?: number, gableKey: K = "intonaco") {
@@ -315,6 +323,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   const comuneUpper = (b: Block) => gemona && b.min[0] === COMUNE.minX && b.max[0] === COMUNE.maxX && b.min[1] === COMUNE.floor + COMUNE.loggiaHeight
   const inDuomo = (b: Block) => gemona && b.min[0] >= DUOMO.minX && b.max[0] <= DUOMO.maxX && b.min[2] >= DUOMO.minZ && b.max[2] <= DUOMO.maxZ
   for (const b of BLOCKS) {
+    await pause()
     if (b.mat === "invisibile" || isTerrain(b) || buildingKeys.has(key(b)) || camp(b)) continue
     const k = matKey(b.mat)
     const col = matColor(b.mat)
@@ -386,6 +395,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   }
 
   // --- 4-6. Gemona only: Duomo, bell tower, Comune -------------------------------------------
+  await pause()
   const altarLight = new THREE.PointLight("#ffad5a", 37, 19, 1.36)
   const naveLight = new THREE.PointLight("#ffca85", 44, 18, 1.46)
   const choirLight = new THREE.PointLight("#ffd6a4", 41, 17, 1.45)
@@ -600,6 +610,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   }
 
   // --- 7. Via Bini arcades: arches, ribs, vaults, signs ------------------------------------
+  await pause()
   const porticoSigns = ["ostarie", "latarie", "frico", "farmacie"] as const
   let signIdx = 0
   BUILDINGS.forEach((b) => {
@@ -688,6 +699,7 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   }
 
   // Cjar di fen: wooden hay cart, the hay breathes in update.
+  await pause()
   const hay: THREE.Mesh[] = []
   {
     const hayParts: THREE.BufferGeometry[] = []
@@ -782,16 +794,21 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
     material.name = "insegnis"
     return { material, regions }
   }
+  await pause()
   const kit: SceneryKit = { map, B, I, root, flues, MATS, tex, atlas, R, C, groundAt, face, orient, cylBetween, sphere, roof, win, door, paint }
   const air = atmosphere(kit, sun, hemi, scene.fog)
-  const live: SceneryLive = scenery?.build(kit) ?? {}
+  await pause()
+  const live: SceneryLive = (await scenery?.build(kit)) ?? {}
+  await pause()
   landmarks(kit)
 
   // --- 10. assembly --------------------------------------------------------------------
+  await pause()
   const statics = B.build(MATS, { cast: (k) => k !== "luce" && k !== "acqua" && k !== "atlas" && k !== "vetro" && k !== "erba" })
   for (const m of statics) root.add(m)
 
   // Instance geometries.
+  await pause()
   const glassGeo = new THREE.PlaneGeometry(1, 1)
   const frameGeo = (() => {
     const g = [
@@ -916,10 +933,14 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, m
   air.install(sky.material as THREE.ShaderMaterial)
 
   // Dynamic parts.
+  await pause()
   const dyn = createDynamic(root, envMap, map)
+  await pause()
   const scars = createScars(root, air.tiles, dyn.barriers)
+  await pause()
   const damage = destruction(root, groundAt, () => { renderer.shadowMap.needsUpdate = true })
   let received = false
+  await pause()
   const cull = visibility(root, map)
   let detailQuality: Quality = "media"
   const closed = map.doors.map(() => true)

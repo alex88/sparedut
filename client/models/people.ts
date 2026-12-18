@@ -17,6 +17,24 @@ const { sin, cos, abs, PI } = Math
 const tau = PI * 2
 const { clamp } = THREE.MathUtils
 
+let fabricReady: Promise<void> | undefined
+export function prepareFabric() {
+  const tex = travellerFabric()
+  return fabricReady ??= new Promise<void>((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => {
+      tex.image.getContext("2d")!.drawImage(img, 0, 0, 1600, 1600)
+      tex.needsUpdate = true
+      resolve()
+    }
+    img.onerror = () => {
+      fabricReady = undefined
+      reject(new Error("Could not load viandants.webp"))
+    }
+    img.src = "/viandants.webp"
+  })
+}
+
 export function travellerFabric() {
   const tex = canvasTexture("viandants", 1600, 2048, (ctx, w, h) => {
     ctx.fillStyle = "#917461"
@@ -46,12 +64,6 @@ export function travellerFabric() {
     // Keep the bottom corner neutral for untextured attachments.
     ctx.fillStyle = "#fff"
     ctx.fillRect(0, h - 50, 50, 50)
-    const img = new Image()
-    img.onload = () => {
-      ctx.drawImage(img, 0, 0, w, w)
-      tex.needsUpdate = true
-    }
-    img.src = "/viandants.webp"
   })
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping
   return tex

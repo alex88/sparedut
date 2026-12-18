@@ -93,7 +93,7 @@ export interface SceneryLive {
 
 export interface Scenery {
   /** The map's monuments and decorations, inside the `bounds`. */
-  build(kit: SceneryKit): SceneryLive | void
+  build(kit: SceneryKit): SceneryLive | void | Promise<SceneryLive | void>
   /** The unreachable backdrop beyond the edges (mountains, hills, trees). */
   backdrop(kit: SceneryKit): THREE.Object3D[]
   /** The menu camera's slow tour: points (closed into a loop) and where it looks. */

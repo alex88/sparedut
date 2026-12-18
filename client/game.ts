@@ -30,6 +30,7 @@ import { Controls, trackedIn } from "./controls.ts"
 import { boardHtml, esc, fmtClock, Hud, rosterHtml } from "./hud.ts"
 import { lang, t } from "./i18n.ts"
 import { Playback, clipOf, deathCamera, followThrough, killcamCue, KILLCAM_LEAD, KILLCAM_SECONDS, poseOf, shortlist, type Frame, type Clip } from "./replays.ts"
+import type { LoadingStep } from "./loading.ts"
 import type { Look } from "./looks.ts"
 import type { Menu } from "./menu.ts"
 import type { Connection } from "./connection.ts"
@@ -97,22 +98,27 @@ const PICK_SOUND = {
   lanciafrico: "pickup_lanciafrico"
 } as const satisfies Record<PickupKind, SoundName>
 
-export interface GameDeps {
+export interface Stage {
   readonly renderer: THREE.WebGLRenderer
   /** How a frame reaches the screen: the graphic look (`looks.ts`). */
   readonly look: Look
   readonly scene: THREE.Scene
   readonly camera: THREE.PerspectiveCamera
-  /** The visible world and physics of a map (the world is rebuilt only if it changes). */
-  readonly loadMap: (id: MapId) => { readonly world: WorldScene; readonly physics: PhysicsWorld }
-  readonly audio: GameAudio
+  readonly world: WorldScene
+  readonly physics: PhysicsWorld
   readonly fx: Fx
   readonly viewmodel: Viewmodel
-  /** Whoever hosts the room: the game server or this browser. */
+  readonly createAvatar: (team: Team, name: string) => Avatar
+}
+
+export interface GameDeps {
+  readonly canvas: HTMLCanvasElement
+  readonly loadMap: (id: MapId) => Promise<Stage | null>
+  readonly loading: () => LoadingStep
+  readonly audio: GameAudio
   readonly net: Connection
   readonly settings: Settings
   readonly menu: Menu
-  readonly createAvatar: (team: Team, name: string) => Avatar
   readonly saveSettings: () => void
   readonly onLeave: () => void
   /** Leaves the room, and once the host has let go of it starts the home screen's one-tap match (the training's completion screen). */
@@ -136,9 +142,10 @@ const wrapAngle = (a: number) => {
 export class Game {
   private hud = new Hud()
   private controls: Controls
-  private predictor: Predictor
-  private world: WorldScene
-  private physics: PhysicsWorld
+  private predictor!: Predictor
+  private stage: Stage | null = null
+  private get world() { return this.stage!.world }
+  private get physics() { return this.stage!.physics }
   /** The map's gates closed (true) or open, as the last snapshot's training says: what prediction collides with and the world draws. */
   private gates: readonly boolean[] = []
   private nextProbe = 0
@@ -208,6 +215,7 @@ export class Game {
   private muster = new MusterModel("", () => this.d.settings.primary)
   /** The Muster's frame last drawn (the Muster or joining, for the host or a guest), null while it is not drawn. */
   private musterFrame: string | null = null
+  private loadingStep?: LoadingStep
   /** The single weapon the Muster's primary picker was last drawn for (null: off), undefined before it is drawn. */
   private musterSingle: PrimaryId | null | undefined = undefined
   /** The primary last drawn large in the Muster, null before it is drawn. */
@@ -261,13 +269,14 @@ export class Game {
   private highlights: readonly Clip[] = []
 
   constructor(private readonly d: GameDeps) {
-    this.playback = new Playback(d.createAvatar)
+    this.playback = new Playback((team, name) => this.stage!.createAvatar(team, name))
     $("film-skip").onclick = () => this.cut()
-    const stage = d.loadMap(d.settings.lastMap)
-    this.world = stage.world
-    this.physics = stage.physics
-    this.predictor = new Predictor(stage.physics)
-    this.controls = new Controls(d.renderer.domElement, {
+    $("stage-retry").onclick = () => this.loadStage()
+    $("stage-leave").onclick = () => {
+      this.d.net.send({ t: "leave" })
+      this.d.onLeave()
+    }
+    this.controls = new Controls(d.canvas, {
       onSlot: (slot) => this.selectSlot(slot),
       onLastWeapon: () => this.selectWeapon(this.lastWeapon, "lastWeapon"),
       onWheel: (dir) => this.cycleWeapon(dir),
@@ -292,16 +301,16 @@ export class Game {
     }
     // Intercept the same event that fires the weapon. A locked mouse can
     // still deliver mousedown after a cancelled pointerdown.
-    d.renderer.domElement.addEventListener("mousedown", skipPress, { capture: true })
-    d.renderer.domElement.addEventListener("pointerdown", (event) => {
+    d.canvas.addEventListener("mousedown", skipPress, { capture: true })
+    d.canvas.addEventListener("pointerdown", (event) => {
       if (event.pointerType !== "mouse") skipPress(event)
     }, { capture: true })
-    d.renderer.domElement.addEventListener("click", () => {
+    d.canvas.addEventListener("click", () => {
       if (this.running && this.overlay === "none" && !this.chatting && this.takesPointer) this.controls.lock()
     })
     document.addEventListener("pointerlockchange", () => {
       if (!this.running) return
-      const locked = document.pointerLockElement === d.renderer.domElement
+      const locked = document.pointerLockElement === d.canvas
       if (!locked) this.unlockedAt = performance.now()
       // Touch taking over drops the lock: that is no reason to open the match menu.
       if (!locked && !this.controls.touchActive && this.overlay === "none" && !this.chatting && this.snap?.phase.tag === "Live" && !this.trainingEnded) this.openOverlay("pause")
@@ -347,13 +356,11 @@ export class Game {
     this.snap = null
     this.clearCinema()
     this.offset = null
-    const stage = this.d.loadMap(room.map)
-    this.world = stage.world
-    this.physics = stage.physics
-    this.world.resetDamage()
+    this.stage = null
+    $("stage-retry").textContent = t().loading.retry
+    $("stage-leave").textContent = t().pause.leave
     // A map's physics may be reused from an earlier room: its gates are set again from the first snapshot.
     this.gates = []
-    this.predictor = new Predictor(stage.physics)
     this.wanted = primaryPicker(room, this.d.settings.primary).chosen
     this.wantedSeq = 0
     this.shownWeapon = null
@@ -364,6 +371,7 @@ export class Game {
     this.entering = false
     this.lastPhase = ""
     this.played = false
+    this.wasAlive = this.seated = false
     this.muster = new MusterModel(me, () => this.d.settings.primary)
     this.muster.room(room)
     this.nextPrimary.reset()
@@ -373,16 +381,69 @@ export class Game {
     this.applySettings()
     this.updateRoster(room)
     this.hud.show(true)
-    this.d.viewmodel.setVisible(true)
     this.openOverlay("none")
     this.controls.inMatch = true
     document.documentElement.classList.add("in-match")
     this.placeTouch()
-    // A room opens on its Muster, and a match already on on the Muster screen until the player
-    // enters: the pointer stays free for its screen, which the first snapshot opens.
-    if (musterScreen(room, me, room.phase).tag !== "closed") return
-    if (!this.choosing) this.controls.lock()
-    this.hud.announce(t().modes[room.mode].name, t().modes[room.mode].rules)
+    this.loadStage()
+  }
+
+  /** The lobby stays live while the selected map, equipment and shaders load.
+   * Each visit has its own MusterModel, even when rejoining the same room. */
+  private loadStage() {
+    const visit = this.muster
+    const room = this.room!
+    const pending = this.d.loadMap(room.map)
+    this.showLoading()
+    void pending.then((stage) => {
+      if (!stage || !this.running || this.muster !== visit) return
+      this.stage = stage
+      this.predictor = new Predictor(stage.physics)
+      stage.world.resetDamage()
+      stage.viewmodel.resetWeapon(this.wanted)
+      stage.viewmodel.setVisible(true)
+      this.showLoading()
+      this.syncPause()
+      // The newest snapshot is authoritative. Never replay a queue of events
+      // or simulate all the time spent loading when a host is already live.
+      const latest = this.snap
+      if (latest) {
+        this.onSnapshot({ ...latest, ev: [] })
+        if (latest.phase.tag === "Over") return this.phaseChanged(latest)
+        this.lastPhase = latest.phase.tag
+      }
+      if (musterScreen(this.room!, this.me, latest?.phase.tag ?? room.phase).tag !== "closed") return
+      if (this.overlay === "none" && !this.choosing) this.controls.lock()
+      this.hud.announce(t().modes[room.mode].name, t().modes[room.mode].rules)
+    }, (error) => {
+      if (!this.running || this.muster !== visit) return
+      console.error("Could not prepare the match", error)
+      this.showLoading()
+    })
+  }
+
+  private showLoading() {
+    const waiting = !this.stage
+    const step = this.d.loading()
+    this.loadingStep = step
+    const strings = t().loading
+    const inLobby = this.inMuster
+    const outside = $("stage-loading")
+    outside.hidden = !waiting || inLobby
+    const label = $(inLobby ? "m-load" : "stage-label")
+    if (waiting && label.textContent !== strings[step]) label.textContent = strings[step]
+    const retry = $(inLobby ? "m-retry" : "stage-retry")
+    retry.hidden = !waiting || step !== "failed"
+    if (!inLobby) return
+    label.hidden = !waiting
+    for (const id of ["m-start", "m-enter", "m-ready", "m-tour"]) {
+      const button = document.getElementById(id) as HTMLButtonElement | null
+      if (button && button.disabled !== waiting) button.disabled = waiting
+    }
+    if (waiting) return
+    const focus = this.muster.view
+    if (focus.tag !== "closed" && focus.focus && document.activeElement?.id === "muster" && this.controls.device !== "touch")
+      document.getElementById(focus.focus)?.focus()
   }
 
   stop() {
@@ -390,7 +451,8 @@ export class Game {
     this.clearCinema()
     this.nextProbe = 0
     this.inRoom = 0
-    this.world.resetDamage()
+    this.stage?.world.resetDamage()
+    $("stage-loading").hidden = true
     this.d.audio.environment(null, 0)
     this.d.audio.disco(null, false)
     this.d.audio.motosees([])
@@ -403,7 +465,8 @@ export class Game {
     $<DialogElement>(MENU_PARTS.end[0]).open = false
     $<DialogElement>(MENU_PARTS.muster[0]).open = false
     document.documentElement.classList.remove("in-muster")
-    this.d.viewmodel.setVisible(false)
+    this.stage?.viewmodel.setVisible(false)
+    this.stage = null
     if (document.pointerLockElement) document.exitPointerLock()
     this.controls.track(null)
     this.controls.inMatch = false
@@ -413,7 +476,7 @@ export class Game {
 
   /** Lays the touch controls and the HUD's free area for the canvas and the safe area: on start and on every resize, never per frame. */
   private placeTouch() {
-    const canvas = this.d.renderer.domElement
+    const canvas = this.d.canvas
     this.hud.placeTouch(this.controls.relayout({ width: canvas.clientWidth, height: canvas.clientHeight }, this.hud.safeInsets()))
   }
 
@@ -427,6 +490,10 @@ export class Game {
 
   get active() {
     return this.running
+  }
+
+  get inPlay() {
+    return this.running && !!this.stage && !this.inMuster
   }
 
   setQuality(q: "bassa" | "media" | "alta") {
@@ -445,7 +512,7 @@ export class Game {
     const gaps = a.slice(1).map((t, i) => t - a[i])
     const mean = gaps.length ? gaps.reduce((x, y) => x + y, 0) / gaps.length : 0
     const jitter = gaps.length ? Math.sqrt(gaps.reduce((x, y) => x + (y - mean) ** 2, 0) / gaps.length) : 0
-    const corr = this.predictor.corrections
+    const corr = this.stage ? this.predictor.corrections : []
     return {
       ping: this.d.net.rtt,
       tick: this.snap?.tick ?? 0,
@@ -489,7 +556,7 @@ export class Game {
   }
 
   private readonly takeAwayBody = (a: { avatar: Avatar; shadow: ReturnType<typeof footShadows> }) => {
-    this.d.scene.remove(a.avatar.object, a.shadow)
+    this.stage!.scene.remove(a.avatar.object, a.shadow)
     a.shadow.material.dispose()
     a.avatar.dispose()
   }
@@ -529,7 +596,7 @@ export class Game {
    * screens to click on. A click on the scene around them must leave the pointer free.
    */
   private get takesPointer() {
-    return !this.inMuster && this.snap?.phase.tag !== "Over"
+    return !!this.stage && !this.inMuster && this.snap?.phase.tag !== "Over"
   }
 
   /** The lobby covers the world except during its map tour. */
@@ -542,6 +609,18 @@ export class Game {
   }
 
   private onSnapshot(s: Snapshot) {
+    if (!this.stage) {
+      const changed = this.snap?.phase.tag !== s.phase.tag
+      this.snap = s
+      const pick = this.muster.snapshot(s)
+      if (pick) this.d.net.send(pick)
+      if (changed) {
+        this.syncMusterScreen()
+        if (this.inMuster) this.renderMuster(true)
+        this.showLoading()
+      } else if (this.inMuster) this.drawMusterTick()
+      return
+    }
     this.snapArrivals.push(this.clock.now())
     if (this.snapArrivals.length > 31) this.snapArrivals.shift()
     const now = this.clock.now() / 1000
@@ -679,7 +758,8 @@ export class Game {
   }
 
   private event(e: GameEvent) {
-    const { audio, fx } = this.d
+    const { audio } = this.d
+    const { fx } = this.stage!
     const me = this.me
     this.seed++
     switch (e.t) {
@@ -757,7 +837,7 @@ export class Game {
         if (e.k === me) audio.play("kill")
         if (e.v === me) {
           audio.play("death")
-          this.d.viewmodel.setVisible(false)
+          this.stage!.viewmodel.setVisible(false)
         }
         return
       case "boom": {
@@ -866,8 +946,8 @@ export class Game {
       case "spawn":
         if (e.s === me && this.film !== "kill") {
           audio.play("respawn")
-          this.d.viewmodel.setVisible(true)
-          this.d.viewmodel.setWeapon(this.wanted)
+          this.stage!.viewmodel.setVisible(true)
+          this.stage!.viewmodel.setWeapon(this.wanted)
         }
         return
       case "reload":
@@ -960,6 +1040,7 @@ export class Game {
 
   /** Changes the weapon in hand; `how` the player chose it, which a training's current step may need to hear (an interface step). */
   private selectWeapon(id: WeaponId, how: InterfaceAction) {
+    if (!this.stage) return
     const you = this.you()
     if (!you || !owned(you.arsenal, id) || id === this.wanted) return
     // Ahead of the input that carries the new weapon. Only a training takes it.
@@ -1001,6 +1082,7 @@ export class Game {
       this.cut()
       return true
     }
+    if (!this.stage && !this.inMuster) return false
     if (this.running && this.inMuster && down && this.controls.device === "pad") this.musterPad(code)
     // The Muster's screen takes the keys: its own controls, its own chat.
     if (!this.running || this.chatting || this.inMuster) return false
@@ -1065,7 +1147,7 @@ export class Game {
 
   /** Options on the gamepad: opens the match menu, or closes it (one step at a time, like Esc). */
   private padPause() {
-    if (!this.running || this.chatting || this.inMuster) return
+    if (!this.stage || !this.running || this.chatting || this.inMuster) return
     if (this.overlay === "none") {
       if (document.pointerLockElement) document.exitPointerLock()
       this.openOverlay("pause")
@@ -1216,7 +1298,7 @@ export class Game {
    * stepping and this client stops predicting. A room on the game server never pauses.
    */
   private syncPause() {
-    const paused = this.running && this.room?.reach === "offline" && (this.overlay !== "none" || document.hidden)
+    const paused = this.running && this.room?.reach === "offline" && (this.overlay !== "none" || document.hidden || (!this.stage && isTraining(this.room.mode)))
     if (paused === this.clock.paused) return
     if (paused) this.clock.pause()
     else this.clock.resume()
@@ -1593,8 +1675,11 @@ export class Game {
           <section class="mu-chat" aria-labelledby="m-h-chat"><h3 id="m-h-chat">${m.chat}</h3><div class="mu-chat-log" id="m-chat-log" role="log"></div><input id="m-chat" maxlength="120" placeholder="${m.chatPlaceholder}" aria-label="${m.chat}" /></section>
         </aside>
       </div>
-      <div class="mu-foot">${foot}<button id="m-tour" class="film-action"${joining || this.reduced.matches ? " hidden" : ""}>${cinemaWords().tour}</button></div>`)
-    $("m-tour").onclick = () => this.toggleFilm("tour")
+      <div class="mu-foot">
+        <span id="m-load" role="status" hidden></span><button id="m-retry" hidden>${s.loading.retry}</button>${foot}<button id="m-tour" class="film-action"${joining || this.reduced.matches ? " hidden" : ""}>${cinemaWords().tour}</button></div>`)
+    $("m-retry").onclick = () => this.loadStage()
+    $("m-tour").onclick = () => { if (this.stage) this.toggleFilm("tour") }
+    this.showLoading()
     const el = $(MENU_PARTS.muster[1])
     this.bindCopy("m", room)
     this.renderMusterChat()
@@ -1617,14 +1702,16 @@ export class Game {
     }
     if (a.tag === "joining") {
       $("m-enter").onclick = () => {
+        if (!this.stage) return
         send(this.muster.enter())
         // Still inside the press: the one moment the browser grants the pointer lock the match needs.
         this.controls.lock()
       }
-    } else $("m-ready").onclick = () => send(this.muster.toggleReady())
+    } else $("m-ready").onclick = () => { if (this.stage) send(this.muster.toggleReady()) }
     if (host) this.bindBotTools(el, "m")
     if (a.tag === "muster" && host) {
       $("m-start").onclick = () => {
+        if (!this.stage) return
         const start = this.muster.start()
         if (!start) return
         this.d.net.send(start.send)
@@ -1899,16 +1986,17 @@ export class Game {
     const bombEdge = bomb && !this.prevBomb
     this.prevBomb = bomb
     if (bombEdge && you.arsenal.bombs > 0) {
-      this.d.viewmodel.throwBomb()
+      this.stage!.viewmodel.throwBomb()
       this.d.audio.play("throw")
     }
     const mine = (buttons & BUTTON.mine) !== 0
-    if (mine && !this.prevMine && you.arsenal.mines > 0) this.d.viewmodel.throwBomb()
+    if (mine && !this.prevMine && you.arsenal.mines > 0) this.stage!.viewmodel.throwBomb()
     this.prevMine = mine
   }
 
   private localShot(id: WeaponId, input: PlayerInput) {
-    const { audio, viewmodel } = this.d
+    const { audio } = this.d
+    const { viewmodel } = this.stage!
     const physics = this.physics
     const def = WEAPONS[id]
     viewmodel.fire()
@@ -2016,7 +2104,7 @@ export class Game {
     if (!this.film) return
     if (this.film === "kill") {
       this.deathClip = null
-      this.d.viewmodel.resetWeapon(this.wanted)
+      this.stage!.viewmodel.resetWeapon(this.wanted)
       this.shownWeapon = this.wanted
       this.controls.releaseAll()
       this.controls.buttons()
@@ -2071,7 +2159,7 @@ export class Game {
     }
     const kind = this.film
     if (!kind) return
-    const camera = this.d.camera
+    const camera = this.stage!.camera
     const elapsed = Math.max(0, this.time - this.filmStart)
     const words = cinemaWords()
     let label = words[kind]
@@ -2097,7 +2185,8 @@ export class Game {
       const clip = this.deathClip
       if (!clip || !replay || elapsed >= KILLCAM_SECONDS) return this.cut()
       progress = elapsed / KILLCAM_SECONDS
-      const { viewmodel, settings, audio } = this.d
+      const { settings, audio } = this.d
+      const { viewmodel } = this.stage!
       pov = this.playback.killcam(clip, elapsed, camera, this.physics.raycast, viewmodel, settings.fov, this.physics.map.turrets)
       const { shot, view } = pov
       if (shot) {
@@ -2126,7 +2215,14 @@ export class Game {
   frame(dt: number, t: number) {
     if (!this.running) return
     this.time = this.clock.now() / 1000
-    const { camera, audio, viewmodel, fx, settings } = this.d
+    if (!this.stage) {
+      this.controls.poll(dt, false)
+      this.hud.layFor(this.controls.device)
+      if (this.loadingStep !== this.d.loading()) this.showLoading()
+      return
+    }
+    const { audio, settings } = this.d
+    const { camera, viewmodel, fx } = this.stage
     const world = this.world
     if (this.offset !== null) this.renderTick = this.time * 60 + this.offset - INTERP_TICKS
 
@@ -2161,10 +2257,10 @@ export class Game {
         let entry = this.avatars.get(p.id)
         if (!entry) {
           const team = this.teams.get(p.id) ?? "benandanti"
-          const avatar = this.d.createAvatar(team, this.names.get(p.id) ?? "?")
+          const avatar = this.stage!.createAvatar(team, this.names.get(p.id) ?? "?")
           this.castShadows(avatar)
           const shadow = footShadows()
-          this.d.scene.add(avatar.object, shadow)
+          this.stage!.scene.add(avatar.object, shadow)
           entry = { avatar, shadow, team, stepAcc: 0, last: null, rev: 0 }
           this.avatars.set(p.id, entry)
         }
@@ -2402,7 +2498,8 @@ export class Game {
 
   render() {
     if (this.running && this.inMuster && this.film !== "tour") return
-    const { renderer, look, scene, camera, viewmodel } = this.d
+    if (!this.stage) return
+    const { renderer, look, scene, camera, viewmodel } = this.stage
     renderer.info.reset()
     if (!this.film) return look.render(scene, camera, viewmodel)
     // Keep live actors, tracers and projectiles out of the replay without

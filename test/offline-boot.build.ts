@@ -47,6 +47,11 @@ test("every file needed to boot and play in Cumò is in the precache list", () =
   // The walk above must have found the in-browser host and its physics, or it proves nothing.
   expect([...needed].some((url) => /^\/assets\/host\.worker-.*\.js$/.test(url))).toBe(true)
   expect([...needed].some((url) => /^\/assets\/rapier_wasm3d_bg-.*\.wasm$/.test(url))).toBe(true)
+  expect([...needed].some((url) => /^\/assets\/synthesis\.worker-.*\.js$/.test(url))).toBe(true)
+  expect([...needed].some((url) => /^\/assets\/engine-.*\.js$/.test(url))).toBe(true)
+  // These shared images now participate in the same start gate as the weapons.
+  needed.add("/viandants.webp")
+  for (const name of readdirSync(join(DIST, "glemone"))) needed.add("/glemone/" + name)
   for (const id of WEAPON_IDS) needed.add(`/carvings/${id}.glb`)
   expect(needed).toContain("/boot.js")
   expect(needed).toContain("/favicon.svg")

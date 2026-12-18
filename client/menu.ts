@@ -22,7 +22,7 @@ import { alwaysChosen } from "./choice.ts"
 import type { GameAudio } from "./contracts.ts"
 import { esc } from "./hud.ts"
 import { onLangChange, setLang, t, type Lang } from "./i18n.ts"
-import { chooseLook, LOOK_IDS, LOOKS, type LookId } from "./looks.ts"
+import { chooseLook, LOOK_IDS, LOOKS, type LookId } from "./look-choice.ts"
 import { classFigures, focusOnScreen, MenuModel, SCREENS, type CreateOptions, type MenuButton, type Outcome, type PasswordRefusal, type PromptProblem, type Refusal, type Screen } from "./menu-model.ts"
 import { oneTapRoom, type Settings } from "./settings.ts"
 import { singleOf, singleValue } from "./match-menus.ts"
@@ -35,7 +35,7 @@ export interface MenuHandlers {
   readonly join: (code: string, password?: string) => void
   /** The training: always Offline, nothing to choose; `start` from the saved progress. */
   readonly training: (start: TrainingStart) => void
-  /** The map chosen in the menu: it becomes the background. */
+  /** Prepare the selected map while the player edits the other options. */
   readonly mapChanged: (id: MapId) => void
   readonly settingsChanged: () => void
   /** Opens the browser's install prompt, kept from `beforeinstallprompt`. */
@@ -113,7 +113,7 @@ export class Menu {
   private tipIndex = Math.floor(Math.random() * 100)
 
   /** `look`: the look this page was drawn with, shown chosen in the header. */
-  constructor(private readonly settings: Settings, private readonly audio: GameAudio, private readonly handlers: MenuHandlers, private readonly look: LookId) {
+  constructor(private readonly settings: Settings, private readonly audio: GameAudio, private readonly handlers: MenuHandlers, private look: LookId) {
     this.model = new MenuModel(settings, handlers.settingsChanged)
     for (const el of document.querySelectorAll<HTMLElement>("[data-go]")) {
       el.addEventListener("click", () => {
@@ -663,6 +663,13 @@ export class Menu {
   }
 
   // ---------------------------------------------------------------- look
+
+  /** Reflect an offline fallback without changing the saved preference. */
+  showLook(look: LookId) {
+    this.look = look
+    for (const button of $("look-switch").querySelectorAll<HTMLButtonElement>("[data-look]"))
+      button.setAttribute("aria-pressed", String(button.dataset.look === look))
+  }
 
   /** The look's two buttons in the header. Choosing the other one reloads the page with it. */
   private bindLook() {

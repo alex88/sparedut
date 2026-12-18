@@ -31,7 +31,7 @@ const t0 = performance.now()
 const mapId = MAP_IDS.find((id) => id === q.get("map")) ?? ("glemone" satisfies MapId)
 const map = MAPS[mapId]
 const { flagBases: FLAG_BASES, pickups: PICKUPS } = map
-const world = createWorld(scene, renderer, map)
+const world = await createWorld(scene, renderer, map)
 const buildMs = performance.now() - t0
 // ?q=bassa|media|alta: the quality setting, as the game applies it
 const quality = (["bassa", "media", "alta"] as const).find((x) => x === q.get("q"))

@@ -10,6 +10,7 @@ import type { AvatarPose } from "../contracts.ts"
 import { firstPerson } from "../firstperson.ts"
 import { createFx } from "../fx.ts"
 import { createLook, lookFromUrl } from "../looks.ts"
+import { prepareFabric } from "../models/people.ts"
 import { loadDetailed } from "../models/detailed.ts"
 import { createViewmodel } from "../viewmodel.ts"
 import { MOVE } from "../../shared/movement.ts"
@@ -53,7 +54,8 @@ scene.add(fpCam)
 
 const fx = createFx(scene)
 const vm = createViewmodel(fpCam)
-loadDetailed(style.id === "ver", (id, model) => vm.remodel(id, model))
+void prepareFabric().catch(console.warn)
+void loadDetailed(style.id === "ver", (id, model) => vm.remodel(id, model)).catch(console.warn)
 
 // ?aw=doplete: every actor holds that weapon; ?cam=x,y,z,lx,ly,lz: a fixed camera on them, without the first-person weapon
 const params = new URLSearchParams(location.search)

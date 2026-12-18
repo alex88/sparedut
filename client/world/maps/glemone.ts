@@ -1,5 +1,6 @@
 /** Glemone. The upper and lower storeys follow the same solids as the simulation,
  * including the returns underneath the porticoes. One indexed mesh per elevation sheet. */
+import { timeSlice } from "../../loading.ts"
 import * as THREE from "three"
 import { buildingBlocks, type Block, type Building } from "../../../shared/map.ts"
 import { bay } from "../../../shared/interior.ts"
@@ -14,13 +15,30 @@ import type { K } from "../scenery.ts"
 
 const C = (color: string) => new THREE.Color(color)
 const sheets = new Map<string, THREE.Texture>()
+const sheetsLoading = new Map<string, Promise<void>>()
+const required = new Set<string>()
+export function beginElevations() {
+  required.clear()
+}
+export async function elevationsReady() {
+  await Promise.all([...required].map((name) => sheetsLoading.get(name)))
+}
 export function townElevation() {
   return plate("cjasis")
 }
 export function plate(name: string) {
+  required.add(name)
   let t = sheets.get(name)
   if (!t) {
-    t = new THREE.TextureLoader().load("/glemone/" + name + ".webp")
+    const texture = new THREE.Texture()
+    const loaded = new THREE.ImageLoader().loadAsync("/glemone/" + name + ".webp").then((image) => {
+      texture.image = image
+      texture.needsUpdate = true
+    })
+    sheetsLoading.set(name, loaded)
+    // Keep the rejection observable until the stage checks the completed build.
+    void loaded.catch(() => sheets.delete(name))
+    t = texture
     t.colorSpace = THREE.SRGBColorSpace
     t.anisotropy = 8
     sheets.set(name, t)
@@ -183,13 +201,15 @@ export function councilFront() {
 
 /** Town elevations share the same bay coordinates and fittings. The street
  * frontage and roofline follow the buildings in the selected map. */
-export function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[], district: "glemone" | "sagre" | "venzone" | "predil" = "glemone", flues?: V[]) {
+export async function houses(B: Masonry, root: THREE.Group, buildings: readonly Building[], district: "glemone" | "sagre" | "venzone" | "predil" = "glemone", flues?: V[]) {
   const fittings = joinery(root, plate("prealpi"), sprays())
   const shop = new Elevation(),
     house = new Elevation(),
     random = rng({ glemone: 521, venzone: 891, sagre: 625, predil: 777 }[district])
   const palette = ["#ffffff", "#eed3bb", "#e4dfd5", "#ecd6c9", "#dbd3bc", "#e4e6df"].map(C)
+  const pause = timeSlice()
   for (const building of buildings) {
+    await pause()
     roof(B, building, random, flues)
     const room = building.room
     if (room) furnish(B, building, room, root)
@@ -638,10 +658,14 @@ function paving(B: Masonry) {
   }
 }
 
-export function buildGlemone(B: Masonry, root: THREE.Group, buildings: readonly Building[], flues?: V[]) {
-  houses(B, root, buildings, "glemone", flues)
+export async function buildGlemone(B: Masonry, root: THREE.Group, buildings: readonly Building[], flues?: V[]) {
+  const pause = timeSlice()
+  await houses(B, root, buildings, "glemone", flues)
+  await pause()
   cathedral(B, root)
+  await pause()
   trees(B, root)
+  await pause()
   paving(B)
 }
 

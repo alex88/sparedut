@@ -28,7 +28,7 @@ export interface Settings {
   /** Dynamic resolution: lowers the resolution when FPS drops. */
   autoRes: boolean
   lastMode: RoomModeId
-  /** The last chosen map: it's also the menu background. */
+  /** The last chosen map: prepared while the menu is open. */
   lastMap: RoomMapId
   lastBots: number
   lastLevel: BotLevel

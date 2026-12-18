@@ -21,12 +21,8 @@ import { stoneTextures } from "./world/compressed.ts"
 import { scans } from "./world/ground.ts"
 import type { Quality } from "./contracts.ts"
 
-export const LOOKS = {
-  cumo: "Cumò",
-  ver: "Vêr"
-} as const
-export type LookId = keyof typeof LOOKS
-export const LOOK_IDS = Object.keys(LOOKS) as LookId[]
+import type { LookId } from "./look-choice.ts"
+export * from "./look-choice.ts"
 
 /** A scene drawn on top of the world with its own depth: the weapon in first person. */
 export interface Overlay {
@@ -35,41 +31,10 @@ export interface Overlay {
 }
 export interface Look {
   readonly id: LookId
+  /** Start all material replacements and wait for their final GPU inputs. */
+  prepare?(scene: THREE.Scene, overlay: Overlay): Promise<void>
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, overlay?: Overlay | null): void
   setQuality(q: Quality): void
-}
-
-const STORE = "sparedut.look"
-const isLook = (s: string | null): s is LookId => !!s && s in LOOKS
-
-/** `?look=` wins and is remembered; otherwise the last one chosen. */
-export function lookFromUrl(
-  search = location.search,
-  storage: Pick<Storage, "getItem" | "setItem"> = localStorage
-): LookId {
-  const q = new URLSearchParams(search).get("look")
-  if (isLook(q)) {
-    storage.setItem(STORE, q)
-    return q
-  }
-  const saved = storage.getItem(STORE)
-  return isLook(saved) ? saved : "ver"
-}
-
-/** The address a look is chosen at: the same page, everything it carries kept, with `?look=`. */
-export function lookAddress(href: string, id: LookId): string {
-  const url = new URL(href)
-  url.searchParams.set("look", id)
-  return url.href
-}
-
-/**
- * Chooses a look from the menu: remembered, then the page reloads with it, since a look is
- * set up once with the renderer.
- */
-export function chooseLook(id: LookId) {
-  localStorage.setItem(STORE, id)
-  location.assign(lookAddress(location.href, id))
 }
 
 // --- restyling ----------------------------------------------------------------------------
@@ -411,6 +376,11 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
   const loader = new THREE.TextureLoader()
   const compress = stoneTextures(renderer)
   const photos = new Map<string, Promise<Photo>>()
+  let collecting: Promise<void>[] | null = null
+  const finishMaterial = (task: Promise<void>) => {
+    if (collecting) collecting.push(task)
+    else void task.catch(console.warn)
+  }
   /** `relief: false` for a photograph that comes without a normal map (the mountains). */
   const photoOf = (name: string, relief = true): Promise<Photo> => {
     let p = photos.get(name)
@@ -432,6 +402,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
         return { map, normal: normal ?? map, height, mean }
       })
       photos.set(name, p)
+      void p.catch(() => photos.delete(name))
     }
     return p
   }
@@ -448,19 +419,21 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
       if (wall || m.name === "limestone" || m.name === "timber") {
         const surface = m.name === "facciata" ? "calce" : m.name === "timber" ? "assi" : "pietraViva"
         const finish = wall ? finishFacade : finishJoinery
-        void photoOf(surface).then(({ map, normal, mean }) => {
+        finishMaterial(photoOf(surface).then(({ map, normal, mean }) => {
           finish(m, map, normal, mean)
           sunlight.apply(m)
-        })
+        }))
         return
       }
     }
-    relieved(m)
-    if (!(m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial) || !m.map || !(m.name in PHOTOS)) return
+    if (!(m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial) || !m.map || !(m.name in PHOTOS)) return relieved(m)
+    // These maps are replaced before play. Skip the expensive temporary
+    // normal map derived from the procedural canvas.
+    if (!collecting) relieved(m)
     const drawn = meanOf(m.map.image as CanvasImageSource)
     const file = m.userData.finish ?? (m.name === "pietraChiara" ? "pietraViva" : m.name)
     const layer = m.userData.overlay
-    void Promise.all([photoOf(file), layer ? photoOf(layer) : null]).then(([photo, overlay]) => {
+    finishMaterial(Promise.all([photoOf(file), layer ? photoOf(layer) : null]).then(([photo, overlay]) => {
       const k = (a: number, b: number) => THREE.MathUtils.clamp(a / Math.max(b, 1e-3), 0.3, 3)
       m.color.setRGB(m.color.r * k(drawn.r, photo.mean.r), m.color.g * k(drawn.g, photo.mean.g), m.color.b * k(drawn.b, photo.mean.b))
       m.map = photo.map
@@ -472,15 +445,13 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
       }
       m.normalMap = photo.normal
       m.needsUpdate = true
-    })
+    }))
   }
 
   const seen = new WeakSet<THREE.Material>()
   const blended = new WeakSet<THREE.Object3D>()
   const hazed = new WeakSet<THREE.FogExp2>()
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  const fallback = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-  pmrem.dispose()
+  let fallback: THREE.Texture | undefined
   const size = new THREE.Vector2()
   let aoW = 0, aoH = 0
   let occlusion = true
@@ -489,7 +460,7 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
   /** Relief, the sky reflected on models and metals, colour grading and haze. */
   const prepare = (scene: THREE.Scene, overlay?: Overlay | null) => {
     // The sky reflects on models and metals (a plain room where there is no sky).
-    let env: THREE.Texture = fallback
+    let env: THREE.Texture | undefined
     scene.traverse((o) => {
       const m = (o as THREE.Mesh).material
       if (m instanceof THREE.MeshStandardMaterial && m.envMap) env = m.envMap
@@ -505,8 +476,16 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
       if (!o.userData.heightfield || blended.has(o)) return
       blended.add(o)
       const m = (o as THREE.Mesh).material
-      if (m instanceof THREE.MeshLambertMaterial) void Promise.all([photoOf("montePrato", false), photoOf("monteRoccia", false)]).then(([meadow, rock]) => mountain(m, meadow, rock))
+      if (m instanceof THREE.MeshLambertMaterial) finishMaterial(Promise.all([photoOf("montePrato", false), photoOf("monteRoccia", false)]).then(([meadow, rock]) => mountain(m, meadow, rock)))
     })
+    if (!env && !fallback) {
+      const pmrem = new THREE.PMREMGenerator(renderer)
+      const room = new RoomEnvironment()
+      fallback = pmrem.fromScene(room, 0.04).texture
+      room.dispose()
+      pmrem.dispose()
+    }
+    env ??= fallback!
     scene.environment = env
     scene.environmentIntensity = env === fallback ? 0.21 : 0.39
     if (overlay) {
@@ -523,6 +502,16 @@ function createRealLook(renderer: THREE.WebGLRenderer): Look {
 
   return {
     id: "ver",
+    async prepare(scene, overlay) {
+      const jobs: Promise<void>[] = []
+      collecting = jobs
+      try {
+        prepare(scene, overlay)
+      } finally {
+        collecting = null
+      }
+      await Promise.all(jobs)
+    },
     setQuality(q) {
       // the one part that costs frames (a second, small drawing of the scene): high quality only
       if (occlusion && q !== "alta") cameraEffects?.reset()

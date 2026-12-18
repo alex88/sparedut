@@ -8,6 +8,7 @@ import { acoustics, spatialEffect } from "./audio/acoustics.ts"
 import { SR, wav } from "./audio/dsp.ts"
 import { renderTechno } from "./audio/techno.ts"
 import { renderVillotta } from "./audio/music.ts"
+import type { Samples } from "./audio/synthesis.worker.ts"
 import { renderMotosee, SFX, renderSound } from "./audio/sfx.ts"
 
 type Range = "far" | "mid" | "near"
@@ -108,27 +109,17 @@ const SPECS: Record<SoundName, Spec> = {
 }
 
 const NAMES = Object.keys(SFX) as SoundName[]
-/** Long and not urgent: synthesized in the background after startup. */
-const LATE: readonly SoundName[] = ["death", "respawn", "flag_taken", "flag_returned", "flag_captured", "streak", "bells", "victory", "defeat"]
 const MUSIC_FADE = 1200
 
 const toUrl = (pcm: Float32Array) => URL.createObjectURL(new Blob([wav(pcm)], { type: "audio/wav" }))
 const tick = () => new Promise(r => setTimeout(r, 0))
 
-export function createAudio(): GameAudio {
+export function createAudio(): GameAudio & { ready: Promise<void> } {
   const urls = new Map<SoundName, string[]>()
   const spatial = new Map<SoundName, Float32Array[]>()
   let field: ReturnType<typeof acoustics> | null = null
   let ambientOn = false
   const scene = () => field ??= acoustics(Howler.ctx, Howler.masterGain)
-  const t0 = performance.now()
-  for (const name of NAMES) if (!LATE.includes(name)) {
-    const samples = renderSound(name)
-    if (spatialEffect(name)) spatial.set(name, samples)
-    else urls.set(name, samples.map(toUrl))
-  }
-  console.info(`[audio] effects synthesized in ${(performance.now() - t0).toFixed(0)} ms`)
-
   // Howls are created on first use, so the AudioContext is born after a gesture
   let howls: Map<SoundName, Howl[]> | null = null
   let listener: [P3, number] = [[0, 0, 0], 0]
@@ -151,15 +142,18 @@ export function createAudio(): GameAudio {
     applyListener()
     return howls
   }
-  /** Synthesizes a late sound if it isn't ready yet (immediately too, if needed now). */
-  const renderLate = (name: SoundName) => {
+  const prepareSound = (name: SoundName, samples?: Float32Array[]) => {
+    if (samples && spatialEffect(name)) {
+      spatial.set(name, samples)
+      return
+    }
     if (urls.has(name)) return
-    urls.set(name, (spatial.get(name) ?? renderSound(name)).map(toUrl))
+    urls.set(name, (samples ?? spatial.get(name) ?? renderSound(name)).map(toUrl))
     if (howls) makeHowls(name)
   }
   const howlsOf = (name: SoundName) => {
     const h = ensure()
-    renderLate(name)
+    prepareSound(name)
     return h.get(name)
   }
 
@@ -168,20 +162,35 @@ export function createAudio(): GameAudio {
   let music: Howl | null = null
   let musicOn = false
   let musicLoading = false
-  // in the background, in small chunks: first the long sounds, then the villotta
-  const musicUrl = (async () => {
-    const t1 = performance.now()
-    for (const name of LATE) {
-      await tick()
-      renderLate(name)
+  // Keep the first menu paint and its click handlers independent of the
+  // synthesizer. A sound requested before its turn is made by howlsOf.
+  let sawPcm: ReturnType<typeof renderMotosee>
+  const ready = (async () => {
+    let worker: Worker | undefined
+    try {
+      worker = new Worker(new URL("./audio/synthesis.worker.ts", import.meta.url), { type: "module" })
+      const synth = worker
+      sawPcm = await new Promise<ReturnType<typeof renderMotosee>>((resolve, reject) => {
+        synth.onerror = synth.onmessageerror = reject
+        synth.onmessage = ({ data }: MessageEvent<Samples>) => {
+          if ("saw" in data) resolve(data.saw)
+          else prepareSound(data.name, data.variants)
+        }
+        synth.postMessage(NAMES)
+      })
+    } catch {
+      // The game can still play if module workers are unavailable.
+      for (const name of NAMES) {
+        if (spatial.has(name) || urls.has(name)) continue
+        await tick()
+        prepareSound(name, renderSound(name))
+      }
+      sawPcm = renderMotosee()
+    } finally {
+      worker?.terminate()
     }
-    const t2 = performance.now()
-    const src = toUrl(await renderVillotta())
-    console.info(
-      `[audio] long sounds in ${(t2 - t1).toFixed(0)} ms, villotta in ${(performance.now() - t2).toFixed(0)} ms (in background)`
-    )
-    return src
   })()
+  const musicUrl = ready.then(async () => toUrl(await renderVillotta()))
 
   const startMusic = () => {
     if (!musicOn) return
@@ -236,7 +245,6 @@ export function createAudio(): GameAudio {
 
   // The Motosee's engines: two loops per engine (the engine and the grind), on Web Audio directly
   // so that rev and grind glide; synthesized now, turned into buffers once the context exists.
-  const sawPcm = renderMotosee()
   /** One engine running: its two loops, their levels, where it is heard from, and the targets last set. */
   type Engine = {
     engine: AudioBufferSourceNode
@@ -316,6 +324,7 @@ export function createAudio(): GameAudio {
   }
 
   return {
+    ready,
     motosees(list) {
       if (!list.length && !engines.size) return
       ensure()

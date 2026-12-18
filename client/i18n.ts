@@ -129,6 +129,7 @@ export interface Strings {
     /** The look selector's label (Cumò, Vêr). */
     readonly look: string
   }
+  readonly loading: Record<import("./loading.ts").LoadingStep | "retry" | "room", string>
   readonly net: {
     readonly connecting: string
     readonly connected: Fn
@@ -642,6 +643,11 @@ const fur: Strings = {
     },
     look: "Aspiet"
   },
+  loading: {
+    room: "Si vierç la partide…", engine: "Si prepare il zûc…", world: "Si prepare la mape…",
+    assets: "Si cjarie lis armis e lis figuris…", graphics: "Si prepare la grafiche…",
+    failed: "No si à podût cjariâ il zûc.", retry: "Torne a provâ"
+  },
   net: {
     connecting: "Conession al server…",
     connected: (name) => `Conetût · Mandi, ${name}!`,
@@ -1111,6 +1117,11 @@ const it: Strings = {
       online: "Tutti possono vederla ed entrare"
     },
     look: "Aspetto"
+  },
+  loading: {
+    room: "Apertura della partita…", engine: "Preparazione del gioco…", world: "Preparazione della mappa…",
+    assets: "Caricamento di armi e texture…", graphics: "Preparazione della grafica…",
+    failed: "Caricamento non riuscito.", retry: "Riprova"
   },
   net: {
     connecting: "Connessione al server…",

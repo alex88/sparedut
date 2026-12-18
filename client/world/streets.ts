@@ -235,6 +235,7 @@ function materialFor(
   const { id } = kit.map
   const { base, repeat } = scans[stone]
   const urban = id === "glemone" || id === "venzone"
+  const skyline = urban ? { uHouse: { value: plate("cjasis") }, uSky: { value: plate("prealpi") } } : null
   const wetland = id === "maran"
   const layer: Scan | undefined =
     id === "predil" ? "neve" : stone === "prato" && wetland ? "limo" : stone === "prato" && id === "osoppo" ? "sentiero" : undefined
@@ -268,7 +269,7 @@ function materialFor(
       uRect: { value: weather.bounds },
       uHeight: { value: surface.displacementMap }
     })
-    if (urban) Object.assign(sh.uniforms, { uHouse: { value: plate("cjasis") }, uSky: { value: plate("prealpi") } })
+    if (skyline) Object.assign(sh.uniforms, skyline)
     if (layer && overlay)
       Object.assign(sh.uniforms, {
         uLayer: { value: overlay.map },

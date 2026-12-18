@@ -68,7 +68,10 @@ export interface PhysicsWorld {
 
 let ready: Promise<void> | null = null
 /** Loads Rapier's WASM once per process. */
-export const initPhysics = () => (ready ??= RAPIER.init())
+export const initPhysics = () => (ready ??= RAPIER.init().catch((error) => {
+  ready = null
+  throw error
+}))
 
 /** Character controller parameters (overridable in tests). */
 export const KCC = { offset: 0.02, autostep: true, snap: 0.35, split: true }

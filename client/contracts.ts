@@ -20,7 +20,7 @@ export type P3 = readonly [number, number, number]
  */
 export type Quality = "bassa" | "media" | "alta"
 
-// --- client/world.ts: export function createWorld(scene, renderer, map): WorldScene ----
+// --- client/world.ts: export async function createWorld(scene, renderer, map): Promise<WorldScene> ----
 export interface FlagVisual {
   readonly pos: P3
   readonly state: "base" | "carried" | "dropped"

@@ -92,8 +92,10 @@ const PAUSE = "const pause = (ms) => new Promise((done) => setTimeout(done, ms))
  */
 const match = (then = "") => `(async () => { ${PAUSE}
   document.querySelector('[data-go="one-tap"]').click();
-  for (let i = 0; i < 200 && !document.getElementById('m-start')?.checkVisibility(); i++) await pause(100);
-  document.getElementById('m-start').click(); await pause(12000);
+  for (let i = 0; i < 1800 && !document.querySelector('#m-start:enabled')?.checkVisibility(); i++) await pause(100);
+  const start = document.querySelector('#m-start:enabled');
+  if (!start?.checkVisibility()) throw new Error('Match assets did not become ready');
+  start.click(); await pause(12000);
   if (document.getElementById('p-resume')?.checkVisibility()) { document.getElementById('p-resume').click(); await pause(500); }
   // On a software renderer the first live frame can arrive well after the countdown.
   for (let i = 0; i < 200 && document.getElementById('clickplay').classList.contains('hidden'); i++) await pause(100);

@@ -477,6 +477,18 @@ html.in-muster #hud-free, html.in-muster #death, html.in-muster #next-match, htm
 #muster .mu-foot > button { min-block-size: max(var(--tap), 44px); }
 #muster .mu-foot [hidden] { display: none; }
 .mu-go { flex: 2 1 12rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 16px; }
+#stage-loading:not([hidden]) { position: absolute; inset: 0; z-index: 6; display: flex; flex-wrap: wrap; align-content: center;
+  justify-content: center; gap: 12px; background: var(--night); pointer-events: auto; }
+#stage-label, #muster .mu-foot #m-load { flex: 1 0 100%; text-align: center; color: var(--gold); font-weight: 700; font-size: 15px; }
+#stage-label::before, #m-load::before { content: ""; display: inline-block; vertical-align: -.1em; margin-right: .55em;
+  width: .84em; height: .84em; border: 2px solid #ffc26755; border-top-color: var(--gold); border-radius: 50%; }
+@media (prefers-reduced-motion:no-preference) {
+  #stage-label:has(+ [hidden])::before, #m-load:has(+ [hidden])::before { animation: preparing 1s linear infinite; }
+}
+@keyframes preparing { to { transform: rotate(360deg); } }
+#muster .mu-foot #m-load { flex: 1 1 auto; align-self: center; }
+#muster .mu-foot:has(#m-load:not([hidden])) :is(#m-ready,#m-tour,#m-wait) { display: none; }
+#muster .mu-foot button:disabled { opacity: .58; cursor: wait; }
 .mu-go small { font-weight: 500; font-size: 12px; opacity: 0.8; }
 .mu-readybtn { flex: 1 1 8rem; font-weight: 600; }
 #muster .mu-readybtn[aria-pressed="true"] { border-color: var(--ben); color: var(--ben); background: color-mix(in oklch, var(--ben) 14%, transparent); }

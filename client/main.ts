@@ -2,21 +2,16 @@
  * Client startup: renderer, world, audio, menu, connection, match.
  */
 import "./zod-config.ts"
-import * as THREE from "three"
-import type { MapId } from "../shared/map.ts"
-import { MAPS } from "../shared/maps/index.ts"
-import { createPhysicsWorld, initPhysics, type PhysicsWorld } from "../shared/physics.ts"
 import { PROTOCOL_VERSION, type ServerMessage } from "../shared/protocol.ts"
 import { createAudio } from "./audio.ts"
-import { createAvatar } from "./avatars.ts"
-import { createFx } from "./fx.ts"
 import { isLocalHost } from "../shared/hosts.ts"
-import { Game } from "./game.ts"
+import { Game, type Stage } from "./game.ts"
 import { inviteLink } from "./invite.ts"
 import { decideOpening, Launches, type Opening, readOpening } from "./opening.ts"
 import { t } from "./i18n.ts"
-import { createLook, lookFromUrl } from "./looks.ts"
-import { loadDetailed } from "./models/detailed.ts"
+import { lookFromUrl } from "./look-choice.ts"
+import { MapLoader } from "./loading.ts"
+import type { Engine } from "./engine.ts"
 import { Menu } from "./menu.ts"
 import { Net } from "./net.ts"
 import { BrowserHostConnection } from "./offline.ts"
@@ -26,83 +21,22 @@ import { CheckOnReturn, SelfUpdate } from "./offline-cache/self-update.ts"
 import { loadNewVersion, watchNewVersion } from "./offline-cache/update.ts"
 import { addsToHomeScreenByHand, keepStorage, runsInstalled } from "./installed.ts"
 import { Link } from "./connection.ts"
-import { PerfMonitor } from "./perf.ts"
 import { loadSettings, saveSettings } from "./settings.ts"
-import type { WorldScene } from "./contracts.ts"
-import { createViewmodel } from "./viewmodel.ts"
-import { onViewportChange } from "./viewport.ts"
-import { createWorld } from "./world.ts"
 
 const settings = loadSettings()
 let game: Game | null = null
 const canvas = document.getElementById("view") as HTMLCanvasElement
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.quality !== "bassa", powerPreference: "high-performance" })
-renderer.outputColorSpace = THREE.SRGBColorSpace
-renderer.toneMapping = THREE.ACESFilmicToneMapping
-renderer.toneMappingExposure = 1.05
-// The draw call and triangle count covers world and weapon: the frame resets it.
-renderer.info.autoReset = false
-const perf = new PerfMonitor(renderer)
 const chosenLook = lookFromUrl()
-// Vêr chosen with no network and never fetched: Cumò for this page, and the saved choice kept,
-// so Vêr comes back by itself once it can load (`client/offline-cache/ver.ts`). Asked only when
-// the browser says it is offline: online, the boot waits for nothing (and the `load` listeners
-// below are added before the page's `load`, which a top-level await can let pass).
-const shownLook = lookToShow(
-  chosenLook,
-  chosenLook === "ver" && !navigator.onLine ? await verState({ caches: "caches" in globalThis ? caches : undefined, fetch: (url, init) => fetch(url, init) }) : "reachable"
-)
-const look = createLook(shownLook.look, renderer)
-
-/** The maximum pixel ratio per quality; dynamic resolution goes down to `minRatio`. */
-const maxRatio = () => Math.min(devicePixelRatio, settings.quality === "alta" ? 2 : settings.quality === "media" ? 1.5 : 1)
-const minRatio = () => Math.min(maxRatio(), settings.quality === "bassa" ? 0.6 : 0.75)
-const pixelRatio = () => (settings.autoRes ? Math.min(perf.scale, maxRatio()) : maxRatio())
-perf.scale = maxRatio()
-renderer.setPixelRatio(pixelRatio())
-
-const scene = new THREE.Scene()
-const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.12, 2500)
-camera.rotation.order = "YXZ"
-
-/** The size the canvas was last drawn for: resizing it clears it, so a change that moved nothing leaves it alone. */
-let sized = ""
-const viewport = () => `${innerWidth}x${innerHeight}@${devicePixelRatio}`
-const resize = () => {
-  sized = viewport()
-  renderer.setPixelRatio(pixelRatio())
-  renderer.setSize(innerWidth, innerHeight, false)
-  camera.aspect = innerWidth / innerHeight
-  camera.updateProjectionMatrix()
-  viewmodel.camera.aspect = innerWidth / innerHeight
-  viewmodel.camera.updateProjectionMatrix()
-}
-
-/** The visible world of the current map: prepare the last chosen map for a quick start. */
-let worldMap: MapId = settings.lastMap
-let world: WorldScene = createWorld(scene, renderer, MAPS[worldMap])
-/** One physics world per map, built the first time it's needed (the WASM must be ready). */
-const physicsOf = new Map<MapId, PhysicsWorld>()
-const loadMap = (id: MapId) => {
-  if (id !== worldMap) {
-    world.dispose()
-    world = createWorld(scene, renderer, MAPS[id])
-    world.setQuality(quality)
-    worldMap = id
-  }
-  let physics = physicsOf.get(id)
-  if (!physics) {
-    physics = createPhysicsWorld(MAPS[id])
-    physicsOf.set(id, physics)
-  }
-  return { world, physics }
-}
-const fx = createFx(scene)
-const viewmodel = createViewmodel(camera)
-viewmodel.setVisible(false)
-loadDetailed(look.id === "ver", (id, model) => viewmodel.remodel(id, model))
-// On the first visit Vêr's files arrive before the service worker controls the page: kept once it does.
-if (look.id === "ver" && import.meta.env.PROD)
+// A browser reporting no network may still reach a local host. Only
+// graphics waits for this probe, so even a timeout leaves the menu usable.
+const shownLook = (async () => {
+  const state = chosenLook === "ver" && !navigator.onLine
+    ? await verState({ caches: "caches" in globalThis ? caches : undefined, fetch: (url, init) => fetch(url, init) })
+    : "reachable"
+  return lookToShow(chosenLook, state)
+})()
+// On the first visit Vêr's files may arrive before the service worker controls the page.
+if (chosenLook === "ver" && import.meta.env.PROD)
   keepVerFilesOnceControlled({
     container: navigator.serviceWorker as ServiceWorkerContainer | undefined,
     fetched: () => performance.getEntriesByType("resource").map((entry) => entry.name),
@@ -111,26 +45,24 @@ if (look.id === "ver" && import.meta.env.PROD)
   })
 const audio = createAudio()
 audio.setVolumes(settings.master, settings.music)
-onViewportChange(() => viewport() !== sized && resize())
-resize()
+// Paint and bind the menu before downloading the renderer or touching WebGL.
+let engine: Engine | undefined
+const painted = new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+const maps = new MapLoader<Stage>(async (id, signal, report) => {
+  await painted
+  if (signal.aborted) return null
+  const { look } = await shownLook
+  if (signal.aborted) return null
+  engine ??= await (await import("./engine.ts")).createEngine(canvas, settings, look, audio.ready)
+  if (signal.aborted) return null
+  return engine.prepare(id, signal, report)
+})
 
-let quality = settings.quality
-const applyQuality = () => {
-  quality = settings.quality
-  perf.scale = maxRatio()
-  world.setQuality(quality)
-  look.setQuality(quality)
-  fx.setQuality(quality)
-  game?.setQuality(quality)
-  resize()
-}
-applyQuality()
-perf.show(settings.showInfo)
 window.addEventListener("keydown", (e: KeyboardEvent) => {
   if (e.code !== "F3") return
   e.preventDefault()
   settings.showInfo = !settings.showInfo
-  perf.show(settings.showInfo)
+  engine?.showInfo()
   menu.syncSettings()
   saveSettings(settings)
 })
@@ -147,7 +79,6 @@ const offline = () => link.uses(browserHostConnection)
 const serviceWorkers = navigator.serviceWorker as ServiceWorkerContainer | undefined
 const registration = new Promise<ServiceWorkerRegistration | null>((resolve) => {
   const register = () => resolve(registerServiceWorker({ production: import.meta.env.PROD, container: serviceWorkers }))
-  // The top-level await for Vêr with no network (above) can let `load` pass before this line.
   if (document.readyState === "complete") register()
   else addEventListener("load", register, { once: true })
 })
@@ -186,9 +117,8 @@ const persist = () => {
   saveSettings(settings)
   audio.setVolumes(settings.master, settings.music)
   game?.applySettings()
-  perf.show(settings.showInfo)
-  if (settings.quality !== quality) applyQuality()
-  else resize()
+  engine?.applySettings()
+  game?.setQuality(settings.quality)
 }
 
 /** The room being joined, for the password prompt. */
@@ -218,6 +148,7 @@ const menu = new Menu(settings, audio, {
       // An invite still in the address must not pull the player out when the server comes back.
       forgetRoomAddress()
       link.use(browserHostConnection)
+      menu.status(t().loading.room)
       browserHostConnection.open(settings.name)
       browserHostConnection.send({ t: "create", ...o, primary: settings.primary })
       return
@@ -235,10 +166,11 @@ const menu = new Menu(settings, audio, {
     forgetRoomAddress()
     link.use(browserHostConnection)
     browserHostConnection.open(settings.name)
+    menu.status(t().loading.room)
     browserHostConnection.send({ t: "training", primary: settings.primary, ...start })
   },
   mapChanged: (id) => {
-    if (!game?.active) loadMap(id)
+    if (!game?.active) void maps.select(id)
   },
   join: (code, password) => {
     if (!ensureOnline()) return
@@ -250,8 +182,12 @@ const menu = new Menu(settings, audio, {
   install: promptInstall,
   // The menu asks only from the menu: never over a match.
   update: () => void registration.then((reg) => loadNewVersion(reg, serviceWorkers, () => location.reload()))
-}, look.id)
-if (shownLook.fellBack) toast(t().net.verOffline)
+}, chosenLook)
+void shownLook.then(({ look, fellBack }) => {
+  if (!fellBack) return
+  menu.showLook(look)
+  toast(t().net.verOffline)
+})
 
 /** Public address announced by the server: used for invite links when playing from localhost. */
 let publicUrl: string | null = null
@@ -259,32 +195,26 @@ const inviteBase = () => `${publicUrl && isLocalHost(location.hostname) ? public
 
 /** What to do once the room is left (its `left` message): a match asked for while leaving waits for it. */
 let afterLeft: (() => void) | null = null
-const physicsReady = initPhysics().then(() => {
-  game = new Game({
-    renderer,
-    look,
-    scene,
-    camera,
-    loadMap,
-    audio,
-    fx,
-    viewmodel,
-    net: link,
-    settings,
-    menu,
-    createAvatar,
-    saveSettings: () => saveSettings(settings),
-    onLeave: backToMenu,
-    leaveForOneTap: () => {
-      afterLeft = () => menu.press("one-tap")
-      link.send({ t: "leave" })
-      backToMenu()
-    },
-    inviteBase,
-    roomPassword: () => roomPassword
-  })
-  game.setQuality(quality)
+game = new Game({
+  canvas,
+  loadMap: (id) => maps.select(id),
+  loading: () => maps.step,
+  audio,
+  net: link,
+  settings,
+  menu,
+  saveSettings: () => saveSettings(settings),
+  onLeave: backToMenu,
+  leaveForOneTap: () => {
+    afterLeft = () => menu.press("one-tap")
+    link.send({ t: "leave" })
+    backToMenu()
+  },
+  inviteBase,
+  roomPassword: () => roomPassword
 })
+game.setQuality(settings.quality)
+void maps.select(settings.lastMap)
 
 function toast(text: string) {
   const t = document.getElementById("toast")!
@@ -308,6 +238,7 @@ function forgetRoomAddress() {
 function backToMenu() {
   game?.stop()
   menu.show(true)
+  menu.status(net.open ? t().net.connected(settings.name || t().net.stranger) : t().net.retry)
   audio.menuMusic(true)
   selfUpdate.atMenu()
   checkOnReturn.returned()
@@ -327,14 +258,11 @@ link.on((msg: ServerMessage) => {
       menu.rooms(msg.rooms)
       return
     case "joined":
-      void physicsReady.then(() => {
-        menu.show(false)
-        audio.menuMusic(false)
-        // An Offline room has no code to share.
-        if (msg.room.reach !== "offline") history.replaceState(null, "", inviteLink("", msg.room.code, roomPassword))
-        // Every room opens on its Muster, the one-tap match's too: nothing starts the match but the host.
-        game!.start(msg.room, msg.you)
-      })
+      menu.show(false)
+      audio.menuMusic(false)
+      if (msg.room.reach !== "offline") history.replaceState(null, "", inviteLink("", msg.room.code, roomPassword))
+      // Roster, chat, and settings work as soon as the room opens.
+      game!.start(msg.room, msg.you)
       return
     case "left":
       if (offline()) leaveOffline()
@@ -453,48 +381,27 @@ addEventListener("pointerdown", () => {
   if (!game?.active) audio.menuMusic(true)
 }, { once: true })
 
-// Warm the world and populate the offline surface cache once under the illustration.
-let warm = true
 let last = performance.now()
 const loop = (now: number) => {
   const dt = Math.min(0.1, (now - last) / 1000)
   last = now
-  const time = now / 1000
-  // Dynamic resolution changes the canvas size, and changing it clears it: it must happen
-  // before drawing, never after (otherwise the frame reaches the screen black: the black flashes).
-  if (settings.autoRes && !document.hidden && perf.adapt(now, minRatio(), maxRatio())) resize()
+  engine?.beforeFrame(now)
   const cpuStart = performance.now()
   if (game?.active) {
-    game.frame(dt, time)
+    game.frame(dt, now / 1000)
     game.render()
-  } else {
-    game?.menuFrame()
-    if (warm) {
-      warm = false
-      world.menuCamera(time, camera)
-      camera.updateMatrixWorld()
-      world.update(dt, time, { pickups: [], flags: null, hill: null, cart: null, storm: null, turrets: [], doors: [], panels: [], lyingPanels: [], gates: [], camera })
-      fx.update(dt, camera)
-      renderer.info.reset()
-      look.render(scene, camera)
-    }
-  }
-  perf.sample(dt * 1000, performance.now() - cpuStart, !!game?.active && settings.autoRes && !document.hidden)
-  perf.panel(now, { quality: `${t().quality[quality]}${settings.autoRes ? ` · ${t().perf.dynRes}` : ""}`, net: game?.active ? game.netStats() : null })
+  } else game?.menuFrame()
+  engine?.afterFrame(now, dt, performance.now() - cpuStart, game?.inPlay ? game.netStats() : null)
   requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
 
-// The first frame is drawn and the menu translated: remove the loading screen.
-requestAnimationFrame(() =>
-  requestAnimationFrame(() => {
-    document.documentElement.classList.remove("booting")
-    const loader = document.getElementById("loader")!
-    loader.classList.add("done")
-    loader.addEventListener("transitionend", () => loader.remove(), { once: true })
-    setTimeout(() => loader.remove(), 1000)
-  })
-)
+// The translated menu is interactive now. No world frame is needed behind it.
+document.documentElement.classList.remove("booting")
+const loader = document.getElementById("loader")!
+loader.classList.add("done")
+loader.addEventListener("transitionend", () => loader.remove(), { once: true })
+setTimeout(() => loader.remove(), 1000)
 
 // Installed, the game asks the browser to keep its storage (cache, settings, training progress):
 // at every start, since the browser may only grant it later, and in the tab that installs it.

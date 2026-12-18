@@ -629,12 +629,12 @@ export interface BakedWeapon {
 const baked = new Map<WeaponId, BakedWeapon>()
 
 /** Baked third-person version: a single geometry, shared by all avatars. */
-export function bakedWeapon(id: WeaponId): BakedWeapon {
+export function bakedWeapon(id: WeaponId, source?: WeaponModel): BakedWeapon {
   let b = baked.get(id)
   if (!b) {
-    const m = buildWeapon(id)
+    const m = source ?? buildWeapon(id)
     b = { geometry: new Baker().addGroup(m.root).build(), muzzle: m.muzzle.position.clone(), left: m.left }
-    m.root.traverse(o => o instanceof THREE.Mesh && o.geometry.dispose())
+    if (!source) m.root.traverse(o => o instanceof THREE.Mesh && o.geometry.dispose())
     baked.set(id, b)
   }
   return b

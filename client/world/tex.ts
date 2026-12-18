@@ -3,6 +3,7 @@
  * hay, marble, and an atlas with shop signs, rose window, clock face and banners.
  */
 import * as THREE from "three"
+import { timeSlice } from "../loading.ts"
 import { rng } from "./geo.ts"
 
 type Ctx = CanvasRenderingContext2D
@@ -11,7 +12,7 @@ function canvas(w: number, h = w): [HTMLCanvasElement, Ctx] {
   const c = document.createElement("canvas")
   c.width = w
   c.height = h
-  return [c, c.getContext("2d")!]
+  return [c, c.getContext("2d", { willReadFrequently: true })!]
 }
 
 let aniso = 4
@@ -129,7 +130,13 @@ export interface WorldTextures {
   facciata: THREE.Texture
 }
 
-export function makeTextures(): WorldTextures {
+let shared: Promise<WorldTextures> | undefined
+export function makeTextures() {
+  return shared ??= paintTextures()
+}
+
+async function paintTextures(): Promise<WorldTextures> {
+  const pause = timeSlice()
   // Grey stone of the Duomo: irregular courses, grey-beige blocks.
   const pietra = masonry(768, 17, {
     mortar: "#807a6d",
@@ -140,6 +147,7 @@ export function makeTextures(): WorldTextures {
     stone: (r) => `hsl(${30 + r() * 15}, ${6 + r() * 8}%, ${50 + r() * 16}%)`
   })
   // Light dressed stone (columns, cornices, loggia).
+  await pause()
   const pietraChiara = masonry(768, 79, {
     mortar: "#c9c0ae",
     rows: [1, 1, 1, 1, 1, 1, 1, 1],
@@ -150,6 +158,7 @@ export function makeTextures(): WorldTextures {
   })
 
   // Near-white plaster (vertices give the colour): glazes, drips, flaking.
+  await pause()
   const intonaco = (() => {
     const s = 512
     const [c, g] = canvas(s)
@@ -189,6 +198,7 @@ export function makeTextures(): WorldTextures {
   })()
 
   // The squares of the town are laid in arcs, with lichen in the joints and chipped edges.
+  await pause()
   const porfido = (() => {
     const size = 768,
       step = size / 16
@@ -258,7 +268,9 @@ export function makeTextures(): WorldTextures {
     grain(g, s, s, 14, seed + 1)
     return c
   }
+  await pause()
   const legno = planks(41, [30, 36, 46], false)
+  await pause()
   const dipinto = (() => {
     // shutters: light horizontal slats (the instance gives the colour)
     const s = 256
@@ -284,6 +296,7 @@ export function makeTextures(): WorldTextures {
     grain(g, s, s, 18, 44)
     return c
   })()
+  await pause()
   const cassa = (() => {
     const c = planks(51, [34, 40, 50], false, 5)
     const g = c.getContext("2d")!
@@ -330,6 +343,7 @@ export function makeTextures(): WorldTextures {
     return c
   })()
 
+  await pause()
   const fen = (() => {
     const s = 256
     const [c, g] = canvas(s)
@@ -351,6 +365,7 @@ export function makeTextures(): WorldTextures {
   })()
 
   // Roof tiles: channels along u, courses along v.
+  await pause()
   const coppi = (() => {
     const s = 256
     const [c, g] = canvas(s)
@@ -379,6 +394,7 @@ export function makeTextures(): WorldTextures {
     return c
   })()
 
+  await pause()
   const erba = (() => {
     const s = 512
     const [c, g] = canvas(s)
@@ -401,6 +417,7 @@ export function makeTextures(): WorldTextures {
   })()
 
   // Packed earth: dry mud, pebbles, boot prints.
+  await pause()
   const terra = (() => {
     const s = 256
     const [c, g] = canvas(s)
@@ -421,6 +438,7 @@ export function makeTextures(): WorldTextures {
   })()
 
   // Bare rock: grey limestone with cracks and veins (Carso, Predil, Osoppo hill).
+  await pause()
   const roccia = (() => {
     const s = 512
     const [c, g] = canvas(s)
@@ -448,6 +466,7 @@ export function makeTextures(): WorldTextures {
   })()
 
   // Sandbags: staggered rows of jute pillows.
+  await pause()
   const sacs = (() => {
     const s = 256
     const [c, g] = canvas(s)
@@ -481,6 +500,7 @@ export function makeTextures(): WorldTextures {
     return c
   })()
 
+  await pause()
   const marmo = (() => {
     const s = 512
     const [c, g] = canvas(s)
@@ -506,6 +526,7 @@ export function makeTextures(): WorldTextures {
   })()
 
   // Nave floor: diamonds of white marble and Verona red.
+  await pause()
   const pavimento = (() => {
     const s = 256
     const [c, g] = canvas(s)
@@ -548,6 +569,7 @@ export function makeTextures(): WorldTextures {
   })()
 
   // Distant façades: plaster with 3×3 windows and green shutters.
+  await pause()
   const facciata = (() => {
     const s = 256
     const [c, g] = canvas(s)
