@@ -57,5 +57,7 @@ test("Standing furniture blocks a shot until the server breaks it, then respawns
       checked++
     }
   }
-  expect(checked).toBe(42)
+  const rooms = Object.values(MAPS).flatMap(map => map.buildings.filter(b => b.room))
+  expect(rooms.length).toBeGreaterThanOrEqual(11)
+  expect(checked).toBe(rooms.length * 6)
 })

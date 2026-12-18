@@ -2,6 +2,7 @@ import * as THREE from "three"
 import type { Building } from "../../shared/map.ts"
 import { bay, roomPlan, storey, type Interior } from "../../shared/interior.ts"
 import { Inst, boxAt, cylBetween, quad, rng, type Batch, type V } from "./geo.ts"
+import { workroom } from "./workrooms.ts"
 import type { K } from "./scenery.ts"
 
 const oak = "#986540",
@@ -16,7 +17,11 @@ const accents = {
   inn: "#794233",
   gallery: "#36586b",
   archive: "#80342e",
-  clockmaker: "#476352"
+  clockmaker: "#476352",
+  lampHouse: "#724435",
+  minerals: "#355f60",
+  survey: "#364d60",
+  hearth: "#a63b29"
 }
 
 /** Inset street bay and two storeys, batched with the surrounding architecture. */
@@ -25,6 +30,7 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
   const { at, bounds, blocks, shell, furniture, half, height, props } = roomPlan(b)
   const accent = accents[room.use],
     plaster = room.use === "weaver" ? "#d39b84" : room.use === "kitchen" ? "#e6d9c9" : "#ddbd86"
+  const snowy = ["inn","survey","lampHouse","minerals","hearth"].includes(room.use)
   const random = rng(9812)
   function put(k: K, c: string, g: THREE.BufferGeometry) {
     batch.add(k, g, new THREE.Color(c))
@@ -64,7 +70,7 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
   for (const z of [-1.57, 1.57]) {
     box("stoffa", "#9b5135", [-2.15, 4.01, z - 0.6], [-1.88, 4.29, z + 0.6])
     box("stoffa", "#ba6946", [-2.2, 4.27, z - 0.65], [-1.89, 4.33, z + 0.65])
-    if (room.use === "inn") cloth([-2.18, 4.33, z - 0.63], [-1.9, 4.39, z + 0.63])
+    if (snowy) cloth([-2.18, 4.33, z - 0.63], [-1.9, 4.39, z + 0.63])
     else
       for (let j = 0; j < 20; j++) {
         const u = z + random() * 1.14 - 0.57,
@@ -117,8 +123,9 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
     }
   }
   for (const y of [0, storey]) {
+    const display = workroom(room.use, y, accent, { at, put, box, rail })
     // A cut runner and brass stair nosings give both landings a clear edge.
-    if (room.use === "clockmaker" || room.use === "gallery" || room.use === "archive") {
+    if (display || room.use === "clockmaker" || room.use === "gallery" || room.use === "archive") {
       cloth([1.13, y + 0.026, -1.03], [5.26, y + 0.034, 1.03], accent)
       for (const side of [-1, 1]) {
         const z = side * 0.92
@@ -183,7 +190,8 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
     // Workbench contents share the breakable table's batch. No floating
     // folios, pigments or watch parts after the table is shot apart.
     const brass = "#c9984a"
-    if (room.use === "archive") {
+    if (display) display.table()
+    else if (room.use === "archive") {
       for (let i = 0; i < (y ? 6 : 3); i++) {
         const h = y + 0.86 + i * 0.062
         board([1.54, h, 2.81], [1.97, h + 0.061, 3.42], i % 2 ? accent : walnut)
@@ -240,6 +248,10 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
       const h = y + 0.1 + row * 0.5
       board([1.67, h, -5.94], [4.33, h + 0.08, -5.48])
       if (row === 4) continue
+      if (display?.shelf) {
+        display.shelf(h - y + 0.08)
+        continue
+      }
       for (let i = 0; i < 12; i++) {
         if (random() < 0.18) continue
         const d = 1.86 + i * 0.19 + (i > 5 ? 0.18 : 0),
@@ -262,6 +274,10 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
       }
     }
     batch = B
+    if (display) {
+      display.wall()
+      continue
+    }
     // Locally themed pieces on the far wall, visible from the street.
     if (room.use === "clockmaker") {
       for (const d of [1.73, 3.05, 4.37]) {

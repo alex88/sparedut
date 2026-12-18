@@ -1,6 +1,6 @@
 import type { Block, Building, DoorDef, Mat, V3, Wedge } from "./map.ts"
 
-export type Interior = { side: "east" | "west"; use: "weaver" | "kitchen" | "study" | "inn" | "gallery" | "archive" | "clockmaker" }
+export type Interior = { side: "east" | "west"; reverse?: boolean; use: "weaver" | "kitchen" | "study" | "inn" | "gallery" | "archive" | "clockmaker" | "survey" | "lampHouse" | "hearth" | "minerals" }
 export const storey = 3.6
 export const bay = 6
 
@@ -9,6 +9,7 @@ export const bay = 6
 export function roomPlan(b: Building) {
   if (!b.room) throw new Error("Missing room type")
   const east = b.room.side === "east"
+  const reverse = b.room.reverse
   const sign = east ? -1 : 1,
     front = east ? b.max[0] : b.min[0],
     base = b.min[1],
@@ -16,10 +17,10 @@ export function roomPlan(b: Building) {
   const width = b.max[0] - b.min[0],
     half = (b.max[2] - b.min[2]) / 2,
     height = b.max[1] - base
-  const at = (d: number, h: number, z: number): V3 => [front + sign * d, base + h, centre + z]
+  const at = (d: number, h: number, z: number): V3 => [front + sign * d, base + h, centre + (reverse ? -z : z)]
   const bounds = (a: V3, c: V3) => ({
-    min: at(east ? c[0] : a[0], a[1], a[2]),
-    max: at(east ? a[0] : c[0], c[1], c[2])
+    min: at(east ? c[0] : a[0], a[1], reverse ? c[2] : a[2]),
+    max: at(east ? a[0] : c[0], c[1], reverse ? a[2] : c[2])
   })
   const blocks: Block[] = []
   function solid(a: V3, c: V3, mat: Mat = b.mat) {
@@ -52,10 +53,10 @@ export function roomPlan(b: Building) {
   const stair: Wedge = {
     x0: at(east ? 8.6 : 6.35, 0, 0)[0],
     x1: at(east ? 6.35 : 8.6, 0, 0)[0],
-    z0: centre - 3.85,
-    z1: centre + 3.55,
-    y0: base,
-    y1: base + storey,
+    z0: centre - (reverse ? 3.55 : 3.85),
+    z1: centre + (reverse ? 3.85 : 3.55),
+    y0: reverse ? base + storey : base,
+    y1: reverse ? base : base + storey,
     mat: "legno"
   }
   const path = [
