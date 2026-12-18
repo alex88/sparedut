@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import * as THREE from "three"
-import { drawWeapon, recoil } from "../client/models/handling.ts"
+import { clearance, drawWeapon, recoil } from "../client/models/handling.ts"
 import { WEAPONS, WEAPON_IDS, type WeaponId } from "../shared/weapons.ts"
 import { frame, hands, setup } from "./viewmodel-setup.ts"
 
@@ -124,4 +124,21 @@ test("the rifle advances only the available rounds, the shooting hand works the 
   vm.throwBomb()
   for (let i = 0; i < 4; i++) vm.update(.1, frame)
   expect(Math.abs(finger.rotation.y)).toBeLessThan(grip * .25)
+})
+
+
+test("the barrel tucks at a right jamb, clears short guns and returns smoothly", () => {
+  const eye = new THREE.PerspectiveCamera()
+  const motion = clearance(eye)
+  const jamb = (_: THREE.Vector3Like, dir: THREE.Vector3Like, range: number) =>
+    dir.z < 0 && dir.x > .05 && range > .72 ? { dist: .72, normal: { x: 0, y: 0, z: 1 }, door: 0 } : null
+  const probe = (length: number) => motion.step(.1, jamb, length, 0, -.12, 1)
+  expect(probe(.46).tucked).toBe(0)
+  const near = probe(1.13)
+  expect(near.sideways).toBeGreaterThan(.8)
+  expect(probe(.46).tucked).toBeLessThan(near.tucked)
+  for (let i = 0; i < 10; i++) probe(.46)
+  expect(probe(.46).tucked).toBeCloseTo(0, 4)
+  eye.rotateY(Math.PI)
+  expect(probe(1.13).tucked).toBeCloseTo(0, 4)
 })

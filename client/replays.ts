@@ -297,6 +297,7 @@ export class Playback {
     hands.setVisible(view.drawWeapon)
     // Even a slow renderer must show the first flash frame of a crossed shot.
     hands.update(shot ? Math.min(dt, DT) : dt, {
+      trace: view.drawWeapon ? trace : undefined,
       speed,
       grounded: pose.grounded,
       crouch: pose.crouch,

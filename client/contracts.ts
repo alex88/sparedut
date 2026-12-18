@@ -133,6 +133,7 @@ export interface Avatar {
 // (so it doesn't clip into walls). The core does: renderer.render(world); renderer.clearDepth();
 // renderer.render(viewmodel.scene, viewmodel.camera). The weapon camera has a fixed FOV.
 export interface ViewmodelFrame {
+  readonly trace?: PhysicsWorld["raycast"]
   readonly speed: number
   readonly grounded: boolean
   readonly aiming: boolean

@@ -2375,6 +2375,7 @@ export class Game {
         viewmodel.setWeapon(inHand)
       }
       viewmodel.update(paused ? 0 : dt, {
+        trace: view.drawWeapon ? this.physics.raycast : undefined,
         speed: b ? Math.hypot(b.vx, b.vz) : 0,
         grounded: b?.grounded ?? true,
         aiming,

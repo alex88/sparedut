@@ -10,7 +10,7 @@ import { stepDistance } from "./firstperson.ts"
 import { hangingBell } from "./models/bell.ts"
 import { bump, clamp, damp, flashTex, ramp } from "./models/kit.ts"
 import { arm } from "./models/hands.ts"
-import { drawWeapon, recoil } from "./models/handling.ts"
+import { clearance, drawWeapon, recoil, WEIGHT } from "./models/handling.ts"
 import { ejector } from "./models/ammunition.ts"
 import { loading } from "./models/reload.ts"
 import { handLighting } from "./models/lighting.ts"
@@ -101,6 +101,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
   scene.add(rig)
   const left = arm(-1), right = arm(1)
   const kick = recoil()
+  const wall = clearance(worldCamera)
   const draw = drawWeapon()
   const cases = new THREE.Group()
   scene.add(cases)
@@ -166,6 +167,8 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
     cur.model.root.add(right.root, left.root)
     left.root.add(bottle)
     kick.clear()
+    wall.reset()
+    swayX = swayY = 0
     fireT = 9
     previous = undefined
     pend = pendV = prevV = 0
@@ -211,7 +214,8 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
     const reload = f.reload !== null && f.reload < 1 ? f.reload : null
     const reloading = reload !== null
     if (reloading) boltT = -1
-    aimB = damp(aimB, f.aiming && !reloading && sw === 0 ? 1 : 0, 16, dt)
+    const weight = WEIGHT[s.id]
+    aimB = damp(aimB, f.aiming && !reloading && sw === 0 ? 1 : 0, 16 / weight, dt)
     sprintB = damp(sprintB, f.sprinting && !f.aiming && !reloading && swingT < 0 ? 1 : 0, 8, dt)
     crouchB = damp(crouchB, f.crouch ? 1 : 0, 10, dt)
     airB = damp(airB, f.grounded ? 0 : 1, 8, dt)
@@ -230,8 +234,11 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
     A.rz += Math.sin(bob) * 0.02 * bAmp
 
     // look inertia (lookDx/lookDy like the mouse: + right, + down): the weapon lags behind
-    swayX = damp(swayX, clamp(-f.lookDx * 1.2, -0.05, 0.05), 9, dt)
-    swayY = damp(swayY, clamp(f.lookDy * 1.2, -0.05, 0.05), 9, dt)
+    // Look deltas are radians per frame. Use angular speed so that
+    // sensitivity to turning is the same at different refresh rates.
+    const lag = .02 * weight / Math.max(dt, .001)
+    swayX = damp(swayX, clamp(-f.lookDx * lag, -.055, .055), 10 / weight, dt)
+    swayY = damp(swayY, clamp(f.lookDy * lag, -.055, .055), 10 / weight, dt)
     const sk = 1 - aimB * 0.6
     A.px += swayX * sk
     A.py += swayY * sk
@@ -371,6 +378,18 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
     // When aiming the weapon rises to the centre but stays a hair below the line of sight: the top of the
     // sight ~3.5 cm below the eye, so the target in the centre stays uncovered.
     const aim = h.aim ?? [0, -s.model.sightH - AIM_DROP, hz - 0.04]
+    // Keep melee swings and the mounted gun free. The physical reach is
+    // measured in the extended pose, so tucking cannot clear its own probe.
+    const reach = melee || s.id === "mitraie" || s.id === "motosee" ? 0 : -hz - s.model.muzzle.position.z
+    const contact = wall.step(dt, f.trace, reach, hx * (1 - aimB), hy + (aim[1] - hy) * aimB, weight)
+    const free = (1 - sw) * (1 - .75 * sprintB) * (reloading ? .32 : 1)
+    const tuck = contact.tucked * free
+    A.px -= .049 * contact.sideways * free
+    A.ry += .29 * contact.sideways * free
+    A.pz += .116 * tuck
+    A.py -= .023 * tuck
+    A.rx -= .49 * tuck
+    A.rz += .22 * tuck
     rig.position.set(
       hx + (aim[0] - hx) * aimB + A.px,
       hy + (aim[1] - hy) * aimB + A.py - sw * .39,

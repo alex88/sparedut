@@ -1,3 +1,5 @@
+import { Vector3, type Camera } from "three"
+import type { PhysicsWorld } from "../../shared/physics.ts"
 import type { WeaponId } from "../../shared/weapons.ts"
 import { clamp, ramp } from "./kit.ts"
 
@@ -51,9 +53,11 @@ export function recoil() {
     fire(id: WeaponId, braced = 0) {
       const [travel, rise, rate] = KICK[id]
       speed = rate
+      // A heavy receiver resists sideways wrist rotation.
+      const leverage = 1 / WEIGHT[id]
       stock.kick(travel * (1 - .34 * braced), rate * 1.53)
       muzzle.kick(rise * (1 - .49 * braced), rate)
-      twist.kick(rise * (.08 + .18 * Math.sin(++serial * 2.4)) * (1 - .55 * braced), rate * .78)
+      twist.kick(rise * leverage * (.08 + .18 * Math.sin(++serial * 2.4)) * (1 - .55 * braced), rate * .78)
     },
     step(dt: number) {
       this.back = stock.step(dt, speed * 1.53)
@@ -98,3 +102,35 @@ export function drawWeapon(depth = 1) {
 }
 
 export type RigOffset = { px: number; py: number; pz: number; rx: number; ry: number; rz: number }
+
+
+// Relative rotational inertia around the firing shoulder.
+export const WEIGHT: Record<WeaponId, number> = {
+  mandi: .68, cramar: 1, doplete: 1.14, cjampanili: 1.29, mulin: 1.62, miedi: 1.08,
+  gjalinis: 1.42, lanciafrico: 1.46, motosee: 1.33, mitraie: 1.7, mescul: .76, panel: 1.2
+}
+
+/** Probe from the eye to either side of the extended barrel. Starting at the
+ * eye catches a sill even when the grip would already be inside it. */
+export function clearance(eye: Camera) {
+  const ray = new Vector3()
+  let tucked = 0, sideways = 0
+  return {
+    reset() { tucked = sideways = 0 },
+    step(dt: number, trace: PhysicsWorld["raycast"] | undefined, length: number, x: number, y: number, weight: number) {
+      const probe = (side: number) => {
+        if (!trace || !length) return 0
+        ray.set(x + side, y, -length).applyQuaternion(eye.quaternion)
+        const reach = ray.length() + .09
+        const hit = trace(eye.position, ray.normalize(), reach)
+        return hit ? ramp(reach - hit.dist, 0, Math.min(.51, .58 * reach)) : 0
+      }
+      const left = probe(-.09), right = probe(.09)
+      const target = Math.max(left, right, probe(0))
+      const blend = 1 - Math.exp(-dt * (target > tucked ? 28 : 11 / weight))
+      tucked += (target - tucked) * blend
+      sideways += (right - left - sideways) * blend
+      return { tucked, sideways }
+    }
+  }
+}
