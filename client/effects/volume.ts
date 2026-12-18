@@ -16,13 +16,21 @@ void main(){
 
 const common = /* glsl */ `
 uniform highp sampler3D field;
-uniform float age, seed, blue, ash, ivory, steps, fade, extent, rise;
+uniform float age, seed, fade;
 uniform vec4 floorPlane;
 varying vec3 vEye, vExit;
 varying vec3 vDepth;
 vec4 noiseAt(vec3 p) { return texture(field, p + vec3(.13, .47, .83) * seed); }
 float sq(vec3 p) { return dot(p,p); }
+float sceneDepth(float front, float far) {
+  float z = max(.001,vDepth.x * front / far);
+  return clamp(.5*(1.-vDepth.y + vDepth.z/z),0.,1.);
+}
 
+`
+
+const heat = /* glsl */ `
+uniform float blue, ash, steps, extent, rise;
 // Radiance in linear space. A hot filament keeps a white core under
 // the game's tone mapping, with a much darker, saturated cooling edge.
 vec3 emission(float t) {
@@ -70,15 +78,14 @@ vec4 sampleMedium(vec3 p) {
       + .39 * (cell.g-.5) + .23 * detail - .42*mass, .03, 1.);
   vec3 soot = mix(vec3(.012,.009,.009),vec3(.245,.211,.185),light*light);
   soot = mix(soot, vec3(.125,.152,.19) * (light+.42), blue * .8);
-  soot = mix(soot, vec3(.88,.81,.72) * (light+.53), ivory);
   float first = 1. - smoothstep(.015,.16,t);
   float heat = 1.06 - 1.16*t - .29*ash - .23*q.y - .51*r
       + detail*.84 + 1.59*(eddy.r-.5) + .62*(cell.g-.5) + .69*first;
-  heat = max(0.,heat) * (1.-smoothstep(.49,1.33,t)) * (1.-ivory);
-  float scatter = (1.-smoothstep(.02,.84,t)) * (1.-ivory) * (.33 + mass);
+  heat = max(0.,heat) * (1.-smoothstep(.49,1.33,t));
+  float scatter = (1.-smoothstep(.02,.84,t)) * (.33 + mass);
   vec3 glow = mix(vec3(.54,.075,.006), vec3(.01,.13,.69),blue) * scatter;
   vec3 colour = soot + glow + emission(heat);
-  return vec4(colour, density * mix(9.,3.7,ivory));
+  return vec4(colour, density * 9.);
 }
 `
 
@@ -159,15 +166,81 @@ void main(){
   if (alpha < .008) discard;
   // Test at the first occupied sample, never at the rear wall of the
   // bounding box. Keep real scene geometry and the floor in front.
-  float z = max(.001,vDepth.x * front / far);
-  gl_FragDepth = clamp(.5*(1.-vDepth.y + vDepth.z/z),0.,1.);
+  gl_FragDepth = sceneDepth(front,far);
   gl_FragColor = vec4(colour/alpha, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `
 
-export function volume(box: THREE.BoxGeometry, base: boolean) {
+// The hen throws up cold down, with no flame or hot interior. Integrate
+// each soft lobe over the view ray analytically instead of running the
+// fire shader for every step through a screen-sized cloud.
+const down = /* glsl */ `
+float lobe(vec3 eye, vec3 dir, vec3 center, float radius2, vec2 clip, inout float front) {
+  vec3 offset = center - eye;
+  float mid = dot(offset, dir);
+  float h2 = max(0., radius2 - sq(offset - mid * dir));
+  float h = sqrt(h2);
+  float a = max(-h, clip.x - mid), b = min(h, clip.y - mid);
+  float span = max(0., b - a);
+  // Integral of (1 - distance² / radius²) between the two clipped ends.
+  float mass = span * (h2 - (a*a + a*b + b*b) / 3.) / radius2;
+  if (mass > .001) front = min(front, mid + a);
+  return mass;
+}
+void main() {
+  vec3 beam = vExit - vEye;
+  float far = length(beam);
+  vec3 dir = beam / far;
+  float mid = -dot(dir, vEye);
+  vec3 nearest = vEye + mid * dir;
+  float h2 = 1. - sq(nearest);
+  if (h2 <= 0.) discard;
+  float h = sqrt(h2);
+  vec2 clip = vec2(max(0.,mid-h), min(far,mid+h));
+  // Clip against the actual surface, including when looking up a slope.
+  float height = dot(vec4(vEye,1.),floorPlane);
+  float slope = dot(dir,floorPlane.xyz);
+  if (slope > .00001) clip.x = max(clip.x, -height/slope);
+  else if (slope < -.00001) clip.y = min(clip.y, -height/slope);
+  else if (height < 0.) discard;
+  if (clip.x >= clip.y) discard;
+
+  // Sample the flowing turbulence field once per frequency along the
+  // visible chord. The same displacement keeps merging lobes together.
+  vec3 p = vEye + dir * mix(clip.x, clip.y, .34);
+  vec3 flow = p * .41 - vec3(.024,.185,.018) * age;
+  vec4 eddy = noiseAt(flow);
+  vec4 cell = noiseAt(flow * 2.45 + eddy.bra * .29);
+  vec4 curl = noiseAt(flow.zxy * 5.9 + cell.bra * .31 - vec3(0.,0.,.39*age));
+  vec3 warp = (eddy.bra-.5)*.51 + (cell.bra-.5)*.19 + (curl.bra-.5)*.078;
+  vec3 eye = vEye + warp;
+  float front = far;
+  float mass = lobe(eye,dir,vec3(0.),.43,clip,front);
+  mass += lobe(eye,dir,vec3(.47,.22,.08),.18,clip,front);
+  mass += lobe(eye,dir,vec3(-.46,.01,-.13),.22,clip,front);
+  mass += lobe(eye,dir,vec3(-.15,.49,.12),.18,clip,front);
+  mass += lobe(eye,dir,vec3(.05,-.18,.54),.15,clip,front);
+  mass += lobe(eye,dir,vec3(.19,.12,-.54),.14,clip,front);
+  float detail = (cell.g-.5)*.55 + (curl.r-.5)*.74;
+  float alpha = 1. - exp(-mass * fade * (4.6 + detail*4.) * smoothstep(0.,.38,h2));
+  if (alpha < .008) discard;
+  float light = clamp(.85 + .34*p.y - .19*p.x + .26*detail + .27*(eddy.g-.5) - .17*mass,.38,1.35);
+  gl_FragDepth = sceneDepth(front,far);
+  gl_FragColor = vec4(vec3(.88,.81,.72)*light,alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+
+const shaders = {
+  ground: common + heat + ground + integrate,
+  plume: common + heat + plume + integrate,
+  down: common + down
+}
+
+export function volume(box: THREE.BoxGeometry, layer: keyof typeof shaders) {
   const uniforms = {
     field: { value: turbulence() },
     extent: { value: 1 },
@@ -178,20 +251,19 @@ export function volume(box: THREE.BoxGeometry, base: boolean) {
     steps: { value: 20 },
     blue: { value: 0 },
     ash: { value: 0 },
-    ivory: { value: 0 },
     floorPlane: { value: new THREE.Vector4(0, 0, 0, 1) }
   }
   const material = new THREE.ShaderMaterial({
     uniforms,
     vertexShader,
-    fragmentShader: common + (base ? ground : plume) + integrate,
+    fragmentShader: shaders[layer],
     side: THREE.BackSide,
     transparent: true,
     depthWrite: false
   })
   const mesh = new THREE.Mesh(box, material)
   mesh.visible = false
-  mesh.name = base ? "blast:ground" : "blast:plume"
-  mesh.renderOrder = base ? 3 : 2
+  mesh.name = "blast:" + layer
+  mesh.renderOrder = layer === "ground" ? 3 : 2
   return { mesh, uniforms }
 }

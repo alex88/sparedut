@@ -76,10 +76,12 @@ export function createBlasts(scene: THREE.Scene) {
     return mark
   })
   const slots = Array.from({ length: levels.alta.cap }, () => {
-    const air = volume(box, false),
-      base = volume(box, true)
-    scene.add(air.mesh, base.mesh)
-    return { air, base, origin: new THREE.Vector3(), normal: up.clone(), floor: null as number | null, age: 99, radius: 0, life: 0 }
+    const fire = volume(box, "plume"),
+      down = volume(box, "down"),
+      base = volume(box, "ground")
+    // Keep both programs in the scene for the pre-match shader warmup.
+    scene.add(fire.mesh, down.mesh, base.mesh)
+    return { fire, down, air: fire, base, origin: new THREE.Vector3(), normal: up.clone(), floor: null as number | null, age: 99, radius: 0, life: 0 }
   })
   const pieces = fragments(scene)
   let current: Quality = "media"
@@ -98,6 +100,8 @@ export function createBlasts(scene: THREE.Scene) {
   }
   function start(at: P3, kind: ProjectileKind, radius: number, ground: number | null, normal: Normal = up) {
     const slot = slots[cursor++ % level.cap]
+    slot.air.mesh.visible = false
+    slot.air = kind === "gjaline" ? slot.down : slot.fire
     const { air, base, origin } = slot
     const seed = Math.random() * 37
     slot.age = 0
@@ -113,7 +117,6 @@ export function createBlasts(scene: THREE.Scene) {
       u.seed.value = seed
       u.blue.value = Number(kind === "sgnape")
       u.ash.value = Number(kind === "mine")
-      u.ivory.value = Number(kind === "gjaline")
     }
     air.mesh.visible = true
     air.mesh.position.copy(origin)
@@ -148,7 +151,7 @@ export function createBlasts(scene: THREE.Scene) {
       if (air.mesh.visible) {
         const u = air.uniforms
         u.age.value = t
-        u.steps.value = Math.max(8, Math.round(level.steps * lod))
+        if (air === slot.fire) u.steps.value = Math.max(8, Math.round(level.steps * lod))
         u.fade.value = 1 - smoothstep(t / life, 0.21, 1)
         const spread = 1 - Math.exp(-t * 10)
         const r = radius * (0.146 + 0.643 * spread + 0.102 * Math.min(2.6, t))
