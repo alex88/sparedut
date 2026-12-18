@@ -3,7 +3,7 @@
  * body, interpolation of the others, events → sounds and effects, HUD and overlays.
  */
 import * as THREE from "three"
-import { enclosure, footing } from "./audio/soundscape.ts"
+import { roomProfile, footing } from "./audio/soundscape.ts"
 import { footShadows, placeShadows } from "./world/contact.ts"
 import { BOT_LEVEL_IDS, QUICK_CHAT, TEAM_INFO, type BotLevel } from "../shared/folklore.ts"
 import { rayPose } from "../shared/hitbox.ts"
@@ -150,7 +150,7 @@ export class Game {
   /** The map's gates closed (true) or open, as the last snapshot's training says: what prediction collides with and the world draws. */
   private gates: readonly boolean[] = []
   private nextProbe = 0
-  private inRoom = 0
+  private inRoom = { enclosed: 0, reflection: 0 }
   /** The station the gates were last closed for (`viewedStation`). */
   private gatesAt: number | null = null
   private room: RoomInfo | null = null
@@ -452,7 +452,7 @@ export class Game {
     this.running = false
     this.clearCinema()
     this.nextProbe = 0
-    this.inRoom = 0
+    this.inRoom = { enclosed: 0, reflection: 0 }
     this.stage?.world.resetDamage()
     $("stage-loading").hidden = true
     this.d.audio.environment(null, 0)
@@ -775,7 +775,7 @@ export class Game {
         this.shotEffects.push(e)
         if (this.film === "kill") return
         const snd = SHOT_SOUND[e.w]
-        if (snd) audio.play(snd, { at: e.o })
+        if (snd) audio.play(snd, { at: e.o, trajectories: e.e })
         return
       }
       case "melee": {
@@ -2468,10 +2468,10 @@ export class Game {
       this.nextProbe = 0
     } else {
       if (t >= this.nextProbe) {
-        this.inRoom = enclosure(listener, this.physics.raycast)
+        this.inRoom = roomProfile(listener, this.physics.raycast)
         this.nextProbe = t + .14
       }
-      audio.environment(this.physics.map, this.inRoom)
+      audio.environment(this.physics.map, this.inRoom.enclosed, this.physics.raycast, this.inRoom.reflection)
     }
 
     if (you) {

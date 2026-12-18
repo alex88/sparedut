@@ -53,10 +53,10 @@ export function footing(map: MapDef, [x, y, z]: P3, surface?: Surface, scan?: Sc
 
 /** Throttled probes of the actual collision scene include open doors, the
  * vaulted churches and the covered galleries. A narrow street stays open. */
-export function enclosure([x, y, z]: P3, ray: PhysicsWorld["raycast"]) {
+export function roomProfile([x, y, z]: P3, ray: PhysicsWorld["raycast"]) {
   const origin = { x, y, z }
   const ceiling = ray(origin, { x: 0, y: 1, z: 0 }, 26)
-  let walls = 0
+  let walls = 0, span = ceiling?.dist ?? 18
   for (const [dx, dz] of [
     [1, 0],
     [-1, 0],
@@ -64,9 +64,15 @@ export function enclosure([x, y, z]: P3, ray: PhysicsWorld["raycast"]) {
     [0, -1]
   ]) {
     const hit = ray(origin, { x: dx, y: 0, z: dz }, 18)
+    span += hit?.dist ?? 18
     if (hit) walls += 1 - (0.5 * hit.dist) / 18
   }
-  return ceiling ? Math.min(1, 0.41 + walls * 0.14 + Math.min(0.13, ceiling.dist * 0.012)) : walls * 0.047
+  const enclosed = ceiling ? Math.min(1, 0.41 + walls * 0.14 + Math.min(0.13, ceiling.dist * 0.012)) : walls * 0.047
+  return { enclosed, reflection: Math.max(.008, 2 * span / 5 / 343) }
+}
+
+export function enclosure(at: P3, ray: PhysicsWorld["raycast"]) {
+  return roomProfile(at, ray).enclosed
 }
 
 /** Travel time and air absorption belong to the source, independent of the

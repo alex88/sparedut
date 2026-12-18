@@ -124,3 +124,14 @@ export function ambience(kind: Ambience) {
   b.copyWithin(n, 0, start)
   return normalize(b.slice(start, n + start), 0.59)
 }
+
+/** The short positive/negative pressure pulse of a passing round, followed
+ * by an airy wake. No sustained high-frequency tone after an explosion. */
+export function bulletCrack() {
+  const b = buffer(.115)
+  const pulse = Math.round(SR * .00068)
+  for (let i = 0; i < pulse; i++) b[i] = 1 - 2 * i / (pulse - 1)
+  voice(b, { dur: .105, wave: "noise", hp: 780, lp: 8200, amp: .72, a: .0005, d: .012, rnd: rng(743) })
+  mode(b, .002, 1370, .28, .006)
+  return normalize(b, .76)
+}

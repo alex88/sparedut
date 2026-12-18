@@ -257,9 +257,9 @@ export interface GameAudio {
   /** Unlocks audio (call on the user's first gesture). */
   unlock(): void
   /** No `at`: non-positional sound (UI, your own shots). */
-  play(name: SoundName, opts?: { readonly at?: P3; readonly volume?: number; readonly rate?: number; readonly floor?: Footing }): void
+  play(name: SoundName, opts?: { readonly at?: P3; readonly volume?: number; readonly rate?: number; readonly floor?: Footing; readonly trajectories?: readonly P3[] }): void
   setListener(pos: P3, yaw: number): void
-  environment(map: MapDef | null, enclosed: number): void
+  environment(map: MapDef | null, enclosed: number, trace?: PhysicsWorld["raycast"], reflection?: number): void
   /** Menu music (villotta) on or off. */
   menuMusic(on: boolean): void
   setVolumes(master: number, music: number): void

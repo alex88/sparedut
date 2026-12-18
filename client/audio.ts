@@ -369,7 +369,7 @@ export function createAudio(): GameAudio & { ready: Promise<void> } {
       startMusic()
     },
 
-    environment(map, enclosed) {
+    environment(map, enclosed, trace, reflection) {
       if (!map && !field) return
       ensure()
       if (!Howler.usingWebAudio || !Howler.ctx) return
@@ -379,7 +379,7 @@ export function createAudio(): GameAudio & { ready: Promise<void> } {
         Howler.autoSuspend = !ambientOn
         if (ambientOn && Howler.ctx.state === "suspended") void Howler.ctx.resume()
       }
-      scene().environment(map, enclosed)
+      scene().environment(map, enclosed, trace, reflection)
     },
 
     play(name, opts) {
@@ -390,7 +390,7 @@ export function createAudio(): GameAudio & { ready: Promise<void> } {
       if (samples) {
         ensure()
         if (Howler.usingWebAudio && Howler.ctx) {
-          scene().play(name, samples, listener[0], { at: opts?.at, floor: opts?.floor, gain, rate, limit: s.voices, range: RANGES[s.range] })
+          scene().play(name, samples, listener[0], { at: opts?.at, floor: opts?.floor, trajectories: opts?.trajectories, gain, rate, limit: s.voices, range: RANGES[s.range] })
           return
         }
       }
