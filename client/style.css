@@ -1234,3 +1234,28 @@ html[data-film] #hud :is(#muster,#endscreen)::backdrop { background: transparent
 .advanced output { color: var(--gold); }
 .advanced .field { display: grid; grid-template-columns: minmax(0,1fr) minmax(8.25rem,43%); align-items: center; gap: 6px; margin-block: 6px; }
 .advanced small { display: block; margin-block: 10px 14px; color: #b5c5bf; line-height: 1.4; }
+
+/* The illustrated cover remains interactive until the first live frame. */
+.portrait-controls { display: none; }
+#menu.live-portrait:has(.home:not(.hidden)) {
+  background: linear-gradient(90deg, #031718f7, #04191cc4 27%, #10212255 46%, transparent 64%),
+    linear-gradient(0deg,#021417fb, #0315198c 14%, transparent 38%, transparent 81%, #03131791);
+}
+.live-portrait .portrait-controls {
+  display: grid; position: absolute; left: 71.3%; bottom: max(75px, 10dvh); transform: translateX(-50%);
+  width: min(350px, 38vw); background: #04191cec; border-block: 1px solid #deb06a9e;
+  box-shadow: 0 8px 45px #06151869; border-radius: 4px; backdrop-filter: blur(7px);
+}
+.portrait-sides, .portrait-weapon { display: flex; }
+.portrait-controls button { background: transparent; border: 0; min-height: 41px; flex: 1; border-radius: 0; padding: 3px 7px; }
+.portrait-sides button { font: 700 12px var(--sans); text-transform: uppercase; letter-spacing: .11em; color: #b6c4bd; }
+.portrait-sides button[aria-pressed=true] { color: #ffce80; background: #ffc06217; box-shadow: inset 0 2px var(--gold); }
+.portrait-weapon { align-items: center; border-top: 1px solid #f8d59e33; }
+.portrait-weapon button { color: var(--gold); min-height: 49px; font: 30px/1 var(--serif); }
+#preview-primary { flex: 5; font: 700 18px/1.1 var(--serif); color: #ffefd2; }
+.portrait-controls button:hover { background: #f7bd601e; }
+@media (max-width: 770px), (max-aspect-ratio: 4/5) {
+  #menu.live-portrait:has(.home:not(.hidden)) { background: linear-gradient(#04141656, transparent 12%, #04141638 21%, #041416e8 34%, #041416 51%); }
+  .live-portrait .portrait-controls { position: static; transform: none; width: 100%; }
+  .live-portrait .brand:has(+ .home:not(.hidden)) .brand-title { margin-top: clamp(90px,18dvh,175px); }
+}

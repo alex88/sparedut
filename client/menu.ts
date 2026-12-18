@@ -111,6 +111,7 @@ function roomRow(r: RoomSummary, selectable: boolean, asButton: boolean): string
 }
 
 export class Menu {
+  previewTeam: "benandanti" | "malandanti" = "benandanti"
   private readonly model: MenuModel
   private activeGraphics?: GraphicsOptions
   private tipIndex = Math.floor(Math.random() * 100)
@@ -159,6 +160,15 @@ export class Menu {
     })
     this.bindCreate()
     this.bindSettings()
+    for (const team of ["benandanti", "malandanti"] as const) {
+      $("preview-" + team).onclick = () => {
+        this.previewTeam = team
+        audio.play("ui_click")
+        this.previewLabels()
+      }
+    }
+    $("preview-prev").onclick = () => this.previewWeapon(-1)
+    $("preview-next").onclick = () => this.previewWeapon(1)
     this.bindHome()
     this.bindTraining()
     this.bindApp()
@@ -167,8 +177,30 @@ export class Menu {
     setInterval(() => this.showTip(), 9000)
   }
 
+  private previewWeapon(direction: number) {
+    const i = PRIMARIES.indexOf(this.settings.primary)
+    this.choosePrimary(PRIMARIES[(i + direction + PRIMARIES.length) % PRIMARIES.length])
+    this.previewLabels()
+  }
+
+  private previewLabels() {
+    const s = t()
+    for (const team of ["benandanti", "malandanti"] as const) {
+      const button = $("preview-" + team)
+      button.textContent = s.teams[team].name
+      button.setAttribute("aria-pressed", String(this.previewTeam === team))
+    }
+    const i = PRIMARIES.indexOf(this.settings.primary)
+    for (const [name, step] of [["prev", -1], ["next", 1]] as const) {
+      const weapon = PRIMARIES[(i + step + PRIMARIES.length) % PRIMARIES.length]
+      $("preview-" + name).setAttribute("aria-label", s.weapons[weapon].name)
+    }
+    $("preview-primary").textContent = s.weapons[this.settings.primary].name
+  }
+
   /** Everything the menu writes from JS, in the active language. */
   private renderTexts() {
+    this.previewLabels()
     for (const el of document.querySelectorAll<HTMLButtonElement>("[data-lang]")) {
       el.classList.toggle("selected", el.dataset.lang === this.settings.lang)
       el.setAttribute("aria-pressed", String(el.dataset.lang === this.settings.lang))
@@ -299,6 +331,7 @@ export class Menu {
     const shown = SCREEN_ELEMENT[screen]
     for (const s of SCREENS) $(SCREEN_ELEMENT[s]).classList.toggle("hidden", SCREEN_ELEMENT[s] !== shown)
     if (screen === "home") {
+      this.previewLabels()
       this.renderOneTap()
       this.renderTraining()
     }

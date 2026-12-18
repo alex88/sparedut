@@ -385,6 +385,8 @@ addEventListener("pointerdown", () => {
   if (!game?.active) audio.menuMusic(true)
 }, { once: true })
 
+const cover = document.getElementById("menu")!
+const home = document.getElementById("menu-home")!
 let last = performance.now()
 const loop = (now: number) => {
   const dt = Math.min(0.1, (now - last) / 1000)
@@ -395,6 +397,8 @@ const loop = (now: number) => {
     game.frame(dt, now / 1000)
     game.render()
   } else game?.menuFrame()
+  const presenting = !game?.active && !document.hidden && !home.classList.contains("hidden") && !cover.classList.contains("hidden")
+  cover.classList.toggle("live-portrait", !!engine?.portrait(now, menu.previewTeam, presenting))
   engine?.afterFrame(now, dt, performance.now() - cpuStart, game?.inPlay ? game.netStats() : null)
   requestAnimationFrame(loop)
 }

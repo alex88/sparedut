@@ -5,6 +5,7 @@ import { MAPS } from "../shared/maps/index.ts"
 import type { MapId } from "../shared/map.ts"
 import { createPhysicsWorld, initPhysics, type PhysicsWorld } from "../shared/physics.ts"
 import { WEAPON_IDS } from "../shared/weapons.ts"
+import { portrait } from "./portrait.ts"
 import { createAvatar } from "./avatars.ts"
 import { graphics } from "./graphics.ts"
 import { createFx } from "./fx.ts"
@@ -162,8 +163,12 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
     return cast = group
   }
 
+  let cover: ReturnType<typeof portrait> | undefined
+  let ready: Stage | undefined
   let equipment: Promise<void> | undefined
   const prepare = async (id: MapId, signal: AbortSignal, report: (step: LoadingStep) => void): Promise<Stage | null> => {
+    ready = undefined
+    cover?.reset()
     report("world")
     await yieldToBrowser()
     world?.dispose()
@@ -244,11 +249,21 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
       viewmodel.setVisible(false)
       warm.removeFromParent()
     }
-    return { renderer, look, scene, camera, fx, viewmodel, world, physics, createAvatar }
+    ready = { renderer, look, scene, camera, fx, viewmodel, world, physics, createAvatar }
+    return ready
   }
 
   return {
     startup, prepare, applySettings, showInfo,
+    portrait(now: number, team: import("../shared/map.ts").Team, visible: boolean) {
+      if (!ready || !visible) {
+        cover?.pause()
+        return false
+      }
+      cover ??= portrait(renderer)
+      cover.frame(ready, now, team, settings.primary)
+      return true
+    },
     beforeFrame(now: number) {
       if (settings.autoRes && !document.hidden && perf.adapt(now, minRatio(), maxRatio())) resize()
     },
