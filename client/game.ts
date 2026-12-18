@@ -2565,14 +2565,27 @@ export class Game {
     if (!this.film) return look.render(scene, camera, viewmodel)
     // Keep live actors, tracers and projectiles out of the replay without
     // interrupting simulation or exposing anyone's current position.
-    const hidden = scene.children.filter(o => o.visible && o !== this.world.root)
-    for (const o of hidden) o.visible = false
-    if (this.film !== "tour") scene.add(this.playback.group)
+    const hidden: THREE.Object3D[] = []
+    const muted = new Map<THREE.Light, number>()
+    for (const o of scene.children) {
+      if (!o.visible || o === this.world.root) continue
+      // Three keys shaders by light count. Keep the active FX lights in
+      // the render pass so entering a replay reuses the warmed programs.
+      if (o instanceof THREE.Light) {
+        muted.set(o, o.intensity)
+        o.intensity = 0
+      } else {
+        hidden.push(o)
+        o.visible = false
+      }
+    }
     try {
+      if (this.film !== "tour") scene.add(this.playback.group)
       look.render(scene, camera, this.film === "kill" ? viewmodel : undefined)
     } finally {
       this.playback.group.removeFromParent()
       for (const o of hidden) o.visible = true
+      for (const [light, intensity] of muted) light.intensity = intensity
     }
   }
 }

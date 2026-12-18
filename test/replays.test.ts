@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import * as THREE from "three"
+import { Game } from "../client/game.ts"
 import {
   boom,
   clipOf,
@@ -54,6 +55,38 @@ function sample(tick: number): Frame {
 }
 const history = Array.from({ length: 11 }, (_, i) => sample(i * 3))
 const clip = clipOf(history, event, teams, names)!
+
+test("replay draws keep the live light count, mute flashes and restore the scene even after a failed draw", () => {
+  const scene = new THREE.Scene()
+  const root = new THREE.Group()
+  const sun = new THREE.DirectionalLight(0xffffff, 3)
+  root.add(sun)
+  const actor = new THREE.Group()
+  const lights = Array.from({ length: 4 }, (_, i) => new THREE.PointLight(0xffffff, i + 1))
+  scene.add(root, actor, ...lights)
+  const group = new THREE.Group()
+  for (const count of [0, 2, 4]) {
+    lights.forEach((light, i) => { light.visible = i < count })
+    for (const film of ["kill", "tour", "best"]) {
+      const render = () => {
+        expect(group.parent).toBe(film === "tour" ? null : scene)
+        expect(actor.visible).toBeFalse()
+        expect(root.visible && sun.visible).toBeTrue()
+        expect(sun.intensity).toBe(3)
+        expect(lights.filter(l => l.visible)).toHaveLength(count)
+        expect(lights.every((l, i) => l.intensity === (i < count ? 0 : i + 1))).toBeTrue()
+        if (film === "best") throw new Error("interrupted draw")
+      }
+      const stage = { scene, look: { render }, renderer: { info: { reset() {} } } }
+      const draw = () => Game.prototype.render.call({ stage, world: { root }, playback: { group }, film } as unknown as Game)
+      if (film === "best") expect(draw).toThrow("interrupted draw")
+      else draw()
+      expect(group.parent).toBeNull()
+      expect(actor.visible).toBeTrue()
+      expect(lights.every((l, i) => l.visible === (i < count) && l.intensity === i + 1)).toBeTrue()
+    }
+  }
+})
 
 test("The last pose dies on its own tick, flashes play once and yaw crosses the short arc", () => {
   expect(clip.names).toEqual(["Ana", "Bepi"])
