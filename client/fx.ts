@@ -450,8 +450,9 @@ export function createFx(scene: THREE.Scene): Fx {
 
   const at3 = (a: P3) => a as [number, number, number]
   /** Particle count by quality: half on low. */
+  let cost = 1
   let detail = 1
-  const n = (k: number) => Math.max(1, Math.round(k * detail))
+  const n = (k: number) => Math.max(1, Math.round(k * detail * cost))
 
   const blasts = createBlasts(scene)
 
@@ -485,6 +486,10 @@ export function createFx(scene: THREE.Scene): Fx {
   }
 
   return {
+    budget(scale) {
+      cost = scale
+      blasts.budget(scale)
+    },
     setQuality(q) {
       blasts.quality(q)
       detail = q === "bassa" ? 0.5 : 1

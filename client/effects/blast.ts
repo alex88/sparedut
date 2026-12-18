@@ -89,6 +89,7 @@ export function createBlasts(scene: THREE.Scene) {
     cursor = 0,
     markCursor = 0
   const offset = new THREE.Vector3()
+  let cost = 1
   function quality(q: Quality) {
     current = q
     level = levels[q]
@@ -147,7 +148,7 @@ export function createBlasts(scene: THREE.Scene) {
       const t = (slot.age += dt)
       air.mesh.visible = t < life
       const distance = camera.position.distanceTo(origin)
-      const lod = 0.74 + 0.26 * smoothstep(distance, radius * 0.7, radius * 2.1) - 0.5 * smoothstep(distance, 18, 60)
+      const lod = cost * (0.74 + 0.26 * smoothstep(distance, radius * 0.7, radius * 2.1) - 0.5 * smoothstep(distance, 18, 60))
       if (air.mesh.visible) {
         const u = air.uniforms
         u.age.value = t
@@ -194,5 +195,5 @@ export function createBlasts(scene: THREE.Scene) {
   function strike(hit: Strike, floor: number | null, slope: THREE.Vector3) {
     pieces.strike(hit, floor, slope, current)
   }
-  return { start, update, quality, impact, strike }
+  return { start, update, quality, impact, strike, budget(scale: number) { cost = scale } }
 }

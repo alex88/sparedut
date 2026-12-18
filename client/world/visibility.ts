@@ -134,8 +134,18 @@ function partition(mesh: THREE.InstancedMesh) {
 
 export function visibility(root: THREE.Group, map: MapDef) {
   const walls = map.blocks.map(wallScreen).filter((w) => w !== null)
+  // Only cull the render meshes. Their parent controls breakage and is
+  // also read by the simulation. Union each prop's materials for one test.
+  const props = new Map<string, { box: THREE.Box3; parts: THREE.Mesh[] }>()
   const meshes: THREE.InstancedMesh[] = []
   root.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.userData.prop) {
+      let prop = props.get(o.userData.prop)
+      if (!prop) props.set(o.userData.prop, prop = { box: new THREE.Box3(), parts: [] })
+      o.geometry.computeBoundingBox()
+      prop.box.union(o.geometry.boundingBox)
+      prop.parts.push(o)
+    }
     if (o instanceof THREE.InstancedMesh && o.userData.range && o.count) meshes.push(o)
   })
   const batches = meshes.map(partition)
@@ -163,6 +173,10 @@ export function visibility(root: THREE.Group, map: MapDef) {
     previous.copy(camera.projectionMatrix)
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(previous, camera.matrixWorldInverse))
     const reflect = reflections && (map.id === "maran" || map.id === "predil")
+    for (const { box, parts } of props.values()) {
+      const hidden = !reflect && box.distanceToPoint(last) > 3 && walls.some(wall => occluded(last, box, wall))
+      for (const mesh of parts) mesh.visible = !hidden
+    }
     for (const batch of batches) batch(last, frustum, walls, q === "alta" ? 1.32 : q === "media" ? 1 : 0.65, reflect, vegetation)
   }
 }

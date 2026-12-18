@@ -39,6 +39,30 @@ export function resolutionStep(frames: number[], scale: number, min: number, max
   return scale
 }
 
+/** Lower particle density and the volume sample count only after sustained
+ * pressure, without relinking shaders or shrinking gameplay smoke. */
+export function effectsBudget() {
+  let load = 0, samples = 0, clear = 0, scale = 1
+  return (ms: number, active: boolean) => {
+    if (!active) {
+      load = samples = clear = 0
+      return scale = 1
+    }
+    samples++
+    if (ms > 21) load++
+    if (samples >= 36) {
+      if (load >= 10) scale = Math.max(.55, scale - .15)
+      clear = load < 2 ? clear + 1 : 0
+      if (clear >= 4) {
+        scale = Math.min(1, scale + .075)
+        clear = 0
+      }
+      load = samples = 0
+    }
+    return scale
+  }
+}
+
 export class PerfMonitor {
   private frames: number[] = []
   private cpu: number[] = []

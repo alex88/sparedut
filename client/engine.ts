@@ -16,7 +16,7 @@ import { createLook, type LookId } from "./looks.ts"
 import { distantWeapon, loadDetailed } from "./models/detailed.ts"
 import { compactOutfit } from "./models/distance.ts"
 import { partsOf, prepareFabric } from "./models/people.ts"
-import { PerfMonitor, type NetStats } from "./perf.ts"
+import { effectsBudget, PerfMonitor, type NetStats } from "./perf.ts"
 import type { Settings } from "./settings.ts"
 import { prepareViewmodel } from "./viewmodel.ts"
 import { onViewportChange } from "./viewport.ts"
@@ -90,6 +90,7 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
   renderer.toneMappingExposure = 1.05
   renderer.info.autoReset = false
   const perf = new PerfMonitor(renderer)
+  const budget = effectsBudget()
   await yieldToBrowser()
   const look = createLook(style, renderer, startup.textures)
   await yieldToBrowser()
@@ -268,7 +269,9 @@ export async function createEngine(canvas: HTMLCanvasElement, settings: Settings
       if (settings.autoRes && !document.hidden && perf.adapt(now, minRatio(), maxRatio())) resize()
     },
     afterFrame(now: number, dt: number, cpuMs: number, net: NetStats | null) {
-      perf.sample(dt * 1000, cpuMs, !!net && settings.autoRes && !document.hidden)
+      const adaptive = !!net && settings.autoRes && !document.hidden
+      perf.sample(dt * 1000, cpuMs, adaptive)
+      fx.budget(budget(dt * 1000, adaptive))
       perf.panel(now, { quality: t().quality[settings.quality] + (settings.autoRes ? " · " + t().perf.dynRes : ""), net })
     }
   }

@@ -199,6 +199,7 @@ export interface Fx {
   pickupBurst(at: P3, kind: PickupKind): void
   update(dt: number, camera: THREE.Camera): void
   /** How many point lights the flashes use (each one costs on every pixel of the world). */
+  budget(scale: number): void
   setQuality(q: Quality): void
 }
 

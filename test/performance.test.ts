@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
 import * as THREE from "three"
 import { instances } from "../client/instances.ts"
-import { resolutionStep } from "../client/perf.ts"
+import { Batch } from "../client/world/geo.ts"
+import { effectsBudget, resolutionStep } from "../client/perf.ts"
 import { bc1 } from "../client/world/blocks.ts"
 import { detail, occluded, visibility, wallScreen } from "../client/world/visibility.ts"
 import { MAPS } from "../shared/maps/index.ts"
@@ -73,4 +74,52 @@ test("effect pools skip empty uploads and send only the latest active transforms
   expect(mesh.instanceMatrix.version).toBe(version)
   instances(mesh, 1)
   expect(mesh.visible).toBe(true)
+})
+
+test("throttle effects under sustained pressure and recover gradually", () => {
+  const scale = effectsBudget()
+  for (let i = 0; i < 35; i++) expect(scale(i === 4 ? 235 : 16, true)).toBe(1)
+  expect(scale(16, true)).toBe(1)
+  for (let i = 0; i < 144; i++) scale(32, true)
+  expect(scale(32, true)).toBe(0.55)
+  for (let i = 0; i < 144; i++) scale(16, true)
+  expect(scale(16, true)).toBeGreaterThan(0.55)
+  expect(scale(50, false)).toBe(1)
+})
+
+test("indexed and loose primitives share a material batch with correct tints and HDR", () => {
+  const b = new Batch({ wood: 1, light: 1 })
+  b.add("wood", new THREE.BoxGeometry(), new THREE.Color(0.4, 0.055, 0.23))
+  b.add("wood", new THREE.PlaneGeometry().toNonIndexed())
+  b.add("light", new THREE.BoxGeometry(), new THREE.Color(3, 1, 0.5))
+  const [wood, light] = b.build({ wood: new THREE.MeshLambertMaterial(), light: new THREE.MeshBasicMaterial() })
+  const g = wood.geometry
+  expect(g.index!.count).toBe(42)
+  expect(g.attributes.position.count).toBe(30)
+  expect(g.attributes.normal.getX(0)).toBe(1)
+  expect(g.attributes.color.getY(0)).toBeCloseTo(0.055, 4)
+  expect(light.geometry.attributes.color.getX(0)).toBe(3)
+  const bytes = Object.values(g.attributes).reduce((n, a) => n + a.array.byteLength, g.index!.array.byteLength)
+  expect(bytes).toBeLessThan(42 * 44 * 0.6)
+})
+
+test("occlusion hides the furniture together while the parent retains its broken state", () => {
+  const root = new THREE.Group(),
+    group = new THREE.Group()
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry().translate(0, 1, -10))
+  mesh.userData.prop = "table"
+  group.add(mesh)
+  root.add(group)
+  const update = visibility(root, { ...MAPS.glemone, blocks: [{ min: [-3, 0, -6], max: [3, 6, -5], look: "muro", mat: "pietra" }] })
+  const camera = new THREE.PerspectiveCamera()
+  camera.position.set(0, 2, 0)
+  camera.updateMatrixWorld()
+  update(camera, "alta")
+  expect(mesh.visible).toBeFalse()
+  group.visible = false
+  camera.position.z = -8
+  camera.updateMatrixWorld()
+  update(camera, "alta")
+  expect(mesh.visible).toBeTrue()
+  expect(group.visible).toBeFalse()
 })
