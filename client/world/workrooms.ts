@@ -93,6 +93,31 @@ export function workroom(
       }
     }
   }
+  function bottle(x: number, h: number, z: number, c: string) {
+    rod([x, h, z], [x, h + 0.221, z], 0.081, c)
+    rod([x, h + 0.2, z], [x, h + 0.312, z], 0.036, c)
+    rod([x, h + 0.05, z], [x, h + 0.156, z], 0.084, cream, "stoffa")
+    rod([x, h + 0.309, z], [x, h + 0.35, z], 0.039, pine, "legno")
+  }
+  function pumpkin(x: number, h: number, z: number, r: number, i: number) {
+    const c = ["#b86519", "#ef8525", "#738343", "#dca442"][(i + (y ? 2 : 0)) % 4]
+    for (let j = 0; j < 7; j++) {
+      const a = (j * Math.PI * 2) / 7
+      put(
+        "stoffa",
+        c,
+        new THREE.SphereGeometry(r * 0.734, 7, 5)
+          .scale(0.86, 1, 0.86)
+          .translate(...at(x + r * 0.51 * Math.cos(a), y + h + r * 0.73, z + r * 0.51 * Math.sin(a)))
+      )
+    }
+    rod([x, h + r * 1.32, z], [x - 0.06, h + r * 1.81, z + 0.033], r * 0.126, "#61512b", "legno")
+  }
+  function candle(x: number, h: number, z: number, t: number) {
+    rod([x, h, z], [x, h + 0.065, z], 0.118)
+    rod([x, h + 0.065, z], [x, h + t, z], 0.058, cream, "stoffa")
+    put("luce", "#ffc351", new THREE.OctahedronGeometry(0.044).scale(0.7, 1.84, 0.7).translate(...at(x, y + h + t + 0.07, z)))
+  }
   switch (use) {
     case "survey":
       return {
@@ -168,6 +193,95 @@ export function workroom(
             rod([x, 0.906, 3.14], [x, 0.948, 3.14], 0.169, "#f6b74e", "stoffa")
             rod([x, 0.858, 2.75], [x, 1.016, 2.75], 0.096, copper)
           }
+        }
+      }
+    case "apothecary":
+      return {
+        shelf(h) {
+          for (let i = 0; i < 8; i++) bottle(1.91 + i * 0.31, h, -5.7, i % 3 === 0 ? copper : accent)
+        },
+        wall() {
+          block(3, 2.58, 5.75, 4.2, 0.12, 0.19)
+          for (let i = 0; i < 8; i++) {
+            const x = 1.28 + i * 0.49,
+              h = 2.04 + Math.sin(i * 3.6) * 0.16
+            rod([x, 2.64, 5.63], [x, h, 5.54], 0.017, cream, "stoffa")
+            for (let j = -2; j <= 2; j++) {
+              rod([x, h + 0.14, 5.54], [x + j * 0.08, h - 0.4, 5.49], 0.032, "#688048", "stoffa")
+              rod(
+                [x + j * 0.08, h - 0.36, 5.49],
+                [x + j * 0.094, h - 0.63 + Math.sin(j) * 0.08, 5.47],
+                0.05,
+                i % 3 ? "#9073ad" : "#efd097",
+                "stoffa"
+              )
+            }
+          }
+        },
+        table() {
+          for (let i = 0; i < 5; i++) bottle(1.62 + i * 0.32, 0.858, 3.21 + 0.18 * Math.sin(i * 2), i % 2 ? copper : accent)
+          rod([3.17, 0.858, 2.95], [3.17, 1.08, 2.95], 0.183, cream, "pietra")
+          rod([3.17, 1.05, 2.95], [3.39, 1.35, 2.95], 0.051, pine, "legno")
+        }
+      }
+    case "mason":
+      return {
+        shelf,
+        wall() {
+          panel("#474645")
+          for (const x of [1.94, 4.06]) {
+            block(x, 0.35, 5.56, 0.36, 1.19, 0.23, cream, "pietra")
+            block(x, 1.47, 5.55, 0.54, 0.12, 0.29, pine, "pietra")
+          }
+          for (let i = 0; i < 11; i++) {
+            const p = (j: number): V => [3 + 1.06 * Math.cos((j * Math.PI) / 11), 1.6 + 1.06 * Math.sin((j * Math.PI) / 11), 5.51]
+            rod(p(i + 0.04), p(i + 0.96), i === 5 ? 0.235 : 0.177, i % 2 ? "#c9b394" : cream, "pietra")
+          }
+          disc(3, 1.63, 0.37, brass, 5.57)
+          disc(3, 1.63, 0.27, accent, 5.51)
+        },
+        table() {
+          block(2.06, 0.857, 3.11, 0.86, 0.26, 0.56, cream, "pietra")
+          block(2.06, 1.117, 3.11, 0.69, 0.08, 0.42, "#c4b8a1", "pietra")
+          for (let i = 0; i < 3; i++) rod([2.62, 0.886, 2.76 + i * 0.112], [3.12, 0.886, 2.76 + i * 0.115], 0.026, coal)
+          rod([2.61, 0.94, 3.37], [3.42, 0.94, 3.37], 0.044, pine, "legno")
+          block(3.21, 0.86, 3.37, 0.19, 0.16, 0.38)
+        }
+      }
+    case "zucca":
+      return {
+        wall() {
+          for (let i = 0; i < 2; i++) {
+            const h = 1.01 + i * 0.86
+            block(3, h, 5.63, 4.52, 0.095, 0.64)
+            for (let j = 0; j < 6; j++) pumpkin(1.16 + j * 0.73, h + 0.095, 5.58, 0.22 + 0.051 * Math.sin(j * 3.58 + i), j + i)
+          }
+        },
+        table() {
+          pumpkin(1.83, 0.856, 3.11, 0.289, 1)
+          pumpkin(2.56, 0.856, 3.31, 0.204, 2)
+          pumpkin(3.14, 0.856, 2.95, 0.234, 0)
+        }
+      }
+    case "candles":
+      return {
+        shelf,
+        wall() {
+          panel(accent)
+          for (const s of [-1, 1]) {
+            for (let i = 1; i < 5; i++) {
+              const x = 3 + s * i * 0.398,
+                h = 1.06 + 0.21 * i
+              rod([x, 1.01, 5.49], [x, h, 5.49], 0.036)
+              candle(x, h, 5.49, 0.32)
+            }
+          }
+          block(3, 0.99, 5.52, 3.61, 0.074, 0.41, brass, "ferro")
+          disc(3, 2.17, 0.436, brass, 5.61)
+          disc(3, 2.17, 0.31, cream, 5.55)
+        },
+        table() {
+          for (let i = 0; i < 6; i++) candle(1.71 + i * 0.32, 0.858, 3.12 + 0.17 * Math.sin(i * 5), 0.31 + 0.14 * Math.cos(i * 1.6))
         }
       }
     default:

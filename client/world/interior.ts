@@ -21,7 +21,19 @@ const accents = {
   lampHouse: "#724435",
   minerals: "#355f60",
   survey: "#364d60",
-  hearth: "#a63b29"
+  hearth: "#a63b29",
+  apothecary: "#415e46",
+  mason: "#425268",
+  zucca: "#b04b19",
+  candles: "#943541"
+}
+
+// Domestic rooms above the shops and workshops.
+const upstairs: Partial<Record<Interior["use"], Interior["use"]>> = {
+  apothecary: "candles",
+  mason: "survey",
+  zucca: "hearth",
+  candles: "apothecary"
 }
 
 /** Inset street bay and two storeys, batched with the surrounding architecture. */
@@ -30,7 +42,7 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
   const { at, bounds, blocks, shell, furniture, half, height, props } = roomPlan(b)
   const accent = accents[room.use],
     plaster = room.use === "weaver" ? "#d39b84" : room.use === "kitchen" ? "#e6d9c9" : "#ddbd86"
-  const snowy = ["inn","survey","lampHouse","minerals","hearth"].includes(room.use)
+  const snowy = ["inn", "survey", "lampHouse", "minerals", "hearth"].includes(room.use)
   const random = rng(9812)
   function put(k: K, c: string, g: THREE.BufferGeometry) {
     batch.add(k, g, new THREE.Color(c))
@@ -123,7 +135,8 @@ export function furnish(B: Batch<K>, b: Building, room: Interior, root: THREE.Gr
     }
   }
   for (const y of [0, storey]) {
-    const display = workroom(room.use, y, accent, { at, put, box, rail })
+    const use = y ? upstairs[room.use] ?? room.use : room.use
+    const display = workroom(use, y, accent, { at, put, box, rail })
     // A cut runner and brass stair nosings give both landings a clear edge.
     if (display || room.use === "clockmaker" || room.use === "gallery" || room.use === "archive") {
       cloth([1.13, y + 0.026, -1.03], [5.26, y + 0.034, 1.03], accent)

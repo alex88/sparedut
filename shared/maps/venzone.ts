@@ -193,7 +193,7 @@ box([-16.5, 0, 86.5], [-14, 1.3, 88], "legno", "cassa")
 // --- the houses ---------------------------------------------------------------------------
 const portico = (side: "east" | "west" | "north" | "south") => ({ side, depth: 3.5, height: 3.8, spacing: 3.5 })
 const buildings: Building[] = [
-  { name: "Cjasis di Vençon (nord, ovest)", min: [-30, 0, -86], max: [-16, 10, -70], mat: "pietraChiara", roof: "falde" },
+  { name: "Cjasis di Vençon (nord, ovest)", room: { side: "east", reverse: true, use: "apothecary" }, min: [-30, 0, -86], max: [-16, 10, -70], mat: "pietraChiara", roof: "falde" },
   { name: "Cjasis de Contrade (nord)", min: [-13, 0, -86], max: [-5, 10, -70], mat: "intonacoBianco", roof: "falde", portico: portico("east") },
   { name: "Palaç Orgnani", room: { side: "east", use: "study" }, min: [-30, 0, -64], max: [-16, 11, -44], mat: "intonacoOcra", roof: "falde" },
   { name: "Cjasis de Contrade (mieç)", min: [-13, 0, -64], max: [-5, 10, -44], mat: "pietra", roof: "falde", portico: portico("east") },
@@ -201,9 +201,9 @@ const buildings: Building[] = [
   { name: "Cjasis di Porte di Sot (ovest)", min: [-30, 0, 30], max: [-6, 10, 52], mat: "intonacoGiallo", roof: "falde", portico: portico("north") },
   { name: "Cjasis de place (est)", min: [6, 0, 30], max: [30, 11, 48], mat: "intonacoRosa", roof: "falde", portico: portico("west") },
   { name: "Palaç Scaligero", min: [6, 0, 54], max: [18, 10, 72], mat: "pietraChiara", roof: "falde", portico: portico("west") },
-  { name: "Cjasis dal Tor", min: [22, 0, 54], max: [30, 10, 72], mat: "intonacoBianco", roof: "falde" },
-  { name: "Cjasis di Porte di Sot (sud, ovest)", min: [-30, 0, 76], max: [-6, 10, 86], mat: "pietra", roof: "falde" },
-  { name: "Cjasis di Porte di Sot (sud, est)", min: [6, 0, 76], max: [30, 10, 86], mat: "intonacoOcra", roof: "falde" }
+  { name: "Cjasis dal Tor", room: { side: "west", use: "mason" }, min: [21, 0, 54], max: [30, 10, 72], mat: "intonacoBianco", roof: "falde" },
+  { name: "Cjasis di Porte di Sot (sud, ovest)", room: { side: "east", use: "zucca" }, min: [-30, 0, 74.55], max: [-6, 10, 87.45], mat: "pietra", roof: "falde" },
+  { name: "Cjasis di Porte di Sot (sud, est)", room: { side: "west", reverse: true, use: "candles" }, min: [6, 0, 74.55], max: [30, 10, 87.45], mat: "intonacoOcra", roof: "falde" }
 ]
 
 // --- game ----------------------------------------------------------------------------------

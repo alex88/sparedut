@@ -19,6 +19,9 @@ for (const map of Object.values(MAPS))
         expect(visible(at(-1.2, y + 1.6, 3), at(4, y + 1.6, 3))).toBe(false)
         expect(visible(at(2, y + 0.68, 2), at(2, y + 0.68, 4))).toBe(false)
       }
+      for (const z of [-1, 1]) {
+        expect(visible(at(5, 1.6, z * 5.7), at(5, 1.6, z * 6.4))).toBe(false)
+      }
       expect(visible(at(4, 1.6, 0), at(4, 5, 0))).toBe(false)
       expect(visible(at(-1.1, storey + 0.51, 0), at(-2.2, storey + 0.51, 0))).toBe(false)
       const start = map.navPoints.findIndex((v) => v.every((n, i) => n === path[0][i]))
