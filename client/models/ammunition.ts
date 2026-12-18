@@ -4,7 +4,7 @@ import { put, std } from "./kit.ts"
 
 // Local -Z points down the bore. A recessed primer, extractor groove
 // and hollow mouth keep the tumbling case readable from either end.
-function cartridge(long: boolean, live: boolean) {
+export function cartridge(long: boolean, live: boolean) {
   const part = new THREE.Group()
   const brass = std("case-brass", { color: 0xe6b960, metalness: .72, roughness: .32 })
   const copper = std("round-copper", { color: 0xb36a40, metalness: .69, roughness: .42 })

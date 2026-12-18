@@ -12,6 +12,7 @@ import { bump, clamp, damp, flashTex, ramp } from "./models/kit.ts"
 import { arm } from "./models/hands.ts"
 import { clearance, drawWeapon, recoil, WEIGHT } from "./models/handling.ts"
 import { ejector } from "./models/ammunition.ts"
+import { mechanism } from "./models/mechanism.ts"
 import { loading } from "./models/reload.ts"
 import { handLighting } from "./models/lighting.ts"
 import { sgnapeBottle } from "./models/props.ts"
@@ -105,6 +106,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
   const draw = drawWeapon()
   const cases = new THREE.Group()
   scene.add(cases)
+  const actionParts = mechanism()
   const shells = ejector(rig, cases)
   const slots = prepared ?? {} as Record<WeaponId, Slot>
   for (const id of WEAPON_IDS) {
@@ -173,6 +175,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
     previous = undefined
     pend = pendV = prevV = 0
     prevX = rig.position.x
+    actionParts.mount(id, cur.model)
     cur.model.muzzle.add(flash)
     flash.scale.setScalar(cur.hold.flash)
     swingT = -1
@@ -333,6 +336,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
     // of a long gun rests across the palm, transverse to a vertical grip.
     const action = bump(fireT, 0, .117)
     const relax = Math.max(sw, sprintB, Number(reloading))
+    actionParts.step(dt, t, action * (1 - relax), reloading, f.mag)
     const melee = s.id === "mescul" || s.id === "panel"
     right.pose(-.19, 0, 0, 1, .95 - .13 * relax, melee ? .93 : .58 + .28 * action - .37 * relax, .92)
     const cradle = s.id === "doplete" || s.id === "cjampanili" || s.id === "mescul" || s.id === "miedi"
@@ -473,6 +477,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
       else draw.select(id)
     },
     resetWeapon(id) {
+      actionParts.reset()
       draw.reset()
       show(id)
       for (const casing of cases.children) casing.visible = false
@@ -483,7 +488,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
       flash.visible = false
       muzzleLight.intensity = 0
     },
-    fire() {
+    fire(audio) {
       if (!cur) return
       if (cur.id === "mescul") {
         swingT = 0
@@ -493,6 +498,7 @@ export function createViewmodel(worldCamera: THREE.PerspectiveCamera, prepared?:
         bashT = 0
         return
       }
+      actionParts.shot(audio)
       kick.fire(cur.id, aimB)
       fireT = 0
       if (cur.id === "cjampanili") boltT = 0

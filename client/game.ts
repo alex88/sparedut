@@ -2001,7 +2001,7 @@ export class Game {
     const { viewmodel } = this.stage!
     const physics = this.physics
     const def = WEAPONS[id]
-    viewmodel.fire()
+    viewmodel.fire(audio)
     this.sinceShot = 0
     this.kickPitch += def.kick
     this.controls.rumble(def.kick * 4, 0.15 + def.kick * 3, def.mode === "melee" ? 90 : 60)

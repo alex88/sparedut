@@ -92,7 +92,6 @@ function marker(root: THREE.Object3D, x: number, y: number, z: number) {
 /** Arched trigger guard under the receiver. */
 function guard(root: THREE.Object3D, y: number, z: number, r = 0.018) {
   put(root, T(r, 0.003, Math.PI, 10), M.steel(), 0, y, z, 0, Math.PI / 2, Math.PI)
-  put(root, B(0.004, 0.016, 0.004), M.steel(), 0, y + 0.004, z + 0.004, 0.3)
 }
 
 function pistolGrip(root: THREE.Object3D, mat: THREE.Material, rake: number) {
@@ -597,7 +596,7 @@ export const buildWeapon = (id: WeaponId): WeaponModel => BUILDERS[id]()
 export function remodel(model: WeaponModel, detailed: THREE.Object3D) {
   const old: THREE.Mesh[] = []
   const visit = (o: THREE.Object3D) => {
-    if (o.userData.keep) return
+    if (o.userData.keep || o.userData.mechanism) return
     if (o instanceof THREE.Mesh) old.push(o)
     for (const c of o.children) visit(c)
   }

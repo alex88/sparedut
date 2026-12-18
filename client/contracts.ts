@@ -171,7 +171,7 @@ export interface Viewmodel {
   resetWeapon(id: WeaponId): void
   /** Replaces a weapon's meshes with a detailed model (`client/models/detailed.ts`). */
   remodel(id: WeaponId, detailed: THREE.Object3D): void
-  fire(): void
+  fire(audio?: Pick<GameAudio, "play">): void
   throwBomb(): void
   update(dt: number, frame: ViewmodelFrame): void
   setVisible(visible: boolean): void
