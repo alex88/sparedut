@@ -5,6 +5,7 @@ import {
   clipOf,
   deathCamera,
   followThrough,
+  killcamCue,
   KILLCAM_LEAD,
   KILLCAM_SECONDS,
   Playback,
@@ -13,6 +14,7 @@ import {
   type Frame
 } from "../client/replays.ts"
 import { EYE_CROUCH, EYE_STAND, TICK_RATE } from "../shared/movement.ts"
+import { RESPAWN_TICKS, SHIELD_TICKS } from "../shared/sim/rules.ts"
 import { setup, hands, frame as standing } from "./viewmodel-setup.ts"
 import type { SnapOther } from "../shared/protocol.ts"
 import type { Team } from "../shared/map.ts"
@@ -95,6 +97,18 @@ test("A low ceiling shortens the full boom and reduced motion keeps the camera s
   const pos = camera.position.clone()
   deathCamera(camera, pivot, new THREE.Vector3(13, 2, 8), 0, 1.9, () => null, true)
   expect(camera.position.equals(pos)).toBe(true)
+})
+
+test("only start a fresh killcam after a full second on the death screen", () => {
+  expect(killcamCue(0, 0)).toBe("wait")
+  expect(killcamCue(0.999, TICK_RATE + 2)).toBe("wait")
+  expect(killcamCue(1, TICK_RATE)).toBe("play")
+  expect(killcamCue(1.05, TICK_RATE + 3)).toBe("play")
+  expect(killcamCue(2, 2 * TICK_RATE)).toBe("discard")
+  // The hit precedes the respawn. The full film leaves time on the shield.
+  expect(TICK_RATE + KILLCAM_LEAD).toBeLessThan(RESPAWN_TICKS)
+  expect(KILLCAM_SECONDS).toBeGreaterThanOrEqual(3)
+  expect((1 + KILLCAM_SECONDS) * TICK_RATE).toBeLessThan(RESPAWN_TICKS + SHIELD_TICKS - 20)
 })
 
 test("the killcam retains a longer lead than highlights and only follows the recorded shooter after impact", () => {

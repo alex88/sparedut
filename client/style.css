@@ -1166,12 +1166,17 @@ html.in-match[data-device="touch"] #perf { top: var(--free-t); left: var(--free-
 .film-title b { display: block; height: 100%; background: var(--gold); transform-origin: left center; }
 #cinema .film-controls { display: none; }
 html[data-film="kill"] #cinema { box-shadow: inset 0 2.1vh #071011, inset 0 -2.1vh #071011; }
-html[data-film="kill"] .film-title { top: max(5vh,env(safe-area-inset-top)); left: max(3.5vw,env(safe-area-inset-left));
-  padding: clamp(7px,1.3vh,14px) 18px; border-color: #ef7056; background: linear-gradient(104deg,#091618f5,#0b2021d9); }
-html[data-film="kill"] #film-label { display: flex; align-items: center; gap: .62em; font-size: clamp(13px,1.3vw,19px); color: #ffdfaa; }
-html[data-film="kill"] #film-label::before { content: ""; width: .62em; height: .62em; background: #fa6854; border-radius: 50%; box-shadow: 0 0 8px #f86c5166; }
-html[data-film="kill"] #film-names { margin-top: 3px; font-size: clamp(17px,2vw,28px); }
-html[data-film="kill"] #film-progress { background: #f18263; }
+html[data-film="kill"] .film-title { top: max(2.1vh,env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  width: clamp(440px,47vw,720px); max-width: 100%; padding: clamp(6px,1.3vh,16px) min(5vw,76px) 0; border: 0; text-align: center;
+  background: linear-gradient(90deg,transparent,#081719e8 17% 83%,transparent); }
+html[data-film="kill"] #film-label { display: flex; align-items: center; justify-content: center; gap: .44em; color: #fff3dc;
+  font-size: clamp(24px,min(6vh,7.8vw),56px); line-height: 1.05; letter-spacing: .14em; }
+html[data-film="kill"] #film-label::before, html[data-film="kill"] #film-label::after { content: ""; height: 3px; flex: 1; max-width: 1.8em;
+  background: linear-gradient(90deg,transparent,#ff8062); }
+html[data-film="kill"] #film-label::after { transform: scaleX(-1); margin-left: -.14em; }
+html[data-film="kill"] #film-names { margin-top: .15em; font-size: clamp(15px,min(3.1vh,4.6vw),26px); color: #ffdfaa; }
+html[data-film="kill"] .film-title i { margin-top: clamp(5px,1vh,12px); height: 3px; }
+html[data-film="kill"] #film-progress { background: #ff8062; }
 html[data-film="kill"] #cinema .film-controls { position: absolute; display: flex; align-items: center; flex-wrap: wrap; justify-content: center;
   left: 50%; transform: translateX(-50%); bottom: max(5vh,env(safe-area-inset-bottom)); gap: 5px 16px; width: max-content; max-width: 90vw; }
 /* Keep the tap target under the same thumb as the countdown ends. */

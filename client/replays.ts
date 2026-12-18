@@ -13,11 +13,20 @@ import { footShadows, placeShadows } from "./world/contact.ts"
 
 type Trace = PhysicsWorld["raycast"]
 
-// Resolve the hit just before a normal respawn. The last second follows
-// through from the same eyes while the new life has spawn protection.
-export const KILLCAM_SECONDS = 4
-export const KILLCAM_LEAD = 174
+// Keep the hit just before the normal respawn and the follow-through
+// inside spawn protection, including the time spent on the death notice.
+const NOTICE_SECONDS = 1
+export const KILLCAM_SECONDS = 3
+export const KILLCAM_LEAD = 114
 const FOLLOW_TICKS = KILLCAM_SECONDS * TICK_RATE - KILLCAM_LEAD
+
+/** Measure the notice from its first visible frame. The host clock also
+ * bounds how late a clip can start after a stall or an open menu. */
+export function killcamCue(noticeAge: number, ticksSinceDeath: number) {
+  if (ticksSinceDeath >= NOTICE_SECONDS * TICK_RATE + 24) return "discard"
+  return noticeAge < NOTICE_SECONDS ? "wait" : "play"
+}
+
 type Action = Extract<GameEvent, { t: "launch" | "melee" | "shot" }>
 
 export interface Frame {

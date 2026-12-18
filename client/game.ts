@@ -29,7 +29,7 @@ import type { Avatar, Fx, GameAudio, MotoseeEngine, P3, SoundName, TurretVisual,
 import { Controls, trackedIn } from "./controls.ts"
 import { boardHtml, esc, fmtClock, Hud, rosterHtml } from "./hud.ts"
 import { lang, t } from "./i18n.ts"
-import { Playback, clipOf, deathCamera, followThrough, KILLCAM_LEAD, KILLCAM_SECONDS, poseOf, shortlist, type Frame, type Clip } from "./replays.ts"
+import { Playback, clipOf, deathCamera, followThrough, killcamCue, KILLCAM_LEAD, KILLCAM_SECONDS, poseOf, shortlist, type Frame, type Clip } from "./replays.ts"
 import type { Look } from "./looks.ts"
 import type { Menu } from "./menu.ts"
 import type { Connection } from "./connection.ts"
@@ -124,8 +124,8 @@ export interface GameDeps {
 }
 
 const cinemaWords = () => lang() === "it"
-  ? { tour: "Panoramica", best: "Azioni salienti", back: "Indietro", skip: "Salta", kill: "Killcam", respawn: "Rientra ora", space: "Spazio" }
-  : { tour: "Viste de mape", best: "Lis miôr azions", back: "Indaûr", skip: "Salte", kill: "Killcam", respawn: "Torne in pîts", space: "Spazi" }
+  ? { tour: "Panoramica", best: "Azioni salienti", back: "Indietro", skip: "Salta", kill: "Killcam", respawn: "Rientra ora", keys: "Invio / Spazio" }
+  : { tour: "Viste de mape", best: "Lis miôr azions", back: "Indaûr", skip: "Salte", kill: "Killcam", respawn: "Torne in pîts", keys: "Invio / Spazi" }
 
 const wrapAngle = (a: number) => {
   while (a > Math.PI) a -= 2 * Math.PI
@@ -251,7 +251,7 @@ export class Game {
   private running = false
   /** The screen held awake while the match is on (`screen-wake.ts`): on every device, where the browser lets it. */
   private readonly wake = new ScreenWake((navigator as { wakeLock?: WakeLocker }).wakeLock)
-  private fallTime = 0
+  private fallStart: number | null = null
   private readonly reduced = matchMedia("(prefers-reduced-motion: reduce)")
   private readonly playback: Playback
   private film: "tour" | "kill" | "best" | null = null
@@ -282,12 +282,19 @@ export class Game {
     document.addEventListener("contextmenu", (e) => {
       if (this.running && this.controls.device === "touch" && !(e.target as Element).closest?.(".overlay")) e.preventDefault()
     })
-    // Pointer lock directs the click to the canvas even over the HUD button.
-    d.renderer.domElement.addEventListener("mousedown", (event) => {
-      if (event.button === 0 && this.film === "kill" && document.pointerLockElement === d.renderer.domElement) {
-        event.stopImmediatePropagation()
-        this.cut()
-      }
+    // Pointer lock sends even a click over the button to the canvas. Use the
+    // press, so lifting a finger or mouse button after the notice cannot skip.
+    const skipPress = (event: MouseEvent) => {
+      if (event.button !== 0 || !this.deathClip) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (this.film === "kill") this.cut()
+    }
+    // Intercept the same event that fires the weapon. A locked mouse can
+    // still deliver mousedown after a cancelled pointerdown.
+    d.renderer.domElement.addEventListener("mousedown", skipPress, { capture: true })
+    d.renderer.domElement.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "mouse") skipPress(event)
     }, { capture: true })
     d.renderer.domElement.addEventListener("click", () => {
       if (this.running && this.overlay === "none" && !this.chatting && this.takesPointer) this.controls.lock()
@@ -575,7 +582,7 @@ export class Game {
       if (you.alive && !this.wasAlive) {
         // The last second of an active replay may overlap the spawn shield.
         if (this.film !== "kill") this.deathClip = null
-        this.fallTime = 0
+        this.fallStart = null
         // Respawn: body and view from the server.
         this.predictor.reset()
         this.predictor.body = you.body
@@ -984,7 +991,13 @@ export class Game {
 
   /** A key pressed or released. Says whether the press was the game's own, not also the browser's: Tab when it shows the scoreboard. */
   private key(code: string, down: boolean): boolean {
-    if (this.film && down && !this.chatting && (code === "Escape" || (this.film === "kill" && code === "Space"))) {
+    // Consume these presses during the notice too. Holding Return must
+    // neither open chat nor dismiss the replay when it appears.
+    if (down && !this.chatting && this.overlay === "none" && this.deathClip && (code === "Enter" || code === "NumpadEnter" || code === "Space")) {
+      if (this.film === "kill") this.cut()
+      return true
+    }
+    if (this.film && down && !this.chatting && code === "Escape") {
       this.cut()
       return true
     }
@@ -1795,7 +1808,7 @@ export class Game {
     const you = this.you()
     // Outside a live match (the Muster, the results) nobody moves or fires.
     // Keep acknowledging the simulation, with neutral commands while watching.
-    const over = this.snap?.phase.tag !== "Live" || this.inMuster || this.film === "kill"
+    const over = this.snap?.phase.tag !== "Live" || this.inMuster || this.deathClip !== null
     if (over || this.overlay !== "none") buttons = 0
     // At the turret the view stays within the arc the gun can turn through.
     const turret = you?.alive ? this.mounted() : -1
@@ -1996,7 +2009,7 @@ export class Game {
     this.deathClip = null
     this.highlights = []
     this.countdown = null
-    this.fallTime = 0
+    this.fallStart = null
   }
 
   private cut() {
@@ -2035,8 +2048,11 @@ export class Game {
     }
   }
 
-  private direct(s: Snapshot | null) {
-    if (!s || this.reduced.matches || document.hidden) return this.cut()
+  private direct(s: Snapshot | null, fallAge: number) {
+    if (!s || this.reduced.matches || document.hidden) {
+      this.deathClip = null
+      return this.cut()
+    }
     const phase = s.phase
     const you = s.you
     // Use only time that the host already reserves for its countdown.
@@ -2048,7 +2064,11 @@ export class Game {
     }
     // Cut early on a delayed connection rather than consuming all of the shield.
     const replay = phase.tag === "Live" && you && (!you.alive || you.shield > 20) && this.played && !this.inMuster && !this.boardOpen && !this.chatting && this.overlay === "none"
-    if (this.deathClip && replay && !you.alive && !this.film && s.tick - this.deathClip.end < 24) this.toggleFilm("kill")
+    if (this.deathClip && !this.film) {
+      const cue = killcamCue(fallAge, s.tick - this.deathClip.end)
+      if (!replay || you.alive || cue === "discard") this.deathClip = null
+      else if (cue === "play") this.toggleFilm("kill")
+    }
     const kind = this.film
     if (!kind) return
     const camera = this.d.camera
@@ -2086,7 +2106,7 @@ export class Game {
         if (sound) audio.play(sound)
       }
       subject = clip.names[0] + "  ·  " + t().weapons[view.inHand].name
-      const key = this.controls.device === "touch" ? "" : "  ·  " + (this.controls.device === "pad" ? "✕" : words.space)
+      const key = this.controls.device === "touch" ? "" : "  ·  " + (this.controls.device === "pad" ? "✕" : words.keys)
       const button = $("film-skip"), timer = $("film-respawn")
       const action = (you.alive ? words.respawn : words.skip) + key
       const countdown = you.alive || this.room?.mode === "tampieste" ? "" : t().hud.respawnIn(Math.ceil(you.respawn / 60))
@@ -2226,8 +2246,9 @@ export class Game {
     // On a turret the eye sits in the seat for this frame's look; on foot, between the last two predicted ticks.
     const seat = view.mitraie?.seat
     const drawn = seat ? { x: seat[0], y: seat[1], z: seat[2] } : this.predictor.render(this.acc / DT)
+    if (showFall) this.fallStart ??= this.time
+    const fallAge = this.fallStart === null ? 0 : this.time - this.fallStart
     if (you?.alive && b && drawn) {
-      this.fallTime = 0
       this.eye += ((b.crouch ? EYE_CROUCH : EYE_STAND) - this.eye) * Math.min(1, dt * 14)
       const sm = this.predictor.smooth
       const shakeAmp = this.shake * 0.08
@@ -2240,10 +2261,9 @@ export class Game {
       const roll = you.arsenal.sgnape > 0 ? Math.sin(t * 1.7) * 0.06 : 0
       camera.rotation.set(c.pitch + this.kickPitch, c.yaw, roll, "YXZ")
     } else if (you && b) {
-      if (!paused) this.fallTime += dt
-      deathCamera(camera, b, this.avatars.get(this.me)?.avatar.fallenAt ?? null, c.yaw, this.fallTime, this.physics.raycast, this.reduced.matches)
+      deathCamera(camera, b, this.avatars.get(this.me)?.avatar.fallenAt ?? null, c.yaw, fallAge, this.physics.raycast, this.reduced.matches)
     }
-    const pov = this.direct(s)
+    const pov = this.direct(s, fallAge)
     camera.updateMatrixWorld()
     this.hud.scope(pov?.view.scope ?? view.scope)
     if (!pov) viewmodel.setVisible(view.drawWeapon)
