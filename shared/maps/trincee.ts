@@ -179,8 +179,8 @@ box([-14, T_TOP, -11], [-12.6, T_TOP + 1.0, -9.6], "legno", "cassa")
 
 // --- command buildings ------------------------------------------------------------------
 const buildings: Building[] = [
-  { name: "Comant talian", min: [12, T_FLOOR, 86], max: [21, 3.6, 91], mat: "intonacoBianco", roof: "piano" },
-  { name: "Kommando", min: [-21, T_FLOOR, -91], max: [-12, 3.6, -86], mat: "intonacoGiallo", roof: "falde" }
+  { name: "Comant talian", cabin: { alongX: true, use: "command" }, min: [12, T_FLOOR, 86], max: [21, 3.6, 91], mat: "intonacoBianco", roof: "piano" },
+  { name: "Kommando", cabin: { alongX: true, use: "signals" }, min: [-21, T_FLOOR, -91], max: [-12, 3.6, -86], mat: "intonacoGiallo", roof: "falde" }
 ]
 
 // --- game ------------------------------------------------------------------------------

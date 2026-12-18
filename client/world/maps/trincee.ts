@@ -10,6 +10,7 @@ import { craters } from "../ground-weather.ts"
 import { NARROW_CUTS, T_FLOOR, T_TOP } from "../../../shared/maps/trincee.ts"
 import { fbm, makeHeightfield, smooth } from "../backdrop.ts"
 import { ruins } from "../weathered.ts"
+import { commandPost } from "../cabins.ts"
 import { workyard } from "../workyards.ts"
 import { elevation } from "../masonry.ts"
 import { boxAt, rng, cylBetween, type V } from "../geo.ts"
@@ -268,7 +269,10 @@ function shelters(kit:SceneryKit){
 
 export const scenery: Scenery = {
   build(kit) {
-    for (const b of kit.map.buildings) workyard(kit, b.min, b.max, "hut")
+    for (const b of kit.map.buildings) {
+      workyard(kit, b.min, b.max, "hut", b)
+      commandPost(kit, b)
+    }
     const r = rng(1916)
     revetments(kit, r)
     duckboards(kit, r)

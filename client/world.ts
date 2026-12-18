@@ -8,6 +8,7 @@
  */
 import * as THREE from "three"
 import { timeSlice } from "./loading.ts"
+import { cabinPlan } from "../shared/cabin.ts"
 import { roomPlan, storey } from "../shared/interior.ts"
 import { buildingBlocks, type Block, type MapDef, type Mat } from "../shared/map.ts"
 import { CAMPANILE, COMUNE, DUOMO, G_DUOMO, G_LOW, G_MID } from "../shared/maps/glemone.ts"
@@ -417,6 +418,7 @@ export async function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRende
     const { at } = roomPlan(b)
     return [0, storey].map(y => new THREE.Vector3(...at(2.49, y + 2.03, 3.12)))
   })
+  for (const b of BUILDINGS) if (b.cabin) pendants.push(new THREE.Vector3(...cabinPlan(b).at(0, 2.12, 0)))
   const lamp = new THREE.PointLight("#ffce89", 0, 4.65, 1.65)
   if (pendants.length) root.add(lamp)
   const clockHands: THREE.Mesh[] = []

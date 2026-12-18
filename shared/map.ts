@@ -5,6 +5,7 @@
  *
  * Axes: x east, y up, z south. Metres.
  */
+import { cabinPlan, type Cabin } from "./cabin.ts"
 import { roomPlan, type Interior } from "./interior.ts"
 import { Ops } from "@typeonce/ritmo"
 import { PANEL_REACH, TURRET } from "./weapons.ts"
@@ -72,6 +73,7 @@ export interface Building {
   readonly roof: "falde" | "piano"
   readonly portico?: Portico
   readonly room?: Interior
+  readonly cabin?: Cabin
 }
 
 export interface JumpPad {
@@ -178,6 +180,7 @@ export interface MapDef {
 
 /** Breaks a building (porticoes included) down into the blocks that collide. */
 export function buildingBlocks(b: Building): Block[] {
+  if (b.cabin) return cabinPlan(b).blocks
   if (b.room) {
     const plan = roomPlan(b)
     return plan.blocks.slice(0, plan.furniture)
@@ -237,13 +240,14 @@ export function defineMap(input: MapInput): MapDef {
     { min: [minX, bottom, maxZ], max: [maxX, top, maxZ + 1], mat: "invisibile" },
     { min: [minX, top, minZ], max: [maxX, top + 1, maxZ], mat: "invisibile" }
   ]
+  const cabins = input.buildings.filter(b => b.cabin).map(cabinPlan)
   const rooms = input.buildings.filter(b => b.room).map(roomPlan)
   return {
     ...rest,
     blocks: [...blocks, ...edge, ...input.buildings.flatMap(buildingBlocks)],
-    doors: [...input.doors, ...rooms.flatMap(r => r.props)],
+    doors: [...input.doors, ...rooms.flatMap(r => r.props), ...cabins.flatMap(c => c.props)],
     wedges: [...input.wedges, ...rooms.map(r => r.stair)],
-    navPoints: [...input.navPoints, ...rooms.flatMap(r => r.path)]
+    navPoints: [...input.navPoints, ...rooms.flatMap(r => r.path), ...cabins.flatMap(c => c.path)]
   }
 }
 

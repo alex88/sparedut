@@ -65,9 +65,10 @@ export function workyard(kit: SceneryKit, min: V, max: V, style: Style, building
   const room = building?.room
   if (building && room) furnish(B, building, room, kit.root)
   for (const [origin, normal, len] of sides) {
+    if (building?.cabin && normal[0]) continue
     if (room && normal[0] === (room.side === "east" ? 1 : -1)) continue
     const { block, rod, add, arch, gate, lantern } = elevation(kit, origin, normal)
-    const entrance = !yard && (hut ? normal[2] * z0 < 0 : normal[0] * x0 < 0 || normal[2] * z0 < 0 || (style === "hoist" && normal[2] === 1))
+    const entrance = !building?.cabin && !yard && (hut ? normal[2] * z0 < 0 : normal[0] * x0 < 0 || normal[2] * z0 < 0 || (style === "hoist" && normal[2] === 1))
     let count = Math.max(1, Math.round(len / (yard ? 4.8 : 3.1)))
     if (entrance && count % 2 === 0) count++
     const span = len / count
